@@ -1,5 +1,6 @@
 import type { EnemyInstance, EnemyKind } from './enemies';
 import type { InventoryState, LoadoutPreset } from './inventory';
+import type { GameSettings } from './settings';
 
 export type GameState = 'INTRO' | 'MENU' | 'PLAYING' | 'PAUSED' | 'VICTORY' | 'GAMEOVER';
 
@@ -70,13 +71,22 @@ export interface Pickup {
   amount: number;
 }
 
+export type WeatherKind = 'normal' | 'drizzle' | 'heavy_rain' | 'snow';
+
+export type BuildingStyle = 'cabin' | 'brick' | 'shelter';
+
 export interface BuildingObstacle {
   type: 'building';
+  style: BuildingStyle;
   x: number;
   y: number;
   hw: number;
   hd: number;
   h: number;
+  doorX: number;
+  doorHalfW: number;
+  wallThickness: number;
+  roofAlpha: number;
   wallColor: [number, number, number];
   roofColor: [number, number, number];
   seed: number;
@@ -102,8 +112,11 @@ export interface TreeObstacle {
   seed: number;
 }
 
+export type RockVariant = 'boulder' | 'slate' | 'cluster';
+
 export interface RockObstacle {
   type: 'rock';
+  variant: RockVariant;
   x: number;
   y: number;
   r: number;
@@ -112,7 +125,114 @@ export interface RockObstacle {
   seed: number;
 }
 
-export type WorldObstacle = BuildingObstacle | CrateObstacle | TreeObstacle | RockObstacle;
+export interface SiloObstacle {
+  type: 'silo';
+  x: number;
+  y: number;
+  r: number;
+  h: number;
+  color: [number, number, number];
+  seed: number;
+}
+
+export type VehicleVariant = 'sedan' | 'truck' | 'van';
+
+export interface VehicleObstacle {
+  type: 'vehicle';
+  id: number;
+  variant: VehicleVariant;
+  x: number;
+  y: number;
+  hw: number;
+  hd: number;
+  h: number;
+  facingX: number; // 1, -1 along X or 0 if along Y
+  facingY: number;
+  hp: number;
+  maxHp: number;
+  destroyed: boolean;
+  smokeTimer: number;
+  color: [number, number, number];
+}
+
+export interface BarrelObstacle {
+  type: 'barrel';
+  id: number;
+  x: number;
+  y: number;
+  r: number;
+  h: number;
+  hp: number;
+  maxHp: number;
+  explosive: boolean;
+  destroyed: boolean;
+}
+
+export interface PoleObstacle {
+  type: 'pole';
+  x: number;
+  y: number;
+  r: number;
+  h: number;
+  hasLight: boolean;
+  facingRight: boolean;
+}
+
+export type WorldObstacle =
+  | BuildingObstacle
+  | CrateObstacle
+  | TreeObstacle
+  | RockObstacle
+  | SiloObstacle
+  | VehicleObstacle
+  | BarrelObstacle
+  | PoleObstacle;
+
+export interface Puddle {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  rot: number;
+  seed: number;
+}
+
+export type ClutterKind = 'rubble' | 'trash' | 'tires';
+
+export interface ClutterProp {
+  kind: ClutterKind;
+  x: number;
+  y: number;
+  r: number;
+  rot: number;
+  seed: number;
+}
+
+export interface FireSource {
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  seed: number;
+}
+
+export interface BridgeRect {
+  x: number;
+  y: number;
+  hw: number;
+  hd: number;
+  kind: 'road' | 'rail';
+}
+
+export interface WeatherDrop {
+  x: number;
+  y: number;
+  speed: number;
+  len: number;
+  size: number;
+  phase: number;
+  alpha: number;
+}
 
 export interface GroundTile {
   dirtWeight: number;
@@ -155,13 +275,27 @@ export interface LevelConfig {
 
 export interface WorldData {
   config: LevelConfig;
+  weather: WeatherKind;
+  roadY: number;
+  roadHalfW: number;
+  railX: number;
+  railHalfW: number;
+  streamY: number;
+  streamHalfW: number;
+  bridges: BridgeRect[];
   gridCount: number;
   tiles: GroundTile[];
+  puddles: Puddle[];
+  clutter: ClutterProp[];
+  fires: FireSource[];
   obstacles: WorldObstacle[];
   buildings: BuildingObstacle[];
+  vehicles: VehicleObstacle[];
+  barrels: BarrelObstacle[];
   pickups: Pickup[];
   enemies: EnemyInstance[];
   dust: DustMote[];
+  weatherDrops: WeatherDrop[];
 }
 
 export interface HudSnapshot {
@@ -186,4 +320,6 @@ export interface HudSnapshot {
   elapsedSeconds: number;
   kills: number;
   muted: boolean;
+  currentFps: number;
+  settings: GameSettings;
 }

@@ -1,4 +1,7 @@
 import type { HudSnapshot } from '../types/game';
+import type { FpsCap, GameSettings, GraphicsQuality, ResolutionScale } from '../types/settings';
+
+type MenuView = 'main' | 'campaign' | 'settings';
 
 export interface UiHandlers {
   onSkipIntro: () => void;
@@ -7,16 +10,22 @@ export interface UiHandlers {
   onTogglePauseMenu: () => void;
   onToggleMute: () => void;
   onReturnToMenu: () => void;
+  onUpdateSettings: (partial: Partial<GameSettings>) => void;
 }
 
 export class GameUiController {
   private introEl: HTMLElement;
-  private menuEl: HTMLElement;
+  private leftMenuEl: HTMLElement;
   private endEl: HTMLElement;
   private hudEl: HTMLElement;
   private objEl: HTMLElement;
   private progEl: HTMLElement;
   private helpEl: HTMLElement;
+  private fpsEl: HTMLElement;
+
+  private menuMainView: HTMLElement;
+  private menuCampaignView: HTMLElement;
+  private menuSettingsView: HTMLElement;
 
   private hpBar: HTMLElement;
   private hpText: HTMLElement;
@@ -26,11 +35,9 @@ export class GameUiController {
   private infoText: HTMLElement;
   private progFill: HTMLElement;
 
-  private menuSubtitle: HTMLElement;
   private menuDesc: HTMLElement;
   private menuPrimaryBtn: HTMLButtonElement;
   private menuRestartBtn: HTMLButtonElement;
-  private menuMuteBtn: HTMLButtonElement;
   private hudMenuBtn: HTMLButtonElement;
   private hudMuteBtn: HTMLButtonElement;
 
@@ -39,14 +46,22 @@ export class GameUiController {
   private endReplayBtn: HTMLButtonElement;
   private endMenuBtn: HTMLButtonElement;
 
+  private settingButtons: HTMLButtonElement[];
+  private wasMenuOpen = false;
+
   constructor(handlers: UiHandlers) {
     this.introEl = this.requireEl('intro-screen');
-    this.menuEl = this.requireEl('menu-screen');
+    this.leftMenuEl = this.requireEl('left-menu');
     this.endEl = this.requireEl('end-screen');
     this.hudEl = this.requireEl('hud');
     this.objEl = this.requireEl('obj');
     this.progEl = this.requireEl('prog');
     this.helpEl = this.requireEl('help');
+    this.fpsEl = this.requireEl('fps-readout');
+
+    this.menuMainView = this.requireEl('menu-view-main');
+    this.menuCampaignView = this.requireEl('menu-view-campaign');
+    this.menuSettingsView = this.requireEl('menu-view-settings');
 
     this.hpBar = this.requireEl('hp-fill');
     this.hpText = this.requireEl('hp-val');
@@ -56,11 +71,9 @@ export class GameUiController {
     this.infoText = this.requireEl('info');
     this.progFill = this.requireEl('pf');
 
-    this.menuSubtitle = this.requireEl('menu-subtitle');
     this.menuDesc = this.requireEl('menu-desc');
     this.menuPrimaryBtn = this.requireEl('btn-menu-primary') as HTMLButtonElement;
     this.menuRestartBtn = this.requireEl('btn-menu-restart') as HTMLButtonElement;
-    this.menuMuteBtn = this.requireEl('btn-menu-mute') as HTMLButtonElement;
     this.hudMenuBtn = this.requireEl('btn-hud-menu') as HTMLButtonElement;
     this.hudMuteBtn = this.requireEl('btn-hud-mute') as HTMLButtonElement;
 
@@ -78,12 +91,36 @@ export class GameUiController {
 
     this.menuPrimaryBtn.addEventListener('click', () => handlers.onPrimaryMenuAction());
     this.menuRestartBtn.addEventListener('click', () => handlers.onRestartRun());
-    this.menuMuteBtn.addEventListener('click', () => handlers.onToggleMute());
+    this.requireEl('btn-menu-campaign').addEventListener('click', () => this.setMenuView('campaign'));
+    this.requireEl('btn-menu-settings').addEventListener('click', () => this.setMenuView('settings'));
+    this.requireEl('btn-campaign-back').addEventListener('click', () => this.setMenuView('main'));
+    this.requireEl('btn-settings-back').addEventListener('click', () => this.setMenuView('main'));
+
     this.hudMenuBtn.addEventListener('click', () => handlers.onTogglePauseMenu());
     this.hudMuteBtn.addEventListener('click', () => handlers.onToggleMute());
 
     this.endReplayBtn.addEventListener('click', () => handlers.onRestartRun());
     this.endMenuBtn.addEventListener('click', () => handlers.onReturnToMenu());
+
+    this.settingButtons = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[data-setting]'),
+    );
+    for (const btn of this.settingButtons) {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.setting as keyof GameSettings | undefined;
+        const val = btn.dataset.value;
+        if (!key || val === undefined) return;
+        if (key === 'fpsCap') {
+          handlers.onUpdateSettings({ fpsCap: Number(val) as FpsCap });
+        } else if (key === 'quality') {
+          handlers.onUpdateSettings({ quality: val as GraphicsQuality });
+        } else if (key === 'resolutionScale') {
+          handlers.onUpdateSettings({ resolutionScale: Number(val) as ResolutionScale });
+        } else if (key === 'shadows' || key === 'particles' || key === 'showFps' || key === 'muted') {
+          handlers.onUpdateSettings({ [key]: val === 'true' });
+        }
+      });
+    }
   }
 
   private requireEl(id: string): HTMLElement {
@@ -92,43 +129,67 @@ export class GameUiController {
     return el;
   }
 
+  private setMenuView(view: MenuView): void {
+    this.menuMainView.hidden = view !== 'main';
+    this.menuCampaignView.hidden = view !== 'campaign';
+    this.menuSettingsView.hidden = view !== 'settings';
+  }
+
+  private syncSettingsButtons(settings: GameSettings): void {
+    for (const btn of this.settingButtons) {
+      const key = btn.dataset.setting as keyof GameSettings | undefined;
+      const val = btn.dataset.value;
+      if (!key || val === undefined) continue;
+      const isActive = String(settings[key]) === val;
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-pressed', String(isActive));
+    }
+  }
+
   public update(snap: HudSnapshot): void {
     const isIntro = snap.state === 'INTRO';
     const isMenuOrPaused = snap.state === 'MENU' || snap.state === 'PAUSED';
     const isPlaying = snap.state === 'PLAYING';
     const isEnd = snap.state === 'VICTORY' || snap.state === 'GAMEOVER';
 
+    if (isMenuOrPaused && !this.wasMenuOpen) {
+      this.setMenuView('main');
+    }
+    this.wasMenuOpen = isMenuOrPaused;
+
     this.introEl.hidden = !isIntro;
-    this.menuEl.hidden = !isMenuOrPaused;
+    this.leftMenuEl.hidden = !isMenuOrPaused;
     this.endEl.hidden = !isEnd;
 
-    const showHud = isPlaying || snap.state === 'PAUSED';
-    this.hudEl.hidden = !showHud;
+    this.hudEl.hidden = !isPlaying;
     this.objEl.hidden = !isPlaying;
     this.helpEl.hidden = !isPlaying;
     this.hudMenuBtn.hidden = !isPlaying;
     this.hudMuteBtn.hidden = !isPlaying;
 
-    const muteLabel = snap.muted ? 'Som: Desligado' : 'Som: Ligado';
-    this.menuMuteBtn.textContent = muteLabel;
+    this.fpsEl.hidden = !snap.settings.showFps;
+    if (snap.settings.showFps) {
+      this.fpsEl.textContent = `${snap.currentFps} FPS`;
+    }
+
     this.hudMuteBtn.textContent = snap.muted ? 'Som: Off' : 'Som: On';
 
     if (isMenuOrPaused) {
-      this.menuSubtitle.textContent = `${snap.sectorCode} · ${snap.levelName}`;
+      this.syncSettingsButtons(snap.settings);
       if (snap.state === 'PAUSED' && snap.hasActiveRun) {
         this.menuDesc.textContent =
-          'Jogo pausado. Pressione ESC ou clique em Continuar para voltar à ação.';
+          'Jogo pausado. Pressione ESC ou clique em Continuar para fechar o menu.';
         this.menuPrimaryBtn.textContent = 'Continuar';
         this.menuRestartBtn.hidden = false;
       } else {
         this.menuDesc.textContent =
-          'Elimine todos os infectados do setor e alcance o ponto de extração. Procure munição e suprimentos perto das construções.';
-        this.menuPrimaryBtn.textContent = 'Jogar';
+          'Elimine todos os infectados do setor e alcance o ponto de extração. Procure munição perto das construções.';
+        this.menuPrimaryBtn.textContent = 'Iniciar';
         this.menuRestartBtn.hidden = true;
       }
     }
 
-    if (showHud) {
+    if (isPlaying) {
       const hpPct = Math.max(0, Math.min(100, (snap.hp / snap.maxHp) * 100));
       const staPct = Math.max(0, Math.min(100, (snap.stamina / snap.maxStamina) * 100));
       this.hpBar.style.width = `${hpPct}%`;
@@ -139,9 +200,7 @@ export class GameUiController {
         ? 'Recarregando…'
         : `${snap.ammoInMag} / ${snap.reserveAmmo}`;
       this.infoText.textContent = `Infectados: ${snap.enemiesRemaining} / ${snap.enemiesTotal}`;
-    }
 
-    if (isPlaying) {
       this.objEl.textContent = snap.sectorCleared
         ? snap.extractionProgress > 0
           ? 'Extraindo… permaneça na zona'

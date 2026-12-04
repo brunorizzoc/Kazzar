@@ -5,6 +5,7 @@ export interface InputCallbacks {
   onConfirm: () => void;
   onWeaponSlot?: (index: number) => void;
   onPointerActivate?: () => void;
+  onZoom?: (deltaY: number) => void;
 }
 
 export class InputManager {
@@ -49,6 +50,7 @@ export class InputManager {
     this.canvas.addEventListener('mousedown', this.handleMouseDown);
     window.addEventListener('mouseup', this.handleMouseUp);
     this.canvas.addEventListener('contextmenu', this.handleContextMenu);
+    this.canvas.addEventListener('wheel', this.handleWheel, { passive: false });
   }
 
   public destroy(): void {
@@ -59,6 +61,7 @@ export class InputManager {
     this.canvas.removeEventListener('mousedown', this.handleMouseDown);
     window.removeEventListener('mouseup', this.handleMouseUp);
     this.canvas.removeEventListener('contextmenu', this.handleContextMenu);
+    this.canvas.removeEventListener('wheel', this.handleWheel);
   }
 
   private handleKeyDown = (e: KeyboardEvent): void => {
@@ -108,5 +111,11 @@ export class InputManager {
 
   private handleContextMenu = (e: MouseEvent): void => {
     e.preventDefault();
+  };
+
+  private handleWheel = (e: WheelEvent): void => {
+    if (!this.callbacks.onZoom) return;
+    e.preventDefault();
+    this.callbacks.onZoom(e.deltaY);
   };
 }

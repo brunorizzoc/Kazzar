@@ -12,10 +12,12 @@ import type {
   WorldData,
 } from '../types/game';
 import type { WeaponInstance } from '../types/weapons';
+import type { GameSettings } from '../types/settings';
 import { AudioEngine } from './audio';
 import { InputManager } from './input';
 import { isPointBlocked, resolveObstacleCollisions, rnd, screenToWorldAim } from './math';
 import { IsometricRenderer } from './renderer';
+import { loadSettings, saveSettings } from './settings';
 import { buildWorld } from './world';
 
 export class KazzarGame {
@@ -43,20 +45,33 @@ export class KazzarGame {
   private sectorCleared = false;
   private stepTimer = 0;
   private growlTimer = 0;
+  private fireTickTimer = 0;
 
   private cameraX = 0;
   private cameraY = 0;
+  private menuShift = 0;
+  private zoom = 1;
+  private targetZoom = 1;
   private lastTimestamp = 0;
+  private lastRenderTimestamp = 0;
+  private fpsFrames = 0;
+  private fpsWindowStart = 0;
+  private currentFps = 60;
+  private lastUiFpsEmit = 0;
   private rafId = 0;
   private introElapsed = 0;
   private nextPickupId = 1000;
+  private settings: GameSettings;
 
   constructor(
     canvas: HTMLCanvasElement,
     onSnapshot: (snap: HudSnapshot) => void,
   ) {
+    this.settings = loadSettings();
     this.renderer = new IsometricRenderer(canvas);
+    this.renderer.resize(this.settings);
     this.audio = new AudioEngine();
+    this.audio.setMuted(this.settings.muted);
     this.onSnapshot = onSnapshot;
 
     this.level = getLevelById('sector_01');
@@ -69,21 +84,17 @@ export class KazzarGame {
     this.input = new InputManager(canvas, {
       onEscape: () => this.handleEscape(),
       onReload: () => this.reloadActiveWeapon(),
-      onToggleMute: () => {
-        this.audio.toggleMute();
-        this.emitSnapshot();
-      },
+      onToggleMute: () => this.toggleMute(),
       onConfirm: () => {
         if (this.state === 'INTRO') {
           this.enterMenu();
-        } else if (this.state === 'MENU') {
-          this.startOrResume();
         } else if (this.state === 'VICTORY' || this.state === 'GAMEOVER') {
           this.startNewRun();
         }
       },
       onWeaponSlot: (index) => this.selectWeaponSlot(index),
       onPointerActivate: () => this.audio.unlock(),
+      onZoom: (deltaY) => this.adjustZoom(deltaY),
     });
 
     window.addEventListener('resize', this.handleResize);
@@ -91,7 +102,10 @@ export class KazzarGame {
 
   public startLoop(): void {
     this.emitSnapshot();
-    this.lastTimestamp = performance.now();
+    const now = performance.now();
+    this.lastTimestamp = now;
+    this.lastRenderTimestamp = now;
+    this.fpsWindowStart = now;
     this.rafId = requestAnimationFrame(this.loop);
   }
 
@@ -143,6 +157,7 @@ export class KazzarGame {
     this.sectorCleared = false;
     this.stepTimer = 0;
     this.growlTimer = 0;
+    this.fireTickTimer = 0;
     this.hasActiveRun = true;
     this.cameraX = this.player.x;
     this.cameraY = this.player.y;
@@ -153,7 +168,15 @@ export class KazzarGame {
 
   public toggleMute(): void {
     this.audio.unlock();
-    this.audio.toggleMute();
+    const muted = this.audio.toggleMute();
+    this.updateSettings({ muted });
+  }
+
+  public updateSettings(partial: Partial<GameSettings>): void {
+    this.settings = { ...this.settings, ...partial };
+    saveSettings(this.settings);
+    this.audio.setMuted(this.settings.muted);
+    this.renderer.resize(this.settings);
     this.emitSnapshot();
   }
 
@@ -253,33 +276,72 @@ export class KazzarGame {
   }
 
   private handleResize = (): void => {
-    this.renderer.resize();
+    this.renderer.resize(this.settings);
   };
 
+  private adjustZoom(deltaY: number): void {
+    if (this.state === 'INTRO') return;
+    const factor = deltaY > 0 ? 0.9 : 1.1;
+    this.targetZoom = Math.max(0.65, Math.min(1.85, this.targetZoom * factor));
+  }
+
   private loop = (timestamp: number): void => {
+    this.rafId = requestAnimationFrame(this.loop);
+
+    if (this.settings.fpsCap > 0) {
+      const minFrameMs = 1000 / this.settings.fpsCap;
+      if (timestamp - this.lastRenderTimestamp < minFrameMs * 0.92) {
+        return;
+      }
+    }
+    this.lastRenderTimestamp = timestamp;
+
     const dt = Math.min(0.05, Math.max(0.001, (timestamp - this.lastTimestamp) / 1000));
     this.lastTimestamp = timestamp;
     const timeSec = timestamp / 1000;
 
+    // Measure actual displayed FPS over 500ms windows
+    this.fpsFrames++;
+    const fpsSpan = timestamp - this.fpsWindowStart;
+    if (fpsSpan >= 500) {
+      this.currentFps = Math.round((this.fpsFrames * 1000) / fpsSpan);
+      this.fpsFrames = 0;
+      this.fpsWindowStart = timestamp;
+    }
+
+    const menuOpen = this.state === 'MENU' || this.state === 'PAUSED';
+    const targetShift = menuOpen ? 105 : 0;
+    this.menuShift += (targetShift - this.menuShift) * Math.min(1, dt * 8);
+    this.zoom += (this.targetZoom - this.zoom) * Math.min(1, dt * 11);
+
     if (this.state === 'INTRO') {
       this.introElapsed += dt;
-      // Gentle cinematic drift across the infected sector
-      this.cameraX = this.level.spawn.x + 280 + Math.sin(timeSec * 0.16) * 220;
-      this.cameraY = this.level.spawn.y + 240 + Math.cos(timeSec * 0.14) * 180;
-      if (this.introElapsed >= 4.2) {
+      this.cameraX = this.level.spawn.x + 260 + Math.sin(timeSec * 0.16) * 200;
+      this.cameraY = this.level.spawn.y + 220 + Math.cos(timeSec * 0.14) * 160;
+      if (this.introElapsed >= 3.4) {
         this.enterMenu();
       }
     } else if (this.state === 'MENU') {
-      // Live world showcase behind menu
-      this.cameraX = this.level.spawn.x + 220 + Math.sin(timeSec * 0.12) * 180;
-      this.cameraY = this.level.spawn.y + 180 + Math.cos(timeSec * 0.1) * 150;
+      this.cameraX = this.level.spawn.x + 160 + Math.sin(timeSec * 0.12) * 150 - this.menuShift;
+      this.cameraY = this.level.spawn.y + 130 + Math.cos(timeSec * 0.1) * 120 + this.menuShift;
     } else if (this.state === 'PLAYING') {
       this.updatePlaying(dt);
-      this.cameraX = this.player.x;
-      this.cameraY = this.player.y;
+      this.cameraX = this.player.x - this.menuShift;
+      this.cameraY = this.player.y + this.menuShift;
     } else if (this.state === 'PAUSED' || this.state === 'VICTORY' || this.state === 'GAMEOVER') {
-      this.cameraX = this.player.x;
-      this.cameraY = this.player.y;
+      this.cameraX = this.player.x - this.menuShift;
+      this.cameraY = this.player.y + this.menuShift;
+    }
+
+    // Smooth roof transparency when player enters any building
+    const playerInRun = this.state === 'PLAYING' || this.state === 'PAUSED';
+    for (const b of this.world.buildings) {
+      const inside =
+        playerInRun &&
+        Math.abs(this.player.x - b.x) < b.hw + 2 &&
+        Math.abs(this.player.y - b.y) < b.hd + 2;
+      const targetAlpha = inside ? 0.05 : 1;
+      b.roofAlpha += (targetAlpha - b.roofAlpha) * Math.min(1, dt * 10);
     }
 
     this.renderer.render({
@@ -296,13 +358,16 @@ export class KazzarGame {
       sectorCleared: this.sectorCleared,
       extractionTimer: this.extractionTimer,
       timeSec,
+      zoom: this.zoom,
+      settings: this.settings,
     });
 
     if (this.state === 'PLAYING') {
       this.emitSnapshot();
+    } else if (this.settings.showFps && timestamp - this.lastUiFpsEmit >= 250) {
+      this.lastUiFpsEmit = timestamp;
+      this.emitSnapshot();
     }
-
-    this.rafId = requestAnimationFrame(this.loop);
   };
 
   private updatePlaying(dt: number): void {
@@ -341,14 +406,78 @@ export class KazzarGame {
       if (p.tired && p.stamina > 25) p.tired = false;
     }
 
-    resolveObstacleCollisions(p, this.world.obstacles, this.level.worldSize);
+    resolveObstacleCollisions(
+      p,
+      this.world.obstacles,
+      this.level.worldSize,
+      this.world.streamY,
+      this.world.streamHalfW,
+      this.world.bridges,
+    );
 
-    // Aim toward isometric world point under cursor
+    // Ambient smoke from damaged/wrecked vehicles and embers from fires
+    if (this.settings.particles) {
+      for (const v of this.world.vehicles) {
+        if (v.destroyed || v.hp <= v.maxHp * 0.5) {
+          v.smokeTimer -= dt;
+          if (v.smokeTimer <= 0) {
+            v.smokeTimer = v.destroyed ? 0.22 : 0.34;
+            this.particles.push({
+              x: v.x + rnd(-8, 8),
+              y: v.y + rnd(-8, 8),
+              z: v.h * 0.85,
+              vx: rnd(-10, 10),
+              vy: rnd(-8, 8),
+              vz: rnd(28, 52),
+              life: 0.9,
+              maxLife: 0.9,
+              size: v.destroyed ? rnd(4.5, 7.5) : rnd(3, 5.2),
+              color: v.destroyed ? '#3a3836' : '#6c6c68',
+            });
+          }
+        }
+      }
+      if (Math.random() < dt * 8) {
+        for (const f of this.world.fires) {
+          if (Math.random() < 0.45) {
+            this.particles.push({
+              x: f.x + rnd(-6, 6),
+              y: f.y + rnd(-6, 6),
+              z: f.z + 10,
+              vx: rnd(-14, 14),
+              vy: rnd(-14, 14),
+              vz: rnd(40, 80),
+              life: 0.55,
+              maxLife: 0.55,
+              size: rnd(1.5, 2.6),
+              color: '#ffae42',
+            });
+          }
+        }
+      }
+    }
+
+    // Fire hazard damage if player walks straight over active flames
+    this.fireTickTimer = Math.max(0, this.fireTickTimer - dt);
+    if (this.fireTickTimer <= 0) {
+      for (const f of this.world.fires) {
+        if (Math.hypot(p.x - f.x, p.y - f.y) < f.radius * 0.85) {
+          this.fireTickTimer = 0.55;
+          this.damagePlayer(7, 4, 0.22);
+          break;
+        }
+      }
+    }
+
+    // Aim toward isometric world point under cursor (zoom-aware)
     const aim = screenToWorldAim(
       this.input.mouse.x,
       this.input.mouse.y,
       this.renderer.ox,
       this.renderer.oy,
+      this.renderer.width,
+      this.renderer.height,
+      this.zoom,
       16,
     );
     p.ang = Math.atan2(aim.y - p.y, aim.x - p.x);
@@ -422,7 +551,9 @@ export class KazzarGame {
         b.x += b.vx * dt;
         b.y += b.vy * dt;
         b.life -= dt;
-        if (isPointBlocked(b.x, b.y, this.world.obstacles)) {
+        if (this.tryHitDestructible(b.x, b.y, Math.max(1, Math.round(b.damage * 0.2)))) {
+          b.life = 0;
+        } else if (isPointBlocked(b.x, b.y, this.world.obstacles)) {
           b.life = 0;
           this.spawnBurst(b.x, b.y, 16, 4, '#d9986a');
         } else if (Math.hypot(b.x - p.x, b.y - p.y) < p.r + 3) {
@@ -436,6 +567,10 @@ export class KazzarGame {
       for (let s = 0; s < 4 && b.life > 0; s++) {
         b.x += (b.vx * dt) / 4;
         b.y += (b.vy * dt) / 4;
+        if (this.tryHitDestructible(b.x, b.y, Math.max(1, Math.round(b.damage * 0.1)))) {
+          b.life = 0;
+          break;
+        }
         if (isPointBlocked(b.x, b.y, this.world.obstacles)) {
           b.life = 0;
           this.spawnBurst(b.x, b.y, 16, 4, '#c9c2a0');
@@ -453,25 +588,7 @@ export class KazzarGame {
             this.spawnBurst(b.x, b.y, 16, 6, '#a8322a');
 
             if (e.hp <= 0) {
-              this.kills++;
-              this.blood.push({
-                x: e.x,
-                y: e.y,
-                r: e.r * rnd(1.0, 1.55),
-                rot: rnd(0, Math.PI * 2),
-              });
-              if (this.blood.length > 70) this.blood.shift();
-              this.spawnBurst(e.x, e.y, 20, 14, '#8a2a22');
-              this.audio.play('die');
-              if (Math.random() < 0.4) {
-                this.world.pickups.push({
-                  id: this.nextPickupId++,
-                  x: e.x,
-                  y: e.y,
-                  kind: 'ammo',
-                  amount: 14,
-                });
-              }
+              this.handleEnemyKilled(e.x, e.y, e.r);
             } else {
               this.audio.play('hit');
             }
@@ -484,6 +601,106 @@ export class KazzarGame {
 
     this.bullets = this.bullets.filter((b) => b.life > 0);
     this.world.enemies = this.world.enemies.filter((e) => e.hp > 0);
+  }
+
+  private tryHitDestructible(bx: number, by: number, chipDmg: number): boolean {
+    for (const br of this.world.barrels) {
+      if (br.destroyed) continue;
+      if (Math.hypot(bx - br.x, by - br.y) <= br.r + 3) {
+        br.hp -= chipDmg;
+        this.spawnBurst(bx, by, 14, 5, '#e6c268');
+        this.audio.play('tink');
+        if (br.hp <= 0) {
+          br.destroyed = true;
+          if (br.explosive) {
+            this.triggerExplosion(br.x, br.y, 145, 95);
+          } else {
+            this.spawnBurst(br.x, br.y, 14, 12, '#7d8a92');
+          }
+        }
+        return true;
+      }
+    }
+
+    for (const v of this.world.vehicles) {
+      if (v.destroyed) continue;
+      if (Math.abs(bx - v.x) <= v.hw + 2 && Math.abs(by - v.y) <= v.hd + 2) {
+        v.hp -= chipDmg;
+        this.spawnBurst(bx, by, 16, 5, '#ffd076');
+        this.audio.play('tink');
+        if (v.hp <= 0) {
+          v.destroyed = true;
+          this.triggerExplosion(v.x, v.y, 175, 110);
+        }
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  private triggerExplosion(x: number, y: number, radius: number, damage: number): void {
+    this.audio.play('explosion');
+    this.shake = Math.max(this.shake, 13);
+    this.spawnBurst(x, y, 16, 26, '#ff9830');
+    this.spawnBurst(x, y, 22, 16, '#df4b24');
+    this.spawnBurst(x, y, 26, 14, '#44423f');
+
+    for (const e of this.world.enemies) {
+      if (e.hp <= 0) continue;
+      const d = Math.hypot(e.x - x, e.y - y);
+      if (d < radius) {
+        const falloff = 1 - (d / radius) * 0.55;
+        e.hp -= Math.round(damage * falloff);
+        e.hitFlash = 0.16;
+        e.alerted = true;
+        if (e.hp <= 0) {
+          this.handleEnemyKilled(e.x, e.y, e.r);
+        }
+      }
+    }
+
+    const dp = Math.hypot(this.player.x - x, this.player.y - y);
+    if (dp < radius * 0.85) {
+      const pDmg = Math.round(32 * (1 - (dp / (radius * 0.85)) * 0.6));
+      if (pDmg > 0) this.damagePlayer(pDmg, 11, 0.38);
+    }
+
+    // Chain-detonate nearby explosive barrels & vehicles
+    for (const br of this.world.barrels) {
+      if (!br.destroyed && br.explosive && Math.hypot(br.x - x, br.y - y) < radius * 0.78) {
+        br.destroyed = true;
+        this.triggerExplosion(br.x, br.y, 140, 85);
+      }
+    }
+    for (const v of this.world.vehicles) {
+      if (!v.destroyed && Math.hypot(v.x - x, v.y - y) < radius * 0.78) {
+        v.destroyed = true;
+        this.triggerExplosion(v.x, v.y, 165, 95);
+      }
+    }
+  }
+
+  private handleEnemyKilled(ex: number, ey: number, er: number): void {
+    this.kills++;
+    this.blood.push({
+      x: ex,
+      y: ey,
+      r: er * rnd(1.0, 1.55),
+      rot: rnd(0, Math.PI * 2),
+    });
+    if (this.blood.length > 70) this.blood.shift();
+    this.spawnBurst(ex, ey, 20, 14, '#8a2a22');
+    this.audio.play('die');
+    if (Math.random() < 0.4) {
+      this.world.pickups.push({
+        id: this.nextPickupId++,
+        x: ex,
+        y: ey,
+        kind: 'ammo',
+        amount: 14,
+      });
+    }
   }
 
   private updateEnemies(dt: number): void {
@@ -563,7 +780,14 @@ export class KazzarGame {
         }
       }
 
-      resolveObstacleCollisions(e, this.world.obstacles, this.level.worldSize);
+      resolveObstacleCollisions(
+        e,
+        this.world.obstacles,
+        this.level.worldSize,
+        this.world.streamY,
+        this.world.streamHalfW,
+        this.world.bridges,
+      );
       e.hitFlash -= dt;
       e.attackCooldown -= dt;
 
@@ -702,6 +926,8 @@ export class KazzarGame {
       elapsedSeconds: this.elapsedSeconds,
       kills: this.kills,
       muted: this.audio.isMuted(),
+      currentFps: this.currentFps,
+      settings: this.settings,
     });
   }
 }

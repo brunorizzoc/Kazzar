@@ -47,7 +47,8 @@
     </div>
 
     <div id="prog" hidden><div id="pf"></div></div>
-    <div id="help" hidden>WASD mover · Shift correr · Mouse mirar · Clique atirar · R recarregar · ESC menu</div>
+    <div id="fps-readout" class="fps-readout tabular" hidden>60 FPS</div>
+    <div id="help" hidden>WASD mover · Shift correr · Mouse mirar/atirar · Scroll zoom · R recarregar · ESC menu</div>
 
     <!-- Intro Screen -->
     <section id="intro-screen" class="overlay overlay--intro" aria-label="Introdução">
@@ -62,26 +63,129 @@
       </div>
     </section>
 
-    <!-- Main / Pause Menu Overlay -->
-    <section id="menu-screen" class="overlay" aria-label="Menu principal" hidden>
-      <div class="panel">
-        <h1 class="menu-title">KAZZAR</h1>
-        <p id="menu-subtitle" class="subtitle">Setor 01 · Zona Morta</p>
-        <p id="menu-desc" class="lead">
-          Elimine todos os infectados do setor e alcance o ponto de extração. Procure munição e suprimentos perto das construções.
-        </p>
-        <div class="btn-group">
-          <button id="btn-menu-primary" class="btn-primary" type="button">Jogar</button>
-          <button id="btn-menu-restart" class="btn-secondary" type="button" hidden>
-            Reiniciar setor
-          </button>
-          <button id="btn-menu-mute" class="btn-secondary" type="button">Som: Ligado</button>
+    <!-- Cardless Left-Anchored Menu (Overlay directly over live world) -->
+    <aside id="left-menu" class="left-menu" aria-label="Menu do jogo" hidden>
+      <div class="left-menu__inner">
+        <header class="left-menu__header">
+          <h1 class="menu-title">KAZZAR</h1>
+        </header>
+
+        <!-- Main Menu View -->
+        <div id="menu-view-main" class="menu-view">
+          <p id="menu-desc" class="lead lead--left">
+            Elimine todos os infectados do setor e alcance o ponto de extração. Procure munição perto das construções.
+          </p>
+
+          <nav class="menu-nav" aria-label="Navegação principal">
+            <button id="btn-menu-primary" class="menu-item menu-item--primary" type="button">
+              Iniciar
+            </button>
+            <button id="btn-menu-restart" class="menu-item" type="button" hidden>
+              Reiniciar setor
+            </button>
+            <button id="btn-menu-campaign" class="menu-item menu-item--split" type="button">
+              <span>Campanha</span>
+              <span class="menu-meta">Em breve</span>
+            </button>
+            <button id="btn-menu-settings" class="menu-item" type="button">
+              Configurações
+            </button>
+          </nav>
+
+          <div class="controls-note controls-note--left">
+            WASD mover · Shift correr · Mouse mirar/atirar · Scroll zoom · R recarregar · M som · ESC abrir/fechar menu
+          </div>
         </div>
-        <div class="controls-note">
-          WASD mover · Shift correr · Mouse mirar e atirar · R recarregar · M som · ESC abrir/fechar menu
+
+        <!-- Campaign (Coming Soon) View -->
+        <div id="menu-view-campaign" class="menu-view" hidden>
+          <div class="subview-head">
+            <h2 class="subview-title">Campanha</h2>
+            <span class="menu-meta">Em breve</span>
+          </div>
+          <p class="lead lead--left">
+            Em breve você poderá avançar por múltiplos setores conectados, gerenciar seu inventário entre fases, desbloquear novas armas e enfrentar novos tipos de infectados.
+          </p>
+          <p class="lead lead--left">
+            Enquanto isso, jogue o Setor 01 diretamente ao lado clicando em Iniciar.
+          </p>
+          <div class="subview-actions">
+            <button id="btn-campaign-back" class="btn-secondary" type="button">Voltar</button>
+          </div>
+        </div>
+
+        <!-- Graphics & Audio Settings View -->
+        <div id="menu-view-settings" class="menu-view" hidden>
+          <div class="subview-head">
+            <h2 class="subview-title">Configurações</h2>
+          </div>
+
+          <div class="settings-list">
+            <div class="setting-row">
+              <span class="setting-label">Limite de FPS</span>
+              <div class="seg-group" role="group" aria-label="Limite de FPS">
+                <button type="button" class="seg-btn" data-setting="fpsCap" data-value="30">30</button>
+                <button type="button" class="seg-btn" data-setting="fpsCap" data-value="60">60</button>
+                <button type="button" class="seg-btn" data-setting="fpsCap" data-value="0">Ilimitado</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <span class="setting-label">Qualidade gráfica</span>
+              <div class="seg-group" role="group" aria-label="Qualidade gráfica">
+                <button type="button" class="seg-btn" data-setting="quality" data-value="low">Baixa</button>
+                <button type="button" class="seg-btn" data-setting="quality" data-value="medium">Média</button>
+                <button type="button" class="seg-btn" data-setting="quality" data-value="high">Alta</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <span class="setting-label">Escala de resolução</span>
+              <div class="seg-group" role="group" aria-label="Escala de resolução">
+                <button type="button" class="seg-btn" data-setting="resolutionScale" data-value="0.75">75%</button>
+                <button type="button" class="seg-btn" data-setting="resolutionScale" data-value="1">100%</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <span class="setting-label">Sombras</span>
+              <div class="seg-group" role="group" aria-label="Sombras">
+                <button type="button" class="seg-btn" data-setting="shadows" data-value="true">Ligado</button>
+                <button type="button" class="seg-btn" data-setting="shadows" data-value="false">Desligado</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <span class="setting-label">Partículas e poeira</span>
+              <div class="seg-group" role="group" aria-label="Partículas e poeira">
+                <button type="button" class="seg-btn" data-setting="particles" data-value="true">Ligado</button>
+                <button type="button" class="seg-btn" data-setting="particles" data-value="false">Desligado</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <span class="setting-label">Mostrar FPS</span>
+              <div class="seg-group" role="group" aria-label="Mostrar FPS">
+                <button type="button" class="seg-btn" data-setting="showFps" data-value="true">Ligado</button>
+                <button type="button" class="seg-btn" data-setting="showFps" data-value="false">Desligado</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <span class="setting-label">Áudio</span>
+              <div class="seg-group" role="group" aria-label="Áudio">
+                <button type="button" class="seg-btn" data-setting="muted" data-value="false">Ligado</button>
+                <button type="button" class="seg-btn" data-setting="muted" data-value="true">Desligado</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="subview-actions">
+            <button id="btn-settings-back" class="btn-secondary" type="button">Voltar</button>
+          </div>
         </div>
       </div>
-    </section>
+    </aside>
 
     <!-- Victory / Game Over Overlay -->
     <section id="end-screen" class="overlay" aria-label="Fim de partida" hidden>

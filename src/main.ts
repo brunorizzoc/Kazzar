@@ -14,11 +14,11 @@ const ui = new GameUiController({
   onPrimaryMenuAction: () => game.startOrResume(),
   onRestartRun: () => game.startNewRun(),
   onTogglePauseMenu: () => {
-    // Behaves identically to pressing ESC
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   },
   onToggleMute: () => game.toggleMute(),
   onReturnToMenu: () => game.enterMenu(),
+  onUpdateSettings: (partial) => game.updateSettings(partial),
 });
 
 game = new KazzarGame(canvas, (snapshot) => {

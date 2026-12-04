@@ -1,0 +1,25 @@
+export type GraphicsQuality = 'low' | 'medium' | 'high';
+
+export type FpsCap = 30 | 60 | 0; // 0 = unlimited / native VSync
+
+export type ResolutionScale = 0.75 | 1;
+
+export interface GameSettings {
+  fpsCap: FpsCap;
+  showFps: boolean;
+  quality: GraphicsQuality;
+  shadows: boolean;
+  particles: boolean;
+  resolutionScale: ResolutionScale;
+  muted: boolean;
+}
+
+export const DEFAULT_SETTINGS: GameSettings = {
+  fpsCap: 0,
+  showFps: false,
+  quality: 'high',
+  shadows: true,
+  particles: true,
+  resolutionScale: 1,
+  muted: false,
+};

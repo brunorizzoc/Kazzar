@@ -13,6 +13,7 @@ export type SoundId =
   | 'win'
   | 'lose'
   | 'efire'
+  | 'explosion'
   | 'ui';
 
 export class AudioEngine {
@@ -78,11 +79,15 @@ export class AudioEngine {
     return this.muted;
   }
 
-  public toggleMute(): boolean {
-    this.muted = !this.muted;
+  public setMuted(muted: boolean): void {
+    this.muted = muted;
     if (this.master && this.ctx) {
       this.master.gain.setTargetAtTime(this.muted ? 0 : 0.55, this.ctx.currentTime, 0.02);
     }
+  }
+
+  public toggleMute(): boolean {
+    this.setMuted(!this.muted);
     return this.muted;
   }
 
@@ -139,6 +144,10 @@ export class AudioEngine {
       case 'efire':
         this.noise(0.12, 3000, 400, 0.35);
         this.tone(260, 90, 0.1, 0.3, 'square');
+        break;
+      case 'explosion':
+        this.noise(0.65, 1800, 90, 0.9);
+        this.tone(130, 32, 0.55, 0.8, 'sawtooth');
         break;
       case 'ui':
         this.tone(420, 560, 0.06, 0.14, 'triangle');
