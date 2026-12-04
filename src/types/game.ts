@@ -19,6 +19,9 @@ export interface PlayerState {
   maxStamina: number;
   tired: boolean;
   sprinting: boolean;
+  crouching: boolean;
+  jumpZ: number;
+  jumpVz: number;
   ang: number;
   fireCooldown: number;
   reloadTimer: number;
@@ -26,7 +29,33 @@ export interface PlayerState {
   muzzleFlash: number;
   phase: number;
   moving: boolean;
+  grenades: number;
+  grenadeCooldown: number;
   inventory: InventoryState;
+}
+
+export interface Grenade {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  fuse: number;
+  bounces: number;
+}
+
+export interface RunStats {
+  shotsFired: number;
+  hitsLanded: number;
+  damageDealt: number;
+  damageTaken: number;
+  healthRestored: number;
+  medkitsCollected: number;
+  ammoBoxesCollected: number;
+  grenadesThrown: number;
+  distanceMeters: number;
 }
 
 export interface Bullet {
@@ -319,12 +348,14 @@ export interface HudSnapshot {
   maxHp: number;
   stamina: number;
   maxStamina: number;
+  crouching: boolean;
   weaponName: string;
   ammoInMag: number;
   reserveAmmo: number;
   reloading: boolean;
   reloadProgress: number;
   medkits: number;
+  grenades: number;
   enemiesRemaining: number;
   enemiesTotal: number;
   sectorCleared: boolean;
@@ -333,5 +364,7 @@ export interface HudSnapshot {
   kills: number;
   muted: boolean;
   currentFps: number;
+  interactionPrompt?: string;
+  stats: RunStats;
   settings: GameSettings;
 }

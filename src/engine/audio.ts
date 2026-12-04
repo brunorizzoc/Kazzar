@@ -102,8 +102,18 @@ export class AudioEngine {
         this.tone(900, 700, 0.04, 0.18, 'square');
         break;
       case 'reload':
-        this.tone(300, 180, 0.06, 0.22, 'square');
-        this.tone(520, 380, 0.07, 0.22, 'square', 0.8);
+        // Realistic multi-stage firearm reload:
+        // 1. Mag release & slide-out (metallic latch friction + brass click)
+        this.noise(0.08, 3400, 1100, 0.45);
+        this.tone(1750, 850, 0.05, 0.28, 'triangle');
+        // 2. Fresh magazine insertion & positive click-clack lock
+        this.noise(0.09, 1800, 480, 0.55, 0.38);
+        this.tone(420, 160, 0.07, 0.38, 'triangle', 0.4);
+        this.tone(2100, 1100, 0.04, 0.32, 'sine', 0.44);
+        // 3. Bolt release / slide rack chambering (heavy steel snap)
+        this.noise(0.14, 2800, 750, 0.65, 0.82);
+        this.tone(310, 95, 0.12, 0.5, 'sawtooth', 0.86);
+        this.tone(1350, 480, 0.06, 0.3, 'triangle', 0.92);
         break;
       case 'hit':
         this.noise(0.09, 1600, 300, 0.45);
@@ -155,9 +165,9 @@ export class AudioEngine {
     }
   }
 
-  private noise(dur: number, f0: number, f1: number, vol: number): void {
+  private noise(dur: number, f0: number, f1: number, vol: number, delay = 0): void {
     if (!this.ctx || !this.noiseBuf || !this.master) return;
-    const t = this.ctx.currentTime;
+    const t = this.ctx.currentTime + delay;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuf;
 

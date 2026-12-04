@@ -6,6 +6,11 @@ export interface InputCallbacks {
   onWeaponSlot?: (index: number) => void;
   onPointerActivate?: () => void;
   onZoom?: (deltaY: number) => void;
+  onJump?: () => void;
+  onToggleCrouch?: () => void;
+  onInteract?: () => void;
+  onGrenade?: () => void;
+  onRotateMap?: (dir: -1 | 1) => void;
 }
 
 export class InputManager {
@@ -73,7 +78,20 @@ export class InputManager {
       this.callbacks.onEscape();
       return;
     }
-    if (k === 'r') {
+    if (k === ' ') {
+      e.preventDefault();
+      this.callbacks.onJump?.();
+    } else if (k === 'c') {
+      this.callbacks.onToggleCrouch?.();
+    } else if (k === 'f') {
+      this.callbacks.onInteract?.();
+    } else if (k === 'g') {
+      this.callbacks.onGrenade?.();
+    } else if (k === 'q') {
+      this.callbacks.onRotateMap?.(-1);
+    } else if (k === 'e') {
+      this.callbacks.onRotateMap?.(1);
+    } else if (k === 'r') {
       this.callbacks.onReload();
     } else if (k === 'm') {
       this.callbacks.onToggleMute();
