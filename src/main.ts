@@ -1,0 +1,28 @@
+import './styles/main.css';
+import { KazzarGame } from './engine/game';
+import { GameUiController } from './ui/screens';
+
+const canvas = document.getElementById('game-canvas');
+if (!(canvas instanceof HTMLCanvasElement)) {
+  throw new Error('Missing #game-canvas element');
+}
+
+let game: KazzarGame;
+
+const ui = new GameUiController({
+  onSkipIntro: () => game.skipIntro(),
+  onPrimaryMenuAction: () => game.startOrResume(),
+  onRestartRun: () => game.startNewRun(),
+  onTogglePauseMenu: () => {
+    // Behaves identically to pressing ESC
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  },
+  onToggleMute: () => game.toggleMute(),
+  onReturnToMenu: () => game.enterMenu(),
+});
+
+game = new KazzarGame(canvas, (snapshot) => {
+  ui.update(snapshot);
+});
+
+game.startLoop();

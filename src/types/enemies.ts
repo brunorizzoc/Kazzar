@@ -1,0 +1,52 @@
+export type EnemyKind = 'shambler' | 'shooter' | 'tank';
+
+export interface EnemyPalette {
+  skin: [number, number, number];
+  top: [number, number, number];
+  legs: [number, number, number];
+  hat?: [number, number, number];
+  accent?: [number, number, number];
+}
+
+export interface EnemyDef {
+  kind: EnemyKind;
+  label: string;
+  radius: number;
+  scale: number;
+  maxHp: number;
+  speedRange: [number, number];
+  detectRadius: number;
+  meleeDamage: number;
+  meleeCooldown: number;
+  rangedRange?: number;
+  preferredRange?: number;
+  fireCooldownRange?: [number, number];
+  projectileSpeed?: number;
+  projectileDamage?: number;
+  palette: EnemyPalette;
+  hasWeapon: boolean;
+}
+
+export interface EnemyInstance {
+  id: number;
+  kind: EnemyKind;
+  x: number;
+  y: number;
+  r: number;
+  sc: number;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  detectRadius: number;
+  alerted: boolean;
+  hasGrowled: boolean;
+  attackCooldown: number;
+  fireCooldown: number;
+  hitFlash: number;
+  ang: number;
+  wanderTimer: number;
+  wanderAngle: number;
+  wandering: boolean;
+  phase: number;
+  moving: boolean;
+}

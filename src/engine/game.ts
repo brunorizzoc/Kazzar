@@ -1,0 +1,707 @@
+import { ENEMY_DEFS } from '../data/enemies';
+import { getLevelById } from '../data/levels';
+import { WEAPONS } from '../data/weapons';
+import type {
+  BloodDecal,
+  Bullet,
+  GameState,
+  HudSnapshot,
+  LevelConfig,
+  Particle,
+  PlayerState,
+  WorldData,
+} from '../types/game';
+import type { WeaponInstance } from '../types/weapons';
+import { AudioEngine } from './audio';
+import { InputManager } from './input';
+import { isPointBlocked, resolveObstacleCollisions, rnd, screenToWorldAim } from './math';
+import { IsometricRenderer } from './renderer';
+import { buildWorld } from './world';
+
+export class KazzarGame {
+  private renderer: IsometricRenderer;
+  private audio: AudioEngine;
+  private input: InputManager;
+  private onSnapshot: (snap: HudSnapshot) => void;
+
+  private state: GameState = 'INTRO';
+  private hasActiveRun = false;
+  private level: LevelConfig;
+  private world: WorldData;
+  private player: PlayerState;
+
+  private bullets: Bullet[] = [];
+  private particles: Particle[] = [];
+  private blood: BloodDecal[] = [];
+
+  private enemiesTotal = 0;
+  private kills = 0;
+  private elapsedSeconds = 0;
+  private shake = 0;
+  private hurtTimer = 0;
+  private extractionTimer = 0;
+  private sectorCleared = false;
+  private stepTimer = 0;
+  private growlTimer = 0;
+
+  private cameraX = 0;
+  private cameraY = 0;
+  private lastTimestamp = 0;
+  private rafId = 0;
+  private introElapsed = 0;
+  private nextPickupId = 1000;
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    onSnapshot: (snap: HudSnapshot) => void,
+  ) {
+    this.renderer = new IsometricRenderer(canvas);
+    this.audio = new AudioEngine();
+    this.onSnapshot = onSnapshot;
+
+    this.level = getLevelById('sector_01');
+    this.world = buildWorld(this.level);
+    this.player = this.createPlayer(this.level);
+    this.enemiesTotal = this.world.enemies.length;
+    this.cameraX = this.level.spawn.x;
+    this.cameraY = this.level.spawn.y;
+
+    this.input = new InputManager(canvas, {
+      onEscape: () => this.handleEscape(),
+      onReload: () => this.reloadActiveWeapon(),
+      onToggleMute: () => {
+        this.audio.toggleMute();
+        this.emitSnapshot();
+      },
+      onConfirm: () => {
+        if (this.state === 'INTRO') {
+          this.enterMenu();
+        } else if (this.state === 'MENU') {
+          this.startOrResume();
+        } else if (this.state === 'VICTORY' || this.state === 'GAMEOVER') {
+          this.startNewRun();
+        }
+      },
+      onWeaponSlot: (index) => this.selectWeaponSlot(index),
+      onPointerActivate: () => this.audio.unlock(),
+    });
+
+    window.addEventListener('resize', this.handleResize);
+  }
+
+  public startLoop(): void {
+    this.emitSnapshot();
+    this.lastTimestamp = performance.now();
+    this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  public destroy(): void {
+    cancelAnimationFrame(this.rafId);
+    window.removeEventListener('resize', this.handleResize);
+    this.input.destroy();
+  }
+
+  public skipIntro(): void {
+    if (this.state !== 'INTRO') return;
+    this.audio.unlock();
+    this.audio.play('ui');
+    this.enterMenu();
+  }
+
+  public enterMenu(): void {
+    this.state = 'MENU';
+    this.input.clearInputs();
+    this.emitSnapshot();
+  }
+
+  public startOrResume(): void {
+    this.audio.unlock();
+    this.audio.play('ui');
+    if (this.hasActiveRun && this.state === 'PAUSED') {
+      this.state = 'PLAYING';
+      this.input.clearInputs();
+      this.emitSnapshot();
+      return;
+    }
+    this.startNewRun();
+  }
+
+  public startNewRun(): void {
+    this.audio.unlock();
+    this.level = getLevelById('sector_01');
+    this.world = buildWorld(this.level);
+    this.player = this.createPlayer(this.level);
+    this.bullets = [];
+    this.particles = [];
+    this.blood = [];
+    this.enemiesTotal = this.world.enemies.length;
+    this.kills = 0;
+    this.elapsedSeconds = 0;
+    this.shake = 0;
+    this.hurtTimer = 0;
+    this.extractionTimer = 0;
+    this.sectorCleared = false;
+    this.stepTimer = 0;
+    this.growlTimer = 0;
+    this.hasActiveRun = true;
+    this.cameraX = this.player.x;
+    this.cameraY = this.player.y;
+    this.state = 'PLAYING';
+    this.input.clearInputs();
+    this.emitSnapshot();
+  }
+
+  public toggleMute(): void {
+    this.audio.unlock();
+    this.audio.toggleMute();
+    this.emitSnapshot();
+  }
+
+  private handleEscape(): void {
+    this.audio.unlock();
+    if (this.state === 'INTRO') {
+      this.skipIntro();
+    } else if (this.state === 'PLAYING') {
+      this.state = 'PAUSED';
+      this.input.clearInputs();
+      this.audio.play('ui');
+      this.emitSnapshot();
+    } else if (this.state === 'PAUSED') {
+      this.state = 'PLAYING';
+      this.input.clearInputs();
+      this.audio.play('ui');
+      this.emitSnapshot();
+    }
+  }
+
+  private createPlayer(level: LevelConfig): PlayerState {
+    const weapons: WeaponInstance[] = level.loadout.startingWeapons.map((entry) => ({
+      defId: entry.id,
+      ammoInMag: WEAPONS[entry.id].magSize,
+      reserveAmmo: entry.reserveAmmo,
+    }));
+
+    return {
+      x: level.spawn.x,
+      y: level.spawn.y,
+      r: 13,
+      hp: 100,
+      maxHp: 100,
+      stamina: 100,
+      maxStamina: 100,
+      tired: false,
+      sprinting: false,
+      ang: 0.8,
+      fireCooldown: 0,
+      reloadTimer: 0,
+      reloadDuration: 1.3,
+      muzzleFlash: 0,
+      phase: 0,
+      moving: false,
+      inventory: {
+        weapons,
+        activeWeaponIndex: 0,
+        items:
+          level.loadout.startingMedkits > 0
+            ? [
+                {
+                  id: 'medkit',
+                  kind: 'medkit',
+                  name: 'Kit Médico',
+                  quantity: level.loadout.startingMedkits,
+                  maxStack: 3,
+                },
+              ]
+            : [],
+        maxSlots: 8,
+      },
+    };
+  }
+
+  private getActiveWeapon(): { instance: WeaponInstance; def: (typeof WEAPONS)[keyof typeof WEAPONS] } {
+    const inst = this.player.inventory.weapons[this.player.inventory.activeWeaponIndex] ??
+      this.player.inventory.weapons[0];
+    return {
+      instance: inst,
+      def: WEAPONS[inst.defId],
+    };
+  }
+
+  private selectWeaponSlot(index: number): void {
+    if (this.state !== 'PLAYING') return;
+    if (index < 0 || index >= this.player.inventory.weapons.length) return;
+    if (index === this.player.inventory.activeWeaponIndex) return;
+    this.player.inventory.activeWeaponIndex = index;
+    this.player.reloadTimer = 0;
+    this.audio.play('ui');
+    this.emitSnapshot();
+  }
+
+  private reloadActiveWeapon(): void {
+    if (this.state !== 'PLAYING') return;
+    const { instance, def } = this.getActiveWeapon();
+    if (
+      this.player.reloadTimer <= 0 &&
+      instance.ammoInMag < def.magSize &&
+      instance.reserveAmmo > 0
+    ) {
+      this.player.reloadDuration = def.reloadTime;
+      this.player.reloadTimer = def.reloadTime;
+      this.audio.play('reload');
+      this.emitSnapshot();
+    }
+  }
+
+  private handleResize = (): void => {
+    this.renderer.resize();
+  };
+
+  private loop = (timestamp: number): void => {
+    const dt = Math.min(0.05, Math.max(0.001, (timestamp - this.lastTimestamp) / 1000));
+    this.lastTimestamp = timestamp;
+    const timeSec = timestamp / 1000;
+
+    if (this.state === 'INTRO') {
+      this.introElapsed += dt;
+      // Gentle cinematic drift across the infected sector
+      this.cameraX = this.level.spawn.x + 280 + Math.sin(timeSec * 0.16) * 220;
+      this.cameraY = this.level.spawn.y + 240 + Math.cos(timeSec * 0.14) * 180;
+      if (this.introElapsed >= 4.2) {
+        this.enterMenu();
+      }
+    } else if (this.state === 'MENU') {
+      // Live world showcase behind menu
+      this.cameraX = this.level.spawn.x + 220 + Math.sin(timeSec * 0.12) * 180;
+      this.cameraY = this.level.spawn.y + 180 + Math.cos(timeSec * 0.1) * 150;
+    } else if (this.state === 'PLAYING') {
+      this.updatePlaying(dt);
+      this.cameraX = this.player.x;
+      this.cameraY = this.player.y;
+    } else if (this.state === 'PAUSED' || this.state === 'VICTORY' || this.state === 'GAMEOVER') {
+      this.cameraX = this.player.x;
+      this.cameraY = this.player.y;
+    }
+
+    this.renderer.render({
+      state: this.state,
+      world: this.world,
+      player: this.player,
+      bullets: this.bullets,
+      particles: this.particles,
+      blood: this.blood,
+      cameraX: this.cameraX,
+      cameraY: this.cameraY,
+      shake: this.shake,
+      hurtTimer: this.hurtTimer,
+      sectorCleared: this.sectorCleared,
+      extractionTimer: this.extractionTimer,
+      timeSec,
+    });
+
+    if (this.state === 'PLAYING') {
+      this.emitSnapshot();
+    }
+
+    this.rafId = requestAnimationFrame(this.loop);
+  };
+
+  private updatePlaying(dt: number): void {
+    this.elapsedSeconds += dt;
+    const p = this.player;
+    const move = this.input.getMoveVector();
+
+    p.moving = false;
+    if (move.x !== 0 || move.y !== 0) {
+      const wx = move.x + 2 * move.y;
+      const wy = 2 * move.y - move.x;
+      const len = Math.hypot(wx, wy);
+      const canSprint = move.sprinting && p.stamina > 0 && !p.tired;
+      p.sprinting = canSprint;
+      const speed = canSprint ? 285 : 175;
+      p.x += (wx / len) * speed * dt;
+      p.y += (wy / len) * speed * dt;
+      p.moving = true;
+      p.phase += dt * (canSprint ? 24 : 16);
+
+      if (canSprint) {
+        p.stamina = Math.max(0, p.stamina - 30 * dt);
+        if (p.stamina <= 0) p.tired = true;
+      }
+
+      this.stepTimer -= dt;
+      if (this.stepTimer <= 0) {
+        this.stepTimer = canSprint ? 0.24 : 0.33;
+        this.audio.play('step');
+      }
+    }
+
+    if (!p.sprinting || !p.moving) {
+      p.sprinting = false;
+      p.stamina = Math.min(p.maxStamina, p.stamina + 16 * dt);
+      if (p.tired && p.stamina > 25) p.tired = false;
+    }
+
+    resolveObstacleCollisions(p, this.world.obstacles, this.level.worldSize);
+
+    // Aim toward isometric world point under cursor
+    const aim = screenToWorldAim(
+      this.input.mouse.x,
+      this.input.mouse.y,
+      this.renderer.ox,
+      this.renderer.oy,
+      16,
+    );
+    p.ang = Math.atan2(aim.y - p.y, aim.x - p.x);
+
+    p.fireCooldown -= dt;
+    p.muzzleFlash -= dt;
+
+    const { instance: weaponInst, def: weaponDef } = this.getActiveWeapon();
+    if (p.reloadTimer > 0) {
+      p.reloadTimer -= dt;
+      if (p.reloadTimer <= 0) {
+        p.reloadTimer = 0;
+        const needed = Math.min(weaponDef.magSize - weaponInst.ammoInMag, weaponInst.reserveAmmo);
+        weaponInst.ammoInMag += needed;
+        weaponInst.reserveAmmo -= needed;
+      }
+    }
+
+    if (this.input.mouse.down && p.fireCooldown <= 0 && p.reloadTimer <= 0) {
+      if (weaponInst.ammoInMag > 0) {
+        weaponInst.ammoInMag--;
+        p.fireCooldown = weaponDef.fireInterval;
+        p.muzzleFlash = 0.065;
+        this.shake = 3.2;
+        this.audio.play('shot');
+
+        for (let i = 0; i < weaponDef.pellets; i++) {
+          const ang = p.ang + rnd(-weaponDef.spread, weaponDef.spread);
+          this.bullets.push({
+            x: p.x + Math.cos(ang) * weaponDef.muzzleLength,
+            y: p.y + Math.sin(ang) * weaponDef.muzzleLength,
+            vx: Math.cos(ang) * weaponDef.bulletSpeed,
+            vy: Math.sin(ang) * weaponDef.bulletSpeed,
+            life: weaponDef.bulletLife,
+            maxLife: weaponDef.bulletLife,
+            damage: weaponDef.damage,
+            fromEnemy: false,
+            color: weaponDef.color,
+          });
+        }
+
+        for (const e of this.world.enemies) {
+          if (Math.hypot(e.x - p.x, e.y - p.y) < weaponDef.noiseRadius) {
+            e.alerted = true;
+          }
+        }
+      } else {
+        p.fireCooldown = 0.3;
+        if (weaponInst.reserveAmmo > 0) {
+          this.reloadActiveWeapon();
+        } else {
+          this.audio.play('empty');
+        }
+      }
+    }
+
+    this.updateBullets(dt);
+    this.updateEnemies(dt);
+    this.updateParticles(dt);
+    this.updatePickups();
+    this.updateExtraction(dt);
+
+    this.shake *= 0.86;
+    this.hurtTimer = Math.max(0, this.hurtTimer - dt);
+  }
+
+  private updateBullets(dt: number): void {
+    const p = this.player;
+    for (const b of this.bullets) {
+      if (b.fromEnemy) {
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        b.life -= dt;
+        if (isPointBlocked(b.x, b.y, this.world.obstacles)) {
+          b.life = 0;
+          this.spawnBurst(b.x, b.y, 16, 4, '#d9986a');
+        } else if (Math.hypot(b.x - p.x, b.y - p.y) < p.r + 3) {
+          b.life = 0;
+          this.damagePlayer(b.damage, 6, 0.3);
+        }
+        continue;
+      }
+
+      // Player bullet substeps for crisp hit detection
+      for (let s = 0; s < 4 && b.life > 0; s++) {
+        b.x += (b.vx * dt) / 4;
+        b.y += (b.vy * dt) / 4;
+        if (isPointBlocked(b.x, b.y, this.world.obstacles)) {
+          b.life = 0;
+          this.spawnBurst(b.x, b.y, 16, 4, '#c9c2a0');
+          this.audio.play('tink');
+          break;
+        }
+        for (const e of this.world.enemies) {
+          if (e.hp > 0 && Math.hypot(e.x - b.x, e.y - b.y) < e.r + 4) {
+            e.hp -= b.damage;
+            e.hitFlash = 0.11;
+            e.alerted = true;
+            e.x += b.vx * 0.01;
+            e.y += b.vy * 0.01;
+            b.life = 0;
+            this.spawnBurst(b.x, b.y, 16, 6, '#a8322a');
+
+            if (e.hp <= 0) {
+              this.kills++;
+              this.blood.push({
+                x: e.x,
+                y: e.y,
+                r: e.r * rnd(1.0, 1.55),
+                rot: rnd(0, Math.PI * 2),
+              });
+              if (this.blood.length > 70) this.blood.shift();
+              this.spawnBurst(e.x, e.y, 20, 14, '#8a2a22');
+              this.audio.play('die');
+              if (Math.random() < 0.4) {
+                this.world.pickups.push({
+                  id: this.nextPickupId++,
+                  x: e.x,
+                  y: e.y,
+                  kind: 'ammo',
+                  amount: 14,
+                });
+              }
+            } else {
+              this.audio.play('hit');
+            }
+            break;
+          }
+        }
+      }
+      b.life -= dt;
+    }
+
+    this.bullets = this.bullets.filter((b) => b.life > 0);
+    this.world.enemies = this.world.enemies.filter((e) => e.hp > 0);
+  }
+
+  private updateEnemies(dt: number): void {
+    const p = this.player;
+    this.growlTimer -= dt;
+
+    for (const e of this.world.enemies) {
+      const def = ENEMY_DEFS[e.kind];
+      const dx = p.x - e.x;
+      const dy = p.y - e.y;
+      const dist = Math.hypot(dx, dy);
+
+      if (!e.alerted && dist < e.detectRadius * (p.sprinting ? 1.4 : 1)) {
+        e.alerted = true;
+      }
+
+      let speed = 0;
+      if (e.alerted) {
+        e.ang = Math.atan2(dy, dx);
+        const holdRange = def.preferredRange ?? 0;
+        speed = def.hasWeapon && dist < holdRange ? 0 : e.speed;
+        if (!e.hasGrowled && this.growlTimer <= 0) {
+          e.hasGrowled = true;
+          this.growlTimer = 0.6;
+          this.audio.play('growl');
+        }
+      } else {
+        e.wanderTimer -= dt;
+        if (e.wanderTimer <= 0) {
+          e.wanderAngle = rnd(0, Math.PI * 2);
+          e.wanderTimer = rnd(2, 5);
+          e.wandering = Math.random() < 0.5;
+        }
+        if (e.wandering) {
+          e.ang = e.wanderAngle;
+          speed = 26;
+        }
+      }
+
+      e.x += Math.cos(e.ang) * speed * dt;
+      e.y += Math.sin(e.ang) * speed * dt;
+      e.moving = speed > 0;
+      e.phase += dt * (speed / 9);
+
+      if (def.hasWeapon && e.alerted && dist < (def.rangedRange ?? 540)) {
+        e.fireCooldown -= dt;
+        if (e.fireCooldown <= 0) {
+          const [minCd, maxCd] = def.fireCooldownRange ?? [1.4, 2.2];
+          e.fireCooldown = rnd(minCd, maxCd);
+          const ang = e.ang + rnd(-0.08, 0.08);
+          const projSpeed = def.projectileSpeed ?? 480;
+          this.bullets.push({
+            x: e.x + Math.cos(ang) * 20,
+            y: e.y + Math.sin(ang) * 20,
+            vx: Math.cos(ang) * projSpeed,
+            vy: Math.sin(ang) * projSpeed,
+            life: 1.4,
+            maxLife: 1.4,
+            damage: def.projectileDamage ?? 8,
+            fromEnemy: true,
+            color: '#ff6a4a',
+          });
+          this.audio.play('efire');
+        }
+      }
+
+      // Soft separation between enemies
+      for (const other of this.world.enemies) {
+        if (other === e) continue;
+        const ex = e.x - other.x;
+        const ey = e.y - other.y;
+        const ed = Math.hypot(ex, ey);
+        const minSep = e.r + other.r;
+        if (ed < minSep && ed > 0.001) {
+          e.x += (ex / ed) * (minSep - ed) * 0.5;
+          e.y += (ey / ed) * (minSep - ed) * 0.5;
+        }
+      }
+
+      resolveObstacleCollisions(e, this.world.obstacles, this.level.worldSize);
+      e.hitFlash -= dt;
+      e.attackCooldown -= dt;
+
+      if (dist < p.r + e.r + 5 && e.attackCooldown <= 0) {
+        e.attackCooldown = def.meleeCooldown;
+        this.damagePlayer(def.meleeDamage, 7, 0.35);
+      }
+    }
+  }
+
+  private damagePlayer(amount: number, shakeForce: number, hurtFlash: number): void {
+    const p = this.player;
+    p.hp = Math.max(0, p.hp - amount);
+    this.shake = shakeForce;
+    this.hurtTimer = hurtFlash;
+    this.audio.play('hurt');
+    this.spawnBurst(p.x, p.y, 18, 6, '#cf5a3e');
+    if (p.hp <= 0) {
+      this.finishRun(false);
+    }
+  }
+
+  private updateParticles(dt: number): void {
+    for (const pt of this.particles) {
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.z += pt.vz * dt;
+      pt.vz -= 420 * dt;
+      if (pt.z < 0) {
+        pt.z = 0;
+        pt.vz = 0;
+        pt.vx *= 0.5;
+        pt.vy *= 0.5;
+      }
+      pt.life -= dt;
+    }
+    this.particles = this.particles.filter((pt) => pt.life > 0);
+  }
+
+  private updatePickups(): void {
+    const p = this.player;
+    const { instance: weaponInst } = this.getActiveWeapon();
+    this.world.pickups = this.world.pickups.filter((k) => {
+      if (Math.hypot(k.x - p.x, k.y - p.y) >= 28) return true;
+      if (k.kind === 'ammo') {
+        weaponInst.reserveAmmo += k.amount;
+        this.audio.play('pick');
+        return false;
+      }
+      if (p.hp >= p.maxHp) return true;
+      p.hp = Math.min(p.maxHp, p.hp + k.amount);
+      this.audio.play('pick');
+      return false;
+    });
+  }
+
+  private updateExtraction(dt: number): void {
+    if (!this.sectorCleared && this.world.enemies.length === 0) {
+      this.sectorCleared = true;
+      this.audio.play('win');
+    }
+
+    const dist = Math.hypot(
+      this.player.x - this.level.extraction.x,
+      this.player.y - this.level.extraction.y,
+    );
+    if (this.sectorCleared && dist < this.level.extractionRadius) {
+      const prevSec = Math.floor(this.extractionTimer);
+      this.extractionTimer += dt;
+      if (Math.floor(this.extractionTimer) !== prevSec) {
+        this.audio.play('tick');
+      }
+      if (this.extractionTimer >= this.level.extractionDuration) {
+        this.finishRun(true);
+      }
+    } else {
+      this.extractionTimer = Math.max(0, this.extractionTimer - dt * 2);
+    }
+  }
+
+  private finishRun(victory: boolean): void {
+    this.state = victory ? 'VICTORY' : 'GAMEOVER';
+    this.hasActiveRun = false;
+    this.input.clearInputs();
+    this.audio.play(victory ? 'win' : 'lose');
+    this.emitSnapshot();
+  }
+
+  private spawnBurst(x: number, y: number, z: number, count: number, color: string): void {
+    for (let i = 0; i < count; i++) {
+      const ang = rnd(0, Math.PI * 2);
+      const spd = rnd(30, 130);
+      const maxLife = rnd(0.3, 0.6);
+      this.particles.push({
+        x,
+        y,
+        z,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        vz: rnd(40, 140),
+        life: maxLife,
+        maxLife,
+        size: rnd(1.8, 3.4),
+        color,
+      });
+    }
+  }
+
+  private emitSnapshot(): void {
+    const { instance: weaponInst, def: weaponDef } = this.getActiveWeapon();
+    const medkits =
+      this.player.inventory.items.find((it) => it.kind === 'medkit')?.quantity ?? 0;
+
+    this.onSnapshot({
+      state: this.state,
+      hasActiveRun: this.hasActiveRun,
+      levelName: this.level.name,
+      sectorCode: this.level.sectorCode,
+      hp: this.player.hp,
+      maxHp: this.player.maxHp,
+      stamina: this.player.stamina,
+      maxStamina: this.player.maxStamina,
+      weaponName: weaponDef.name,
+      ammoInMag: weaponInst.ammoInMag,
+      reserveAmmo: weaponInst.reserveAmmo,
+      reloading: this.player.reloadTimer > 0,
+      reloadProgress:
+        this.player.reloadTimer > 0
+          ? 1 - this.player.reloadTimer / this.player.reloadDuration
+          : 0,
+      medkits,
+      enemiesRemaining: this.world.enemies.length,
+      enemiesTotal: this.enemiesTotal,
+      sectorCleared: this.sectorCleared,
+      extractionProgress: this.extractionTimer / this.level.extractionDuration,
+      elapsedSeconds: this.elapsedSeconds,
+      kills: this.kills,
+      muted: this.audio.isMuted(),
+    });
+  }
+}

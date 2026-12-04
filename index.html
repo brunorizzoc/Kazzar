@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Kazzar</title>
+    <meta
+      name="description"
+      content="Kazzar — shooter de sobrevivência isométrico em setores infectados."
+    />
+    <meta property="og:title" content="Kazzar" />
+    <meta
+      property="og:description"
+      content="Kazzar — shooter de sobrevivência isométrico em setores infectados."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Oswald:wght@600;700&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Active Gameplay HUD -->
+    <div id="hud" hidden>
+      <div class="hud-row">
+        <span>Vida</span>
+        <span id="hp-val" class="tabular">100 / 100</span>
+      </div>
+      <div class="bar"><div id="hp-fill"></div></div>
+      <div class="bar bar--thin"><div id="sta-fill"></div></div>
+
+      <div class="hud-weapon">
+        <span id="weapon-name">Pistola K-9</span>
+        <div id="ammo" class="tabular">12 / 84</div>
+      </div>
+      <div id="info" class="tabular">Infectados: 24 / 24</div>
+    </div>
+
+    <div id="obj" hidden>Elimine todos os infectados</div>
+
+    <div class="hud-actions">
+      <button id="btn-hud-mute" class="btn-hud" type="button" hidden>Som: On</button>
+      <button id="btn-hud-menu" class="btn-hud" type="button" hidden>Menu (ESC)</button>
+    </div>
+
+    <div id="prog" hidden><div id="pf"></div></div>
+    <div id="help" hidden>WASD mover · Shift correr · Mouse mirar · Clique atirar · R recarregar · ESC menu</div>
+
+    <!-- Intro Screen -->
+    <section id="intro-screen" class="overlay overlay--intro" aria-label="Introdução">
+      <div class="intro-stack">
+        <h1 class="brand-title">KAZZAR</h1>
+        <p class="lead">
+          A quarentena caiu. Atravesse os setores infectados, gerencie seus recursos e sobreviva até a extração.
+        </p>
+        <button id="btn-skip-intro" class="btn-secondary" type="button">
+          Pular introdução
+        </button>
+      </div>
+    </section>
+
+    <!-- Main / Pause Menu Overlay -->
+    <section id="menu-screen" class="overlay" aria-label="Menu principal" hidden>
+      <div class="panel">
+        <h1 class="menu-title">KAZZAR</h1>
+        <p id="menu-subtitle" class="subtitle">Setor 01 · Zona Morta</p>
+        <p id="menu-desc" class="lead">
+          Elimine todos os infectados do setor e alcance o ponto de extração. Procure munição e suprimentos perto das construções.
+        </p>
+        <div class="btn-group">
+          <button id="btn-menu-primary" class="btn-primary" type="button">Jogar</button>
+          <button id="btn-menu-restart" class="btn-secondary" type="button" hidden>
+            Reiniciar setor
+          </button>
+          <button id="btn-menu-mute" class="btn-secondary" type="button">Som: Ligado</button>
+        </div>
+        <div class="controls-note">
+          WASD mover · Shift correr · Mouse mirar e atirar · R recarregar · M som · ESC abrir/fechar menu
+        </div>
+      </div>
+    </section>
+
+    <!-- Victory / Game Over Overlay -->
+    <section id="end-screen" class="overlay" aria-label="Fim de partida" hidden>
+      <div class="panel">
+        <h2 id="end-title">Extração concluída</h2>
+        <p id="end-desc" class="lead tabular">0 de 24 infectados eliminados em 0:00.</p>
+        <div class="btn-group">
+          <button id="btn-end-replay" class="btn-primary" type="button">Jogar de novo</button>
+          <button id="btn-end-menu" class="btn-secondary" type="button">Voltar ao menu</button>
+        </div>
+      </div>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
