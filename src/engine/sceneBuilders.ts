@@ -1019,9 +1019,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       },
     ).then((res) => {
       if (res) {
-        const size = new THREE.Vector3();
-        res.box.getSize(size);
-        t.r = Math.max(size.x, size.z) * 0.42 / S;
+        t.r = 0.45 / WORLD_SCALE;
       }
     });
 

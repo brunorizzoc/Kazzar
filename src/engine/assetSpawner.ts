@@ -50,6 +50,59 @@ export const ASSET_CATALOG: Record<string, string[]> = {
   iena: ['iena.glb'],
 };
 
+export const ASSET_HEIGHT_MULTIPLIERS: Record<string, number> = {
+  fogueira: 0.30,
+  bau: 0.42,
+  caixa: 0.45,
+  tomateiro: 0.55,
+  bike: 0.62,
+  troncogrande: 0.55,
+  troncos: 0.50,
+  banco: 0.52,
+  cerca: 0.75,
+  poco: 0.85,
+  placapare: 1.25,
+  placaatencao: 1.25,
+  calcada: 0.12,
+  dog: 0.45,
+  raposa: 0.42,
+  iena: 0.55,
+  lobo: 0.60,
+  leao: 0.72,
+  veado: 0.88,
+  burro: 0.85,
+  vaca: 0.92,
+  cavalo: 1.05,
+  milharal: 1.25,
+  barco: 0.85,
+  bote: 0.65,
+  carroca: 1.15,
+  jeep: 1.25,
+  tank: 1.55,
+  semaforo: 2.35,
+  vagao: 2.25,
+  trem: 2.40,
+  locomotiva: 2.55,
+  casafechada: 2.60,
+  celeiro: 3.10,
+  celeirofechado: 3.10,
+  prediofechado: 3.60,
+  caixadagua: 3.80,
+  silo: 4.40,
+  moinho: 4.80,
+  coqueiro: 3.40,
+  arvoremorta: 3.20,
+  arvore: 3.50,
+};
+
+function getBaseAssetKey(filename: string): string {
+  const clean = filename.replace(/\.glb$/, '');
+  for (const key of Object.keys(ASSET_HEIGHT_MULTIPLIERS)) {
+    if (clean.startsWith(key)) return key;
+  }
+  return clean.replace(/[0-9]/g, '');
+}
+
 export interface OccludableAsset {
   group: THREE.Group;
   wx: number;
@@ -89,6 +142,7 @@ export interface SpawnOptions {
   solid?: boolean;
   gameplayCoords?: boolean;
   seed?: number;
+  playerHeight?: number;
 }
 
 export async function spawnAsset(
@@ -112,28 +166,34 @@ export async function spawnAsset(
     const scale = opts.scale ?? 1.0;
     const rot = opts.rot ?? 0;
     const useGameplay = opts.gameplayCoords ?? true;
+    const playerHeight = opts.playerHeight ?? 1.8;
 
     const wx = useGameplay ? pos.x * WORLD_SCALE : pos.x;
     const wy = pos.z ?? (useGameplay ? 0 : pos.y);
     const wz = useGameplay ? pos.y * WORLD_SCALE : (pos.z !== undefined ? pos.y : 0);
 
-    // 1. Automatic size normalization (Box3 measurement & target height ~4.0 units for trees)
+    // 1. Proportional size normalization based on playerHeight
     const rawBox = new THREE.Box3().setFromObject(group);
     const rawSize = new THREE.Vector3();
     rawBox.getSize(rawSize);
+    const rawHeight = rawSize.y > 0.001 ? rawSize.y : 1.0;
 
-    const isVegetation = categoryOrName === 'arvore' || categoryOrName === 'arvoremorta' || categoryOrName === 'coqueiro';
-    const targetH = isVegetation ? 4.2 : (rawSize.y > 15 ? 3.5 : (rawSize.y > 0 ? Math.min(rawSize.y, 5.0) : 3.5));
-    const autoScale = (rawSize.y > 0.001 ? targetH / rawSize.y : 1.0) * scale;
+    const baseKey = getBaseAssetKey(fileName);
+    const multiplier = ASSET_HEIGHT_MULTIPLIERS[baseKey] ?? 1.0;
+
+    const isOrganic = baseKey === 'arvore' || baseKey === 'arvoremorta' || baseKey === 'coqueiro' || baseKey === 'milharal' || baseKey === 'dog' || baseKey === 'vaca' || baseKey === 'cavalo' || baseKey === 'veado' || baseKey === 'lobo' || baseKey === 'leao' || baseKey === 'iena' || baseKey === 'burro';
+    const jitter = isOrganic ? (0.9 + Math.random() * 0.2) : 1.0;
+
+    const finalScale = ((playerHeight * multiplier) / rawHeight) * scale * jitter;
 
     group.position.set(wx, wy, wz);
     group.rotation.y = rot;
-    group.scale.setScalar(autoScale);
+    group.scale.setScalar(finalScale);
     group.updateMatrixWorld(true);
 
-    // Align base to y = 0
-    const centeredBox = new THREE.Box3().setFromObject(group);
-    group.position.y -= centeredBox.min.y - wy;
+    // Encaixe perfeito no chão (y = 0) usando min.y da caixa escalonada
+    const scaledBox = new THREE.Box3().setFromObject(group);
+    group.position.y -= scaledBox.min.y - wy;
     group.updateMatrixWorld(true);
 
     const finalBox = new THREE.Box3().setFromObject(group);
@@ -152,25 +212,29 @@ export async function spawnAsset(
       }
     });
 
+    const isVegetation = baseKey === 'arvore' || baseKey === 'arvoremorta' || baseKey === 'coqueiro';
     if (isVegetation) {
       occludableAssets.push({ group, wx, wz, materials });
     }
 
-    if (obstacles && opts.solid !== false) {
+    // Exceção de passagem: milharal e calcada não bloqueiam movimento
+    const isPassThrough = baseKey === 'milharal' || baseKey === 'calcada';
+
+    if (obstacles && opts.solid !== false && !isPassThrough) {
       const size = new THREE.Vector3();
       const center = new THREE.Vector3();
       finalBox.getSize(size);
       finalBox.getCenter(center);
 
       if (isVegetation) {
-        // 2. Trunk-only narrow collision for vegetation (radius 0.6 units)
-        const trunkRadiusMeters = 0.6;
+        // Colisão apenas na base/tronco (raio estreito fixo no tronco de 0.45m)
+        const trunkRadiusMeters = 0.45;
         obstacles.push({
           type: 'tree',
           x: center.x / WORLD_SCALE,
           y: center.z / WORLD_SCALE,
           r: trunkRadiusMeters / WORLD_SCALE,
-          scale: autoScale,
+          scale: finalScale,
           greenTone: 1.0,
           seed: opts.seed ?? 123,
         } as any);
@@ -205,10 +269,6 @@ export async function spawnAsset(
   }
 }
 
-/**
- * Updates camera occlusion fade: if a tree canopy is between camera and player or close to player,
- * temporarily lowers its material opacity to 0.3.
- */
 export function updateOcclusionFade(playerX: number, playerY: number): void {
   const pwx = playerX * WORLD_SCALE;
   const pwz = playerY * WORLD_SCALE;
@@ -217,7 +277,7 @@ export function updateOcclusionFade(playerX: number, playerY: number): void {
   for (const item of occludableAssets) {
     const distSq = (item.wx - pwx) * (item.wx - pwx) + (item.wz - pwz) * (item.wz - pwz);
     const shouldFade = distSq < fadeDistSq;
-    const targetOpacity = shouldFade ? 0.32 : 1.0;
+    const targetOpacity = shouldFade ? 0.3 : 1.0;
 
     for (const mat of item.materials) {
       if (mat && 'opacity' in mat) {
