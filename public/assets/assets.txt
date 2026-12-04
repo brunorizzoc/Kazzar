@@ -1,0 +1,183 @@
+MAPA DE ASSETS 3D (.GLB) — PASTA ./assests/
+Regra geral para o AI Studio:
+- Arquivos ÚNICOS (1 variação): carregar e instanciar diretamente.
+- Blocos MÚLTIPLOS (2 ou mais variações): agrupar em array/pool e sortear/randomizar a cada instância no mapa (com variação de rotação e leve escala/clonagem).
+
+==================================================
+1. VEGETAÇÃO & FLORA
+==================================================
+- [MÚLTIPLO - 3 variações] arvore1.glb, arvore2.glb, arvore3.glb
+  O que é: Árvores frondosas/comuns para compor florestas, bordas de mata e áreas externas.
+  Uso: Randomizar entre as 3 variações ao posicionar árvores no cenário.
+
+- [MÚLTIPLO - 4 variações] arvoremorta1.glb, arvoremorta2.glb, arvoremorta3.glb, arvoremorta4.glb
+  O que é: Árvores secas/mortas de clima pós-apocalíptico ou decadente.
+  Uso: Randomizar entre as 4 variações para quebrar áreas de mata viva ou compor zonas degradadas.
+
+- [MÚLTIPLO - 2 variações] coqueiro1.glb, coqueiro2.glb
+  O que é: Coqueiros/palmeiras para áreas específicas ou detalhes de vegetação diferenciada.
+  Uso: Randomizar entre as 2 variações onde o bioma/setor pedir.
+
+- [MÚLTIPLO - 5 variações] milharal1.glb, milharal2.glb, milharal3.glb, milharal4.glb, milharal5.glb
+  O que é: Plantação/moitas de milharal para campos agrícolas, cobertura visual ou áreas rurais/abandonadas.
+  Uso: Randomizar entre as 5 variações para criar manchas densas e naturais de plantação.
+
+- [ÚNICO] tomateiro.glb
+  O que é: Pé/planta de tomateiro para hortas, quintais, áreas agrícolas ou props de cenário.
+  Uso: Instanciar individualmente em hortas ou pontos específicos.
+
+- [ÚNICO] troncogrande.glb
+  O que é: Tronco grande caído ou de maior porte no cenário.
+  Uso: Usar como obstáculo, prop de chão ou detalhe de mata/clareira.
+
+- [ÚNICO] troncos.glb
+  O que é: Conjunto ou pilha/fragmentos de troncos de madeira.
+  Uso: Usar em áreas de lenha, acampamento, clareiras ou entulho natural.
+
+==================================================
+2. CONSTRUÇÕES & INFRAESTRUTURA
+==================================================
+- [ÚNICO] casafechada.glb
+  O que é: Casa fechada/edificação residencial compacta.
+  Uso: Posicionar como estrutura de setor, abrigo ou ponto de interesse.
+
+- [ÚNICO] celeiro.glb
+  O que é: Celeiro rural/agrícola.
+  Uso: Usar em áreas de fazenda, campo aberto ou setor rural.
+
+- [ÚNICO] celeirofechado.glb
+  O que é: Celeiro fechado/vedado.
+  Uso: Usar como variação de celeiro sem acesso aberto ou como marco de cenário.
+
+- [MÚLTIPLO - 4 variações] prediofechado1.glb, prediofechado2.glb, prediofechado3.glb, prediofechado4.glb
+  O que é: Prédios/edificações fechadas com diferentes aparências/estruturas.
+  Uso: Randomizar entre as 4 variações ao preencher quarteirões, áreas urbanas ou perímetros.
+
+- [MÚLTIPLO - 2 variações] silo1.glb, silo2.glb
+  O que é: Silos industriais ou agrícolas.
+  Uso: Randomizar entre as 2 variações em áreas industriais, ferroviárias ou rurais.
+
+- [ÚNICO] moinho.glb
+  O que é: Moinho para composição de paisagem rural/histórica ou ponto de referência visual.
+  Uso: Posicionar pontualmente em áreas abertas/rurais.
+
+- [ÚNICO] poco.glb
+  O que é: Poço para quintais, áreas rurais, vilas ou pontos de cenário.
+  Uso: Posicionar pontualmente próximo a casas, fazendas ou pátios.
+
+- [ÚNICO] caixadagua.glb
+  O que é: Caixa d'água elevada ou estrutura de reservatório.
+  Uso: Usar como prop industrial, de quintal ou marco vertical no cenário.
+
+- [MÚLTIPLO - 2 variações] calcada1.glb, calcada2.glb
+  O que é: Módulos/segmentos de calçada para ruas e áreas urbanas.
+  Uso: Randomizar entre as 2 variações ao montar bordas de rua ou passeios.
+
+- [ÚNICO] cerca.glb
+  O que é: Cerca para delimitação de terrenos, pátios, trilhas ou bloqueios de área.
+  Uso: Posicionar ao longo de perímetros com colisão alinhada à malha.
+
+- [ÚNICO] fogueira.glb
+  O que é: Fogueira para acampamentos, pontos de descanso, iluminação local ou clima noturno/chuvoso.
+  Uso: Posicionar no hub/acampamento ou pontos de interesse com luz/partículas.
+
+- [ÚNICO] semaforo.glb
+  O que é: Semáforo de via urbana/cruzamento.
+  Uso: Posicionar em ruas, esquinas ou áreas urbanas abandonadas.
+
+- [ÚNICO] placaatencao.glb
+  O que é: Placa de atenção/sinalização de aviso.
+  Uso: Usar para sinalização tática, perigo ou orientação visual no cenário.
+
+- [ÚNICO] placapare.glb
+  O que é: Placa de "Pare" de trânsito.
+  Uso: Usar em cruzamentos, ruas ou acessos de veículos.
+
+==================================================
+3. VEÍCULOS, TRANSPORTE & EMBARCAÇÕES
+==================================================
+- [ÚNICO] bike.glb
+  O que é: Bicicleta para composição urbana, quintais ou props abandonados.
+  Uso: Posicionar como detalhe de cenário.
+
+- [ÚNICO] jeep.glb
+  O que é: Veículo utilitário/jipe.
+  Uso: Usar em estradas, acampamentos, bases ou áreas militares/exploráveis.
+
+- [ÚNICO] tank.glb
+  O que é: Tanque/veículo blindado pesado.
+  Uso: Usar como marco pesado, bloqueio tático ou prop militar de alto impacto visual.
+
+- [MÚLTIPLO - 2 variações] carroca1.glb, carroca2.glb
+  O que é: Carroças para áreas rurais, estradas de terra ou acampamentos.
+  Uso: Randomizar entre as 2 variações ao posicionar carroças no mapa.
+
+- [ÚNICO] locomotiva.glb
+  O que é: Locomotiva ferroviária.
+  Uso: Posicionar sobre trilhos/linha férrea como elemento central de composição.
+
+- [ÚNICO] trem.glb
+  O que é: Composição/elemento de trem.
+  Uso: Usar em trechos ferroviários, pátios ou cenários com linha férrea.
+
+- [MÚLTIPLO - 5 variações] vagao1.glb, vagao2.glb, vagao3.glb, vagao4.glb, vagao5.glb
+  O que é: Vagões ferroviários de diferentes tipos/estados.
+  Uso: Randomizar entre as 5 variações ao montar composições nos trilhos.
+
+- [MÚLTIPLO - 2 variações] barco1.glb, barco2.glb
+  O que é: Barcos para margens de rio, lagos, docas ou áreas alagadas.
+  Uso: Randomizar entre as 2 variações na água ou beira d'água.
+
+- [ÚNICO] bote.glb
+  O que é: Bote pequeno para água ou margem.
+  Uso: Usar em rios, lagos ou pontos de travessia.
+
+==================================================
+4. MOBILIÁRIO, ARMAZENAMENTO & PROPS
+==================================================
+- [MÚLTIPLO - 2 variações] banco1.glb, banco2.glb
+  O que é: Bancos (de praça, descanso ou assento) para áreas externas, abrigos ou pátios.
+  Uso: Randomizar entre as 2 variações ao distribuir assentos no mapa.
+
+- [MÚLTIPLO - 2 variações] bau1.glb, bau2.glb
+  O que é: Baús de armazenamento/contêineres.
+  Uso: Randomizar entre as 2 variações para pontos de saque, bases ou props.
+
+- [MÚLTIPLO - 2 variações] caixa1.glb, caixa2.glb
+  O que é: Caixas de carga/armazenamento.
+  Uso: Randomizar entre as 2 variações ao criar pilhas de carga, depósitos ou coberturas.
+
+==================================================
+5. ANIMAIS, FAUNA & INIMIGOS/CRIATURAS
+==================================================
+- [MÚLTIPLO - 2 variações] dog1.glb, dog2.glb
+  O que é: Cães (podem atuar como fauna, companhia, guarda ou ameaça conforme a lógica do jogo).
+  Uso: Randomizar entre as 2 variações ao spawnar cães.
+
+- [MÚLTIPLO - 2 variações] vaca1.glb, vaca2.glb
+  O que é: Vacas para pastos, fazendas ou áreas rurais.
+  Uso: Randomizar entre as 2 variações em grupos ou pastagens.
+
+- [ÚNICO] burro.glb
+  O que é: Burro para áreas rurais, fazendas ou carga/transporte.
+  Uso: Instanciar individualmente em zonas rurais/acampamentos.
+
+- [ÚNICO] cavalo.glb
+  O que é: Cavalo para áreas rurais, campos ou pontos de cenário.
+  Uso: Instanciar individualmente em campos abertos ou fazendas.
+
+- [ÚNICO] veado.glb
+  O que é: Veado/cervídeo para florestas e áreas naturais.
+  Uso: Instanciar individualmente em matas ou clareiras.
+
+- [ÚNICO] lobo.glb
+  O que é: Lobo para florestas, zonas selvagens ou encontros hostis.
+  Uso: Instanciar individualmente em áreas de mata ou patrulha selvagem.
+
+- [ÚNICO] leao.glb
+  O que é: Leão/felino de grande porte.
+  Uso: Instanciar pontualmente conforme o contexto/bioma do mapa.
+
+- [ÚNICO] iena.glb
+  O que é: Hiena.
+  Uso: Instanciar pontualmente em áreas abertas, carcaças ou zonas hostis.

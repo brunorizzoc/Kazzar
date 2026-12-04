@@ -25,6 +25,7 @@ import {
   type CharacterRig,
 } from './sceneBuilders';
 import { createOvercastEnvTexture, createTextureLibrary, type TextureLibrary } from './textures';
+import { updateOcclusionFade } from './assetSpawner';
 
 export interface RenderFrameParams {
   state: GameState;
@@ -622,6 +623,7 @@ export class IsometricRenderer {
     const built = this.ensureWorldBuilt(world);
     this.applyAtmosphere(world.weather);
     this.updateCamera(cameraX, cameraY, zoom, shake);
+    updateOcclusionFade(player.x, player.y);
 
     // 1. Building roof transparency cutaway when entering interiors
     for (const bRig of built.buildings) {

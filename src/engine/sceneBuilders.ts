@@ -17,6 +17,7 @@ import type {
 } from '../types/game';
 import { createRng, getBuildingWalls } from './math';
 import { buildOrganicTerrainMaps, type TextureLibrary } from './textures';
+import { spawnAsset } from './assetSpawner';
 
 export const WORLD_SCALE = 0.05; // 1 meter = 20 gameplay units
 
@@ -996,96 +997,35 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     buildings.push({ data: b, roofGroup, roofMaterials, frontMaterials });
   }
 
-  // 8. Branched Trees (NO CONES: tapered trunk + branches + displaced foliage clusters)
+  // 8. GLB Catalog Trees (Replacing old procedural trees with arvore variations)
   const trees: TreeRig[] = [];
-  const barkMat = track(
-    new THREE.MeshStandardMaterial({
-      color: 0x664d39,
-      map: libs.bark.map,
-      bumpMap: libs.bark.bumpMap,
-      bumpScale: 0.14,
-      roughnessMap: libs.bark.roughnessMap,
-      roughness: 0.94,
-    }),
-  );
-  const foliageGeo1 = track(makeDisplacedGeo(new THREE.IcosahedronGeometry(1.15, 1), 17, 0.22));
-  const foliageGeo2 = track(makeDisplacedGeo(new THREE.IcosahedronGeometry(0.92, 1), 43, 0.24));
-
   for (const o of world.obstacles) {
     if (o.type !== 'tree') continue;
     const t = o as TreeObstacle;
     const tGroup = new THREE.Group();
     tGroup.position.set(t.x * S, 0, t.y * S);
-    const sc = t.scale;
-
-    // Tapered trunk
-    const trunk = new THREE.Mesh(
-      track(new THREE.CylinderGeometry(0.22 * sc, 0.38 * sc, 2.5 * sc, 7)),
-      barkMat,
-    );
-    trunk.position.y = 1.2 * sc;
-    trunk.castShadow = true;
-    trunk.receiveShadow = true;
-    tGroup.add(trunk);
-
-    // Secondary angled branches
-    const canopyGroup = new THREE.Group();
-    canopyGroup.position.y = 2.0 * sc;
-    tGroup.add(canopyGroup);
-
-    const foliageColor = isSnow
-      ? new THREE.Color(0x96aab0)
-      : new THREE.Color().setRGB(
-          0.26 * t.greenTone,
-          0.38 * t.greenTone,
-          0.21 * t.greenTone,
-        );
-    const leafMat = track(
-      new THREE.MeshStandardMaterial({
-        color: foliageColor,
-        map: libs.foliage.map,
-        bumpMap: libs.foliage.bumpMap,
-        bumpScale: 0.12,
-        roughnessMap: libs.foliage.roughnessMap,
-        roughness: 0.88,
-      }),
-    );
-
-    const R = createRng((t.seed * 100) | 0);
-    for (let bIdx = 0; bIdx < 3; bIdx++) {
-      const ang = (bIdx / 3) * Math.PI * 2 + R() * 0.8;
-      const br = new THREE.Mesh(
-        track(new THREE.CylinderGeometry(0.08 * sc, 0.15 * sc, 1.3 * sc, 5)),
-        barkMat,
-      );
-      br.position.set(Math.cos(ang) * 0.45 * sc, 0.35 * sc, Math.sin(ang) * 0.45 * sc);
-      br.rotation.z = -Math.cos(ang) * 0.65;
-      br.rotation.x = Math.sin(ang) * 0.65;
-      br.castShadow = true;
-      canopyGroup.add(br);
-
-      const cluster = new THREE.Mesh(foliageGeo1, leafMat);
-      cluster.position.set(
-        Math.cos(ang) * 0.95 * sc,
-        (0.75 + R() * 0.45) * sc,
-        Math.sin(ang) * 0.95 * sc,
-      );
-      cluster.scale.setScalar((0.88 + R() * 0.32) * sc);
-      cluster.rotation.y = R() * Math.PI;
-      cluster.castShadow = true;
-      cluster.receiveShadow = true;
-      canopyGroup.add(cluster);
-    }
-
-    const crown = new THREE.Mesh(foliageGeo2, leafMat);
-    crown.position.set(0, 1.35 * sc, 0);
-    crown.scale.setScalar(1.08 * sc);
-    crown.castShadow = true;
-    crown.receiveShadow = true;
-    canopyGroup.add(crown);
-
     root.add(tGroup);
-    trees.push({ group: tGroup, canopyGroup, seed: t.seed });
+
+    spawnAsset(
+      tGroup,
+      null,
+      'arvore',
+      { x: 0, y: 0, z: 0 },
+      {
+        scale: t.scale,
+        rot: t.seed * 0.1,
+        seed: t.seed,
+        gameplayCoords: false,
+      },
+    ).then((res) => {
+      if (res) {
+        const size = new THREE.Vector3();
+        res.box.getSize(size);
+        t.r = Math.max(size.x, size.z) * 0.42 / S;
+      }
+    });
+
+    trees.push({ group: tGroup, canopyGroup: tGroup, seed: t.seed });
   }
 
   // 9. Crates, Silos, Rocks, Vehicles, Barrels, Utility Poles
