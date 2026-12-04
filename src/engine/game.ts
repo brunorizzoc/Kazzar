@@ -13,9 +13,10 @@ import type {
 } from '../types/game';
 import type { WeaponInstance } from '../types/weapons';
 import type { GameSettings } from '../types/settings';
+import { NavField, computeEnemySteering } from './ai';
 import { AudioEngine } from './audio';
 import { InputManager } from './input';
-import { isPointBlocked, resolveObstacleCollisions, rnd, screenToWorldAim } from './math';
+import { isPointBlocked, resolveObstacleCollisions, rnd } from './math';
 import { IsometricRenderer } from './renderer';
 import { loadSettings, saveSettings } from './settings';
 import { buildWorld } from './world';
@@ -62,6 +63,8 @@ export class KazzarGame {
   private introElapsed = 0;
   private nextPickupId = 1000;
   private settings: GameSettings;
+  private navField: NavField;
+  private destroyed = false;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -76,6 +79,7 @@ export class KazzarGame {
 
     this.level = getLevelById('sector_01');
     this.world = buildWorld(this.level);
+    this.navField = new NavField(this.world);
     this.player = this.createPlayer(this.level);
     this.enemiesTotal = this.world.enemies.length;
     this.cameraX = this.level.spawn.x;
@@ -110,9 +114,11 @@ export class KazzarGame {
   }
 
   public destroy(): void {
+    this.destroyed = true;
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
     this.input.destroy();
+    this.renderer.destroy();
   }
 
   public skipIntro(): void {
@@ -144,6 +150,7 @@ export class KazzarGame {
     this.audio.unlock();
     this.level = getLevelById('sector_01');
     this.world = buildWorld(this.level);
+    this.navField = new NavField(this.world);
     this.player = this.createPlayer(this.level);
     this.bullets = [];
     this.particles = [];
@@ -285,12 +292,26 @@ export class KazzarGame {
     this.targetZoom = Math.max(0.65, Math.min(1.85, this.targetZoom * factor));
   }
 
+  private scheduleNextFrame(): void {
+    if (this.destroyed) return;
+    if (this.renderer.isSoftwareWebGL()) {
+      this.renderer.afterFrame(() => {
+        if (!this.destroyed) {
+          this.rafId = requestAnimationFrame(this.loop);
+        }
+      });
+    } else {
+      this.rafId = requestAnimationFrame(this.loop);
+    }
+  }
+
   private loop = (timestamp: number): void => {
-    this.rafId = requestAnimationFrame(this.loop);
+    if (this.destroyed) return;
 
     if (this.settings.fpsCap > 0) {
       const minFrameMs = 1000 / this.settings.fpsCap;
       if (timestamp - this.lastRenderTimestamp < minFrameMs * 0.92) {
+        this.rafId = requestAnimationFrame(this.loop);
         return;
       }
     }
@@ -368,6 +389,8 @@ export class KazzarGame {
       this.lastUiFpsEmit = timestamp;
       this.emitSnapshot();
     }
+
+    this.scheduleNextFrame();
   };
 
   private updatePlaying(dt: number): void {
@@ -469,16 +492,16 @@ export class KazzarGame {
       }
     }
 
-    // Aim toward isometric world point under cursor (zoom-aware)
-    const aim = screenToWorldAim(
+    // Aim toward 3D world ground plane under cursor (zoom-aware raycast)
+    this.renderer.updateCamera(
+      p.x - this.menuShift,
+      p.y + this.menuShift,
+      this.zoom,
+      0,
+    );
+    const aim = this.renderer.screenToWorldAim(
       this.input.mouse.x,
       this.input.mouse.y,
-      this.renderer.ox,
-      this.renderer.oy,
-      this.renderer.width,
-      this.renderer.height,
-      this.zoom,
-      16,
     );
     p.ang = Math.atan2(aim.y - p.y, aim.x - p.x);
 
@@ -612,6 +635,7 @@ export class KazzarGame {
         this.audio.play('tink');
         if (br.hp <= 0) {
           br.destroyed = true;
+          this.navField.rebuildWalkability(this.world);
           if (br.explosive) {
             this.triggerExplosion(br.x, br.y, 145, 95);
           } else {
@@ -667,17 +691,23 @@ export class KazzarGame {
     }
 
     // Chain-detonate nearby explosive barrels & vehicles
+    let destructiblesChanged = false;
     for (const br of this.world.barrels) {
       if (!br.destroyed && br.explosive && Math.hypot(br.x - x, br.y - y) < radius * 0.78) {
         br.destroyed = true;
+        destructiblesChanged = true;
         this.triggerExplosion(br.x, br.y, 140, 85);
       }
     }
     for (const v of this.world.vehicles) {
       if (!v.destroyed && Math.hypot(v.x - x, v.y - y) < radius * 0.78) {
         v.destroyed = true;
+        destructiblesChanged = true;
         this.triggerExplosion(v.x, v.y, 165, 95);
       }
+    }
+    if (destructiblesChanged) {
+      this.navField.rebuildWalkability(this.world);
     }
   }
 
@@ -706,46 +736,32 @@ export class KazzarGame {
   private updateEnemies(dt: number): void {
     const p = this.player;
     this.growlTimer -= dt;
+    this.navField.update(dt, p.x, p.y);
 
     for (const e of this.world.enemies) {
       const def = ENEMY_DEFS[e.kind];
-      const dx = p.x - e.x;
-      const dy = p.y - e.y;
-      const dist = Math.hypot(dx, dy);
+      const dist = Math.hypot(p.x - e.x, p.y - e.y);
 
-      if (!e.alerted && dist < e.detectRadius * (p.sprinting ? 1.4 : 1)) {
-        e.alerted = true;
-      }
-
-      let speed = 0;
-      if (e.alerted) {
-        e.ang = Math.atan2(dy, dx);
-        const holdRange = def.preferredRange ?? 0;
-        speed = def.hasWeapon && dist < holdRange ? 0 : e.speed;
-        if (!e.hasGrowled && this.growlTimer <= 0) {
-          e.hasGrowled = true;
+      const steering = computeEnemySteering(
+        e,
+        dt,
+        p,
+        this.world,
+        this.navField,
+        this.growlTimer <= 0,
+        () => {
           this.growlTimer = 0.6;
           this.audio.play('growl');
-        }
-      } else {
-        e.wanderTimer -= dt;
-        if (e.wanderTimer <= 0) {
-          e.wanderAngle = rnd(0, Math.PI * 2);
-          e.wanderTimer = rnd(2, 5);
-          e.wandering = Math.random() < 0.5;
-        }
-        if (e.wandering) {
-          e.ang = e.wanderAngle;
-          speed = 26;
-        }
-      }
+        },
+      );
 
-      e.x += Math.cos(e.ang) * speed * dt;
-      e.y += Math.sin(e.ang) * speed * dt;
-      e.moving = speed > 0;
-      e.phase += dt * (speed / 9);
+      e.x += Math.cos(steering.moveAngle) * steering.speed * dt;
+      e.y += Math.sin(steering.moveAngle) * steering.speed * dt;
+      e.ang = steering.aimAngle;
+      e.moving = steering.speed > 0;
+      e.phase += dt * (steering.speed / 9);
 
-      if (def.hasWeapon && e.alerted && dist < (def.rangedRange ?? 540)) {
+      if (steering.shouldFire) {
         e.fireCooldown -= dt;
         if (e.fireCooldown <= 0) {
           const [minCd, maxCd] = def.fireCooldownRange ?? [1.4, 2.2];

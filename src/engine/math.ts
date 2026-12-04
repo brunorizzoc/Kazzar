@@ -105,8 +105,62 @@ function resolveRectCollision(
       entity.x = cx + (dx / d) * entity.r;
       entity.y = cy + (dy / d) * entity.r;
     } else {
-      entity.x += entity.r;
+      const penX = rhw - Math.abs(entity.x - rx);
+      const penY = rhd - Math.abs(entity.y - ry);
+      if (penX < penY) {
+        entity.x = rx + (entity.x >= rx ? 1 : -1) * (rhw + entity.r);
+      } else {
+        entity.y = ry + (entity.y >= ry ? 1 : -1) * (rhd + entity.r);
+      }
     }
+  }
+}
+
+function resolveOrientedRectCollision(
+  entity: { x: number; y: number; r: number },
+  rx: number,
+  ry: number,
+  rhw: number,
+  rhd: number,
+  rot: number,
+): void {
+  if (Math.abs(rot) < 0.0001) {
+    resolveRectCollision(entity, rx, ry, rhw, rhd);
+    return;
+  }
+  const cos = Math.cos(-rot);
+  const sin = Math.sin(-rot);
+  const dxW = entity.x - rx;
+  const dyW = entity.y - ry;
+  const lx = dxW * cos - dyW * sin;
+  const ly = dxW * sin + dyW * cos;
+
+  const cx = Math.max(-rhw, Math.min(lx, rhw));
+  const cy = Math.max(-rhd, Math.min(ly, rhd));
+  const dlx = lx - cx;
+  const dly = ly - cy;
+  const d = Math.hypot(dlx, dly);
+  if (d < entity.r) {
+    let targetLx = lx;
+    let targetLy = ly;
+    if (d > 0.0001) {
+      targetLx = cx + (dlx / d) * entity.r;
+      targetLy = cy + (dly / d) * entity.r;
+    } else {
+      const penX = rhw - Math.abs(lx);
+      const penY = rhd - Math.abs(ly);
+      if (penX < penY) {
+        targetLx = (lx >= 0 ? 1 : -1) * (rhw + entity.r);
+      } else {
+        targetLy = (ly >= 0 ? 1 : -1) * (rhd + entity.r);
+      }
+    }
+    const pushX = targetLx - lx;
+    const pushY = targetLy - ly;
+    const wCos = Math.cos(rot);
+    const wSin = Math.sin(rot);
+    entity.x += pushX * wCos - pushY * wSin;
+    entity.y += pushX * wSin + pushY * wCos;
   }
 }
 
@@ -132,6 +186,8 @@ export function resolveObstacleCollisions(
       for (const w of getBuildingWalls(o)) {
         resolveRectCollision(entity, w.x, w.y, w.hw, w.hd);
       }
+    } else if (o.type === 'fence') {
+      resolveOrientedRectCollision(entity, o.x, o.y, o.hw, o.hd, o.rot);
     } else if (o.type === 'crate' || o.type === 'vehicle') {
       resolveRectCollision(entity, o.x, o.y, o.hw, o.hd);
     } else if (o.type === 'barrel') {
@@ -187,6 +243,9 @@ export function isPointBlocked(x: number, y: number, obstacles: WorldObstacle[])
       for (const w of getBuildingWalls(o)) {
         if (Math.abs(x - w.x) < w.hw && Math.abs(y - w.y) < w.hd) return true;
       }
+    } else if (o.type === 'fence') {
+      // Low open-rail wooden fences block movement, not bullets overhead
+      continue;
     } else if (o.type === 'crate' || o.type === 'vehicle') {
       if (Math.abs(x - o.x) < o.hw && Math.abs(y - o.y) < o.hd) return true;
     } else if (o.type === 'barrel') {

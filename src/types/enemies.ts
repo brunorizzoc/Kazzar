@@ -49,4 +49,12 @@ export interface EnemyInstance {
   wandering: boolean;
   phase: number;
   moving: boolean;
+  flankSide: -1 | 1;
+  flankPhase: number;
+  unstuckTimer: number;
+  unstuckAngle: number;
+  stuckCheckX: number;
+  stuckCheckY: number;
+  stuckElapsed: number;
+  losClear: boolean;
 }

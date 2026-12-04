@@ -8,6 +8,7 @@ import type {
   ClutterKind,
   ClutterProp,
   DustMote,
+  FenceObstacle,
   FireSource,
   GroundTile,
   LevelConfig,
@@ -300,6 +301,49 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     { x: 350, y: 340, z: 4, radius: 14, seed: 131 },
   );
 
+  // Roadside & center-map wooden ranch fences registered directly as obstacles (exact 1:1 collider)
+  const panelSpanUnits = 52; // 2.6m at WORLD_SCALE = 0.05
+  const fenceSpecs: Array<{
+    x: number;
+    y: number;
+    panels: number;
+    rot: number;
+  }> = [
+    { x: 450, y: roadY - roadHalfW - 24, panels: 5, rot: 0 },
+    { x: 1196, y: roadY + roadHalfW + 24, panels: 6, rot: 0 },
+    { x: 1970, y: roadY - roadHalfW - 24, panels: 5, rot: 0 },
+    { x: 140, y: 610, panels: 7, rot: Math.PI / 2 },
+    { x: ww - 140, y: 1810, panels: 7, rot: Math.PI / 2 },
+  ];
+  for (const fs of fenceSpecs) {
+    const hw = (fs.panels * panelSpanUnits) * 0.5;
+    const hd = 4;
+    const cos = Math.abs(Math.cos(fs.rot));
+    const sin = Math.abs(Math.sin(fs.rot));
+    const aabbHw = hw * cos + hd * sin;
+    const aabbHd = hw * sin + hd * cos;
+
+    const overlapsBuilding = buildings.some(
+      (b) => Math.abs(fs.x - b.x) < b.hw + aabbHw + 24 && Math.abs(fs.y - b.y) < b.hd + aabbHd + 24,
+    );
+    const overlapsVehicle = vehicles.some(
+      (v) => Math.abs(fs.x - v.x) < v.hw + aabbHw + 16 && Math.abs(fs.y - v.y) < v.hd + aabbHd + 16,
+    );
+    if (overlapsBuilding || overlapsVehicle) continue;
+
+    const fence: FenceObstacle = {
+      type: 'fence',
+      x: fs.x,
+      y: fs.y,
+      hw,
+      hd,
+      h: 23,
+      panels: fs.panels,
+      rot: fs.rot,
+    };
+    obstacles.push(fence);
+  }
+
   // Rubble, scrap piles, trash & tires scattered around
   const clutterKinds: ClutterKind[] = ['rubble', 'trash', 'tires'];
   for (let n = 0, c = 0; n < 260 && c < 36; n++) {
@@ -456,11 +500,17 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       continue;
     }
     const blocked = obstacles.some((o) => {
-      if (o.type === 'building') {
+      if (o.type === 'building' || o.type === 'crate' || o.type === 'vehicle') {
         return Math.abs(x - o.x) < o.hw + 24 && Math.abs(y - o.y) < o.hd + 24;
       }
-      if (o.type === 'crate' || o.type === 'vehicle') {
-        return Math.abs(x - o.x) < o.hw + 24 && Math.abs(y - o.y) < o.hd + 24;
+      if (o.type === 'fence') {
+        const cos = Math.cos(-o.rot);
+        const sin = Math.sin(-o.rot);
+        const dxW = x - o.x;
+        const dyW = y - o.y;
+        const lx = Math.abs(dxW * cos - dyW * sin);
+        const ly = Math.abs(dxW * sin + dyW * cos);
+        return lx < o.hw + 24 && ly < o.hd + 24;
       }
       return Math.hypot(x - o.x, y - o.y) < o.r + 24;
     });
@@ -493,6 +543,14 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       wandering: false,
       phase: rnd(0, 6),
       moving: false,
+      flankSide: enemies.length % 2 === 0 ? 1 : -1,
+      flankPhase: rnd(0, Math.PI * 2),
+      unstuckTimer: 0,
+      unstuckAngle: 0,
+      stuckCheckX: x,
+      stuckCheckY: y,
+      stuckElapsed: 0,
+      losClear: false,
     });
   }
 

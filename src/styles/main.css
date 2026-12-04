@@ -42,6 +42,16 @@ canvas#game-canvas {
   touch-action: none;
 }
 
+#hurt-flash {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(170, 26, 18, 0.08) 35%, rgba(155, 22, 16, 0.72) 100%);
+  transition: opacity 0.06s linear;
+  z-index: 10;
+}
+
 /* HUD */
 #hud {
   position: fixed;
@@ -382,8 +392,7 @@ canvas#game-canvas {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(9, 12, 7, 0.72);
-  backdrop-filter: blur(5px);
+  background: rgba(9, 12, 7, 0.8);
   z-index: 25;
 }
 

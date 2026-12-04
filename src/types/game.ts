@@ -178,6 +178,17 @@ export interface PoleObstacle {
   facingRight: boolean;
 }
 
+export interface FenceObstacle {
+  type: 'fence';
+  x: number;
+  y: number;
+  hw: number;
+  hd: number;
+  h: number;
+  panels: number;
+  rot: number;
+}
+
 export type WorldObstacle =
   | BuildingObstacle
   | CrateObstacle
@@ -186,7 +197,8 @@ export type WorldObstacle =
   | SiloObstacle
   | VehicleObstacle
   | BarrelObstacle
-  | PoleObstacle;
+  | PoleObstacle
+  | FenceObstacle;
 
 export interface Puddle {
   x: number;
