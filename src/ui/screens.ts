@@ -1,3 +1,4 @@
+import type { CampaignLoreScreen } from '../data/campaignLore';
 import type { HudSnapshot } from '../types/game';
 import type { FpsCap, GameSettings, GraphicsQuality, ResolutionScale } from '../types/settings';
 
@@ -70,6 +71,37 @@ export class GameUiController {
   private touchGrenadeBtn: HTMLButtonElement;
   private touchInteractBtn: HTMLButtonElement;
 
+  // Boss Health Bar Elements
+  private bossBarWrapEl: HTMLElement;
+  private bossNameEl: HTMLElement;
+  private bossHpValEl: HTMLElement;
+  private bossHpFillEl: HTMLElement;
+
+  // Lore Screen Narrative Elements
+  private loreScreenEl: HTMLElement;
+  private loreKickerEl: HTMLElement;
+  private loreTitleEl: HTMLElement;
+  private loreSubtitleEl: HTMLElement;
+  private loreImageWrapEl: HTMLElement;
+  private loreImageEl: HTMLImageElement;
+  private loreBodyEl: HTMLElement;
+  private loreBulletsEl: HTMLElement;
+  private loreStatsEl: HTMLElement;
+  private loreStatKillsEl: HTMLElement;
+  private loreStatAccEl: HTMLElement;
+  private loreStatDmgEl: HTMLElement;
+  private loreStatTimeEl: HTMLElement;
+  private loreTimerFillEl: HTMLElement;
+  private lorePrimaryBtn: HTMLButtonElement;
+  private loreSecondaryBtn: HTMLButtonElement;
+  private loreAdvanceCallback: (() => void) | null = null;
+  private loreSecondaryCallback: (() => void) | null = null;
+  private loreAutoAdvanceTimer = 0;
+
+  // Toast feedback
+  private toastEl: HTMLElement;
+  private toastTimer = 0;
+
   private settingButtons: HTMLButtonElement[];
   private wasMenuOpen = false;
 
@@ -130,6 +162,33 @@ export class GameUiController {
     this.touchGrenadeBtn = this.requireEl('btn-touch-grenade') as HTMLButtonElement;
     this.touchInteractBtn = this.requireEl('btn-touch-interact') as HTMLButtonElement;
 
+    // Boss Bar
+    this.bossBarWrapEl = this.requireEl('boss-bar-wrap');
+    this.bossNameEl = this.requireEl('boss-name');
+    this.bossHpValEl = this.requireEl('boss-hp-val');
+    this.bossHpFillEl = this.requireEl('boss-hp-fill');
+
+    // Lore Screen
+    this.loreScreenEl = this.requireEl('campaign-lore-screen');
+    this.loreKickerEl = this.requireEl('lore-kicker');
+    this.loreTitleEl = this.requireEl('lore-title');
+    this.loreSubtitleEl = this.requireEl('lore-subtitle');
+    this.loreImageWrapEl = this.requireEl('lore-image-wrap');
+    this.loreImageEl = this.requireEl('lore-image') as HTMLImageElement;
+    this.loreBodyEl = this.requireEl('lore-body');
+    this.loreBulletsEl = this.requireEl('lore-bullets');
+    this.loreStatsEl = this.requireEl('lore-stats');
+    this.loreStatKillsEl = this.requireEl('lore-stat-kills');
+    this.loreStatAccEl = this.requireEl('lore-stat-acc');
+    this.loreStatDmgEl = this.requireEl('lore-stat-dmg');
+    this.loreStatTimeEl = this.requireEl('lore-stat-time');
+    this.loreTimerFillEl = this.requireEl('lore-timer-fill');
+    this.lorePrimaryBtn = this.requireEl('btn-lore-primary') as HTMLButtonElement;
+    this.loreSecondaryBtn = this.requireEl('btn-lore-secondary') as HTMLButtonElement;
+
+    // Toast feedback
+    this.toastEl = this.requireEl('toast-feedback');
+
     const skipBtn = this.requireEl('btn-skip-intro');
     skipBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -144,11 +203,48 @@ export class GameUiController {
     this.requireEl('btn-campaign-back').addEventListener('click', () => this.setMenuView('main'));
     this.requireEl('btn-settings-back').addEventListener('click', () => this.setMenuView('main'));
 
+    // Campaign Start from Subview
+    const campaignStartBtn = document.getElementById('btn-campaign-start');
+    campaignStartBtn?.addEventListener('click', () => handlers.onPrimaryMenuAction());
+
+    // Disabled "Novo Modo (em breve)" button feedback
+    const newModeBtn = document.getElementById('btn-menu-newmode');
+    newModeBtn?.addEventListener('click', (e) => {
+      e.preventDefault();
+      this.showToast('Modo em desenvolvimento — Disponível em futuras atualizações!');
+    });
+
     this.hudMenuBtn.addEventListener('click', () => handlers.onTogglePauseMenu());
     this.hudMuteBtn.addEventListener('click', () => handlers.onToggleMute());
 
     this.endReplayBtn.addEventListener('click', () => handlers.onRestartRun());
     this.endMenuBtn.addEventListener('click', () => handlers.onReturnToMenu());
+
+    // Lore Button Handlers
+    this.lorePrimaryBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.triggerLoreAdvance();
+    });
+    this.loreSecondaryBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.loreSecondaryCallback) {
+        this.hideLore();
+        this.loreSecondaryCallback();
+      } else {
+        this.hideLore();
+        handlers.onReturnToMenu();
+      }
+    });
+
+    // Keyboard advance for Lore screen
+    window.addEventListener('keydown', (e) => {
+      if (!this.loreScreenEl.hidden) {
+        if (e.code === 'Space' || e.code === 'Enter') {
+          e.preventDefault();
+          this.triggerLoreAdvance();
+        }
+      }
+    });
 
     this.settingButtons = Array.from(
       document.querySelectorAll<HTMLButtonElement>('[data-setting]'),
@@ -175,6 +271,126 @@ export class GameUiController {
     const el = document.getElementById(id);
     if (!el) throw new Error(`Missing DOM element #${id}`);
     return el;
+  }
+
+  public showToast(msg: string): void {
+    if (this.toastTimer) {
+      window.clearTimeout(this.toastTimer);
+    }
+    this.toastEl.textContent = msg;
+    this.toastEl.hidden = false;
+    this.toastTimer = window.setTimeout(() => {
+      this.toastEl.hidden = true;
+    }, 2800);
+  }
+
+  public showLore(
+    screen: CampaignLoreScreen,
+    onAdvance: () => void,
+    onSecondary?: () => void,
+    snap?: HudSnapshot,
+  ): void {
+    if (this.loreAutoAdvanceTimer) {
+      window.clearTimeout(this.loreAutoAdvanceTimer);
+      this.loreAutoAdvanceTimer = 0;
+    }
+
+    this.loreAdvanceCallback = onAdvance;
+    this.loreSecondaryCallback = onSecondary ?? null;
+
+    this.loreKickerEl.textContent = screen.chapterKicker;
+    this.loreTitleEl.textContent = screen.title;
+    this.loreSubtitleEl.textContent = screen.subtitle;
+
+    // Optional Artwork Image
+    if (screen.imageUrl) {
+      this.loreImageEl.src = screen.imageUrl;
+      this.loreImageWrapEl.hidden = false;
+    } else {
+      this.loreImageWrapEl.hidden = true;
+    }
+
+    // Paragraphs
+    this.loreBodyEl.innerHTML = '';
+    for (const p of screen.paragraphs) {
+      const pEl = document.createElement('p');
+      pEl.textContent = p;
+      this.loreBodyEl.appendChild(pEl);
+    }
+
+    // Bullet points
+    if (screen.bulletPoints && screen.bulletPoints.length > 0) {
+      this.loreBulletsEl.innerHTML = '';
+      for (const b of screen.bulletPoints) {
+        const bEl = document.createElement('div');
+        bEl.className = 'lore-bullet-item';
+        bEl.textContent = b;
+        this.loreBulletsEl.appendChild(bEl);
+      }
+      this.loreBulletsEl.hidden = false;
+    } else {
+      this.loreBulletsEl.hidden = true;
+    }
+
+    // Epilogue KPIs (if available)
+    if (screen.stage === 'after_boss' && snap) {
+      const mins = Math.floor(snap.elapsedSeconds / 60);
+      const secs = Math.floor(snap.elapsedSeconds % 60);
+      const acc = snap.stats.shotsFired > 0 ? Math.round((snap.stats.hitsLanded / snap.stats.shotsFired) * 100) : 0;
+      this.loreStatKillsEl.textContent = String(snap.kills);
+      this.loreStatAccEl.textContent = `${acc}%`;
+      this.loreStatDmgEl.textContent = String(Math.round(snap.stats.damageDealt));
+      this.loreStatTimeEl.textContent = `${mins}:${String(secs).padStart(2, '0')}`;
+      this.loreStatsEl.hidden = false;
+    } else {
+      this.loreStatsEl.hidden = true;
+    }
+
+    // Buttons
+    this.lorePrimaryBtn.textContent = screen.actionButtonLabel;
+    if (screen.secondaryButtonLabel) {
+      this.loreSecondaryBtn.textContent = screen.secondaryButtonLabel;
+      this.loreSecondaryBtn.hidden = false;
+    } else {
+      this.loreSecondaryBtn.hidden = true;
+    }
+
+    // Auto Advance timer bar if configured
+    this.loreTimerFillEl.style.width = '0%';
+    if (screen.autoAdvanceSeconds && screen.autoAdvanceSeconds > 0) {
+      const durMs = screen.autoAdvanceSeconds * 1000;
+      this.loreTimerFillEl.style.transition = `width ${screen.autoAdvanceSeconds}s linear`;
+      requestAnimationFrame(() => {
+        this.loreTimerFillEl.style.width = '100%';
+      });
+      this.loreAutoAdvanceTimer = window.setTimeout(() => {
+        this.triggerLoreAdvance();
+      }, durMs);
+    }
+
+    this.loreScreenEl.hidden = false;
+  }
+
+  public hideLore(): void {
+    if (this.loreAutoAdvanceTimer) {
+      window.clearTimeout(this.loreAutoAdvanceTimer);
+      this.loreAutoAdvanceTimer = 0;
+    }
+    this.loreScreenEl.hidden = true;
+    this.loreAdvanceCallback = null;
+    this.loreSecondaryCallback = null;
+  }
+
+  public isLoreActive(): boolean {
+    return !this.loreScreenEl.hidden;
+  }
+
+  private triggerLoreAdvance(): void {
+    if (this.loreAdvanceCallback) {
+      const cb = this.loreAdvanceCallback;
+      this.hideLore();
+      cb();
+    }
   }
 
   private setMenuView(view: MenuView): void {
@@ -217,6 +433,17 @@ export class GameUiController {
     this.hudMuteBtn.hidden = !isPlaying;
     this.mobileControlsEl.hidden = !isPlaying;
 
+    // Dedicated Boss Health Bar Update
+    if (isPlaying && snap.boss) {
+      this.bossBarWrapEl.hidden = false;
+      this.bossNameEl.textContent = snap.boss.name;
+      const pct = Math.max(0, Math.min(100, (snap.boss.hp / snap.boss.maxHp) * 100));
+      this.bossHpValEl.textContent = `${Math.ceil(snap.boss.hp)} / ${snap.boss.maxHp} (${Math.round(pct)}%)`;
+      this.bossHpFillEl.style.width = `${pct}%`;
+    } else {
+      this.bossBarWrapEl.hidden = true;
+    }
+
     this.fpsEl.hidden = !snap.settings.showFps;
     if (snap.settings.showFps) {
       this.fpsEl.textContent = `${snap.currentFps} FPS`;
@@ -233,8 +460,8 @@ export class GameUiController {
         this.menuRestartBtn.hidden = false;
       } else {
         this.menuDesc.textContent =
-          'Elimine todos os infectados do setor e alcance o ponto de extração. Procure munição perto das construções.';
-        this.menuPrimaryBtn.textContent = 'Iniciar';
+          'Elimine os infectados do setor e avance pela Campanha. Procure munição perto das construções.';
+        this.menuPrimaryBtn.textContent = 'Iniciar História';
         this.menuRestartBtn.hidden = true;
       }
     }
@@ -256,7 +483,9 @@ export class GameUiController {
       this.touchGrenadeBtn.textContent = `Gran. ${snap.grenades}`;
       this.touchGrenadeBtn.disabled = snap.grenades <= 0;
       this.touchInteractBtn.classList.toggle('is-highlighted', Boolean(snap.interactionPrompt));
-      this.infoText.textContent = `Infectados: ${snap.enemiesRemaining} / ${snap.enemiesTotal}`;
+      this.infoText.textContent = snap.boss
+        ? `CHEFE ALFA ATIVO`
+        : `Infectados: ${snap.enemiesRemaining} / ${snap.enemiesTotal}`;
 
       if (snap.interactionPrompt) {
         this.promptEl.textContent = snap.interactionPrompt;
@@ -265,11 +494,16 @@ export class GameUiController {
         this.promptEl.hidden = true;
       }
 
-      this.objEl.textContent = snap.sectorCleared
-        ? snap.extractionProgress > 0
+      if (snap.boss) {
+        this.objEl.textContent = '⚠ ALERTA: Aniquile o Alvo Alfa!';
+      } else if (snap.sectorCleared) {
+        this.objEl.textContent = snap.extractionProgress > 0
           ? 'Extraindo… permaneça na zona'
-          : 'Setor limpo · Vá até a zona de extração'
-        : 'Elimine todos os infectados';
+          : 'Setor limpo · Avance até a zona de extração';
+      } else {
+        this.objEl.textContent = snap.campaignNotice || (snap.stageIndex === 2 ? 'Elimine os 20 infectados mutantes' : 'Elimine os 15 infectados');
+      }
+
       this.progEl.hidden = snap.extractionProgress <= 0;
       this.progFill.style.width = `${Math.min(100, snap.extractionProgress * 100)}%`;
     } else {
@@ -321,13 +555,13 @@ export class GameUiController {
         }
       }
 
-      this.endTitle.textContent = won ? 'Extração concluída' : 'Você caiu em combate';
+      this.endTitle.textContent = won ? 'Campanha Concluída — Parte 1 Finalizada!' : 'Você caiu em combate';
       this.endTitle.dataset.outcome = won ? 'win' : 'lose';
       this.endCallout.textContent = callout;
       this.endRank.textContent = rank;
       this.endRank.dataset.rank = rank;
       this.endDesc.textContent = won
-        ? `Setor evacuado com ${Math.ceil(snap.hp)} HP restantes em ${timeStr}.`
+        ? `Setores concluídos com ${Math.ceil(snap.hp)} HP restantes em ${timeStr}.`
         : `${snap.kills} de ${snap.enemiesTotal} infectados abatidos antes da queda (${timeStr}).`;
 
       this.statKills.textContent = `${snap.kills} / ${snap.enemiesTotal}`;

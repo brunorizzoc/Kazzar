@@ -66,8 +66,10 @@ export interface RunStats {
     shambler: number;
     shooter: number;
     tank: number;
+    boss_alfa?: number;
   };
 }
+
 
 export interface Bullet {
   x: number;
@@ -326,7 +328,13 @@ export interface LevelConfig {
   enemyCount: number;
   enemyDistribution: Array<{ kind: EnemyKind; weight: number }>;
   loadout: LoadoutPreset;
+  layoutType?: 'perimeter' | 'industrial';
+  stageIndex: number;
+  nextLevelId?: string;
+  hasBoss?: boolean;
+  bossSpawnKillCount?: number;
 }
+
 
 export type FaunaKind =
   | 'dog'
@@ -416,4 +424,8 @@ export interface HudSnapshot {
   interactionPrompt?: string;
   stats: RunStats;
   settings: GameSettings;
+  boss?: { name: string; hp: number; maxHp: number } | null;
+  campaignNotice?: string | null;
+  stageIndex?: number;
 }
+

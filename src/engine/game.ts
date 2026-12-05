@@ -13,7 +13,7 @@ import type {
   RunStats,
   WorldData,
 } from '../types/game';
-import type { EnemyKind } from '../types/enemies';
+import type { EnemyInstance, EnemyKind } from '../types/enemies';
 import type { WeaponInstance } from '../types/weapons';
 import type { GameSettings } from '../types/settings';
 import { NavField, computeEnemySteering } from './ai';
@@ -81,10 +81,24 @@ export class KazzarGame {
   private destroyed = false;
   private aimPreview: AimPreviewState = { active: false, length: 0 };
   private touchAimHoldTimer = 0;
+  private activeBoss: EnemyInstance | null = null;
+  private bossSpawned = false;
+  private commonEnemiesKilledInSector = 0;
+  private lastSnapshot: HudSnapshot | null = null;
+  private onShowLore?: (
+    loreId: string,
+    onAdvance: () => void,
+    onSecondary?: () => void,
+  ) => void;
 
   constructor(
     canvas: HTMLCanvasElement,
     onSnapshot: (snap: HudSnapshot) => void,
+    onShowLore?: (
+      loreId: string,
+      onAdvance: () => void,
+      onSecondary?: () => void,
+    ) => void,
   ) {
     this.settings = loadSettings();
     this.renderer = new IsometricRenderer(canvas);
@@ -92,6 +106,7 @@ export class KazzarGame {
     this.audio = new AudioEngine();
     this.audio.setMuted(this.settings.muted);
     this.onSnapshot = onSnapshot;
+    this.onShowLore = onShowLore;
 
     this.level = getLevelById('sector_01');
     this.world = buildWorld(this.level);
@@ -110,9 +125,10 @@ export class KazzarGame {
         if (this.state === 'INTRO') {
           this.enterMenu();
         } else if (this.state === 'VICTORY' || this.state === 'GAMEOVER') {
-          this.startNewRun();
+          this.startCampaign(true);
         }
       },
+
       onWeaponSlot: (index) => this.selectWeaponSlot(index),
       onWeaponCycle: () => this.cycleWeaponSlot(),
       onPointerActivate: () => this.audio.unlock(),
@@ -161,6 +177,10 @@ export class KazzarGame {
     this.emitSnapshot();
   }
 
+  public getLastSnapshot(): HudSnapshot | undefined {
+    return this.lastSnapshot ?? undefined;
+  }
+
   public startOrResume(): void {
     this.audio.unlock();
     this.audio.play('ui');
@@ -170,23 +190,56 @@ export class KazzarGame {
       this.emitSnapshot();
       return;
     }
-    this.startNewRun();
+    this.startCampaign(true);
   }
 
   public startNewRun(): void {
+    this.startCampaign(true);
+  }
+
+  public startCampaign(fromBeginning = true): void {
     this.audio.unlock();
-    this.level = getLevelById('sector_01');
+    if (fromBeginning && this.onShowLore) {
+      this.hasActiveRun = false;
+      this.state = 'MENU';
+      this.emitSnapshot();
+      this.onShowLore(
+        'prologue_sector_01',
+        () => this.launchSector('sector_01', false),
+        () => this.enterMenu(),
+      );
+    } else {
+      this.launchSector('sector_01', false);
+    }
+  }
+
+  public launchSector(levelId: string, preservePlayer = false): void {
+    this.audio.unlock();
+    const prevPlayer = this.player;
+    const prevStats = this.stats;
+
+    this.level = getLevelById(levelId);
     this.world = buildWorld(this.level);
     this.lastObstacleCount = this.world.obstacles.length;
     this.navField = new NavField(this.world);
-    this.player = this.createPlayer(this.level);
+
+    if (preservePlayer && prevPlayer) {
+      this.player = this.createPlayer(this.level);
+      this.player.hp = Math.min(prevPlayer.maxHp, prevPlayer.hp + 20);
+      this.player.inventory = prevPlayer.inventory;
+      this.player.grenades = Math.max(prevPlayer.grenades, 1);
+      this.stats = prevStats;
+    } else {
+      this.player = this.createPlayer(this.level);
+      this.stats = this.createEmptyStats();
+    }
+
     this.bullets = [];
     this.grenades = [];
     this.particles = [];
     this.blood = [];
     this.searchedCrates.clear();
     this.interactionPrompt = '';
-    this.stats = this.createEmptyStats();
     this.killStreakCount = 0;
     this.killStreakTimer = 0;
     this.inLowHpState = false;
@@ -202,6 +255,9 @@ export class KazzarGame {
     this.growlTimer = 0;
     this.fireTickTimer = 0;
     this.hasActiveRun = true;
+    this.commonEnemiesKilledInSector = 0;
+    this.bossSpawned = false;
+    this.activeBoss = null;
     this.cameraX = this.player.x;
     this.cameraY = this.player.y;
     this.cameraAngle = 0;
@@ -210,6 +266,7 @@ export class KazzarGame {
     this.input.clearInputs();
     this.emitSnapshot();
   }
+
 
   public toggleMute(): void {
     this.audio.unlock();
@@ -1221,7 +1278,7 @@ export class KazzarGame {
   private handleEnemyKilled(ex: number, ey: number, er: number, kind?: EnemyKind): void {
     this.kills++;
     if (kind) {
-      this.stats.enemiesByKind[kind]++;
+      this.stats.enemiesByKind[kind] = (this.stats.enemiesByKind[kind] ?? 0) + 1;
     }
     this.killStreakCount++;
     this.killStreakTimer = 4.5;
@@ -1246,7 +1303,73 @@ export class KazzarGame {
         amount: 14,
       });
     }
+
+    if (this.level.id === 'sector_02') {
+      if (kind === 'boss_alfa') {
+        this.activeBoss = null;
+        this.sectorCleared = true;
+        this.audio.play('win');
+        this.shake = 0.65;
+        this.spawnBurst(ex, ey, 35, 45, '#ff3b30');
+        this.spawnBurst(ex, ey, 35, 35, '#ffcc00');
+        window.setTimeout(() => {
+          this.finishRun(true);
+        }, 1200);
+      } else {
+        this.commonEnemiesKilledInSector++;
+        if (this.commonEnemiesKilledInSector >= 20 && !this.bossSpawned) {
+          this.spawnBoss();
+        }
+      }
+    }
   }
+
+  private spawnBoss(): void {
+    if (this.bossSpawned) return;
+    this.bossSpawned = true;
+    const bossSpawnX = this.world.railX;
+    const bossSpawnY = 1250;
+    const bossDef = ENEMY_DEFS.boss_alfa;
+    const boss: EnemyInstance = {
+      id: 9999,
+      kind: 'boss_alfa',
+      x: bossSpawnX,
+      y: bossSpawnY,
+      r: bossDef.radius,
+      sc: bossDef.scale,
+      hp: bossDef.maxHp,
+      maxHp: bossDef.maxHp,
+      speed: 92,
+      detectRadius: bossDef.detectRadius,
+      alerted: true,
+      hasGrowled: true,
+      attackCooldown: 0,
+      fireCooldown: 1.5,
+      hitFlash: 0,
+      ang: Math.PI,
+      wanderTimer: 0,
+      wanderAngle: 0,
+      wandering: false,
+      phase: 0,
+      moving: false,
+      flankSide: 1,
+      flankPhase: 0,
+      unstuckTimer: 0,
+      unstuckAngle: 0,
+      stuckCheckX: bossSpawnX,
+      stuckCheckY: bossSpawnY,
+      stuckElapsed: 0,
+      losClear: false,
+      isBoss: true,
+      bossName: 'Alvo Alfa',
+    };
+    this.world.enemies.push(boss);
+    this.activeBoss = boss;
+    this.shake = 0.55;
+    this.audio.play('growl');
+    this.emitSnapshot();
+  }
+
 
   private handleFaunaKilled(fx: number, fy: number, fr: number): void {
     this.stats.faunaKilled++;
@@ -1553,10 +1676,34 @@ export class KazzarGame {
         this.audio.play('tick');
       }
       if (this.extractionTimer >= this.level.extractionDuration) {
-        this.finishRun(true);
+        if (this.level.nextLevelId) {
+          this.advanceToNextSector(this.level.nextLevelId);
+        } else {
+          this.finishRun(true);
+        }
       }
     } else {
       this.extractionTimer = Math.max(0, this.extractionTimer - dt * 2);
+    }
+  }
+
+  private advanceToNextSector(nextLevelId: string): void {
+    this.hasActiveRun = false;
+    this.input.clearInputs();
+    this.audio.play('win');
+
+    const proceed = () => {
+      this.launchSector(nextLevelId, true);
+    };
+
+    if (this.onShowLore) {
+      this.onShowLore(
+        'interlude_sector_01_to_02',
+        () => proceed(),
+        () => this.enterMenu(),
+      );
+    } else {
+      proceed();
     }
   }
 
@@ -1566,6 +1713,14 @@ export class KazzarGame {
     this.input.clearInputs();
     this.audio.play(victory ? 'win' : 'lose');
     this.emitSnapshot();
+
+    if (victory && this.level.id === 'sector_02' && this.onShowLore) {
+      this.onShowLore(
+        'epilogue_campaign_part1',
+        () => this.enterMenu(),
+        () => this.startCampaign(true),
+      );
+    }
   }
 
   private spawnBurst(x: number, y: number, z: number, count: number, color: string): void {
@@ -1593,7 +1748,16 @@ export class KazzarGame {
     const medkits =
       this.player.inventory.items.find((it) => it.kind === 'medkit')?.quantity ?? 0;
 
-    this.onSnapshot({
+    const bossInfo =
+      this.activeBoss && this.activeBoss.hp > 0
+        ? {
+            name: this.activeBoss.bossName ?? 'ALVO ALFA',
+            hp: this.activeBoss.hp,
+            maxHp: this.activeBoss.maxHp,
+          }
+        : null;
+
+    const snap: HudSnapshot = {
       state: this.state,
       hasActiveRun: this.hasActiveRun,
       levelName: this.level.name,
@@ -1624,6 +1788,17 @@ export class KazzarGame {
       interactionPrompt: this.interactionPrompt || undefined,
       stats: this.stats,
       settings: this.settings,
-    });
+      boss: bossInfo,
+      campaignNotice:
+        this.level.id === 'sector_02'
+          ? !this.bossSpawned
+            ? `Elimine os infectados mutantes (${Math.min(20, this.commonEnemiesKilledInSector)}/20)`
+            : '⚠ Aniquile o Alvo Alfa (Chefe)!'
+          : undefined,
+      stageIndex: this.level.stageIndex,
+    };
+    this.lastSnapshot = snap;
+    this.onSnapshot(snap);
   }
 }
+

@@ -1,4 +1,5 @@
 import './styles/main.css';
+import { getCampaignLore } from './data/campaignLore';
 import { KazzarGame } from './engine/game';
 import { GameUiController } from './ui/screens';
 
@@ -21,8 +22,20 @@ const ui = new GameUiController({
   onUpdateSettings: (partial) => game.updateSettings(partial),
 });
 
-game = new KazzarGame(canvas, (snapshot) => {
-  ui.update(snapshot);
-});
+game = new KazzarGame(
+  canvas,
+  (snapshot) => {
+    ui.update(snapshot);
+  },
+  (loreId, onAdvance, onSecondary) => {
+    const lore = getCampaignLore(loreId);
+    if (lore) {
+      ui.showLore(lore, onAdvance, onSecondary, game.getLastSnapshot());
+    } else {
+      onAdvance();
+    }
+  },
+);
 
 game.startLoop();
+

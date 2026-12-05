@@ -47,6 +47,21 @@
     <div id="obj" hidden>Elimine todos os infectados</div>
     <div id="prompt" class="interaction-banner" hidden></div>
 
+    <!-- Dedicated Boss Health Bar (Top Center) -->
+    <div id="boss-bar-wrap" class="boss-bar-wrap" hidden>
+      <div class="boss-bar-head">
+        <span class="boss-bar-tag">ALERTA // CHEFE</span>
+        <strong id="boss-name" class="boss-bar-title">ALVO ALFA</strong>
+        <span id="boss-hp-val" class="boss-bar-val tabular">100%</span>
+      </div>
+      <div class="boss-bar-track">
+        <div id="boss-hp-fill" class="boss-bar-fill"></div>
+      </div>
+    </div>
+
+    <!-- Discreet Toast Notification -->
+    <div id="toast-feedback" class="toast-feedback" role="status" aria-live="polite" hidden></div>
+
     <div class="hud-actions">
       <button id="btn-hud-mute" class="btn-hud" type="button" hidden>Som: On</button>
       <button id="btn-hud-menu" class="btn-hud" type="button" hidden>Menu (ESC)</button>
@@ -55,6 +70,7 @@
     <div id="prog" hidden><div id="pf"></div></div>
     <div id="fps-readout" class="fps-readout tabular" hidden>60 FPS</div>
     <div id="help" hidden>WASD mover · Shift correr · Espaço pular · C agachar · F interagir · G granada · Q/E girar câmera · R recarregar · ESC menu</div>
+
 
     <!-- Mobile Touch Controls (Left: Movement Joystick · Right: Aim/Fire & Action Buttons) -->
     <div id="mobile-controls" class="mobile-controls" hidden aria-label="Controles táteis">
@@ -134,6 +150,64 @@
       </div>
     </section>
 
+    <!-- Narrative Lore Screen (Dark cinematic background, elegant typography, optional art) -->
+    <section id="campaign-lore-screen" class="overlay overlay--lore" aria-label="Narrativa da Campanha" hidden>
+      <div class="lore-modal">
+        <header class="lore-header">
+          <div class="lore-kicker-row">
+            <span id="lore-kicker" class="lore-kicker">RELATÓRIO TÁTICO // PROTOCOLO KAZZAR</span>
+            <span id="lore-badge" class="lore-badge">HISTÓRIA</span>
+          </div>
+          <h2 id="lore-title" class="lore-title">SETOR 01 — PERÍMETRO INICIAL</h2>
+          <div id="lore-subtitle" class="lore-subtitle">A QUARENTENA ROMPIDA</div>
+          <div class="lore-rule" aria-hidden="true"></div>
+        </header>
+
+        <div id="lore-image-wrap" class="lore-image-wrap" hidden>
+          <img id="lore-image" class="lore-image" alt="Arte da missão" />
+        </div>
+
+        <div id="lore-body" class="lore-body"></div>
+
+        <div id="lore-bullets" class="lore-bullets" hidden></div>
+
+        <!-- Optional Campaign Debrief KPI box (For Epilogue) -->
+        <div id="lore-stats" class="lore-stats" hidden>
+          <div class="lore-stat">
+            <span class="lore-stat__label">Infectados</span>
+            <strong id="lore-stat-kills" class="lore-stat__val tabular">0</strong>
+          </div>
+          <div class="lore-stat">
+            <span class="lore-stat__label">Precisão</span>
+            <strong id="lore-stat-acc" class="lore-stat__val tabular">0%</strong>
+          </div>
+          <div class="lore-stat">
+            <span class="lore-stat__label">Dano Causado</span>
+            <strong id="lore-stat-dmg" class="lore-stat__val tabular">0</strong>
+          </div>
+          <div class="lore-stat">
+            <span class="lore-stat__label">Tempo Total</span>
+            <strong id="lore-stat-time" class="lore-stat__val tabular">0:00</strong>
+          </div>
+        </div>
+
+        <footer class="lore-footer">
+          <div class="lore-timer-track" aria-hidden="true">
+            <div id="lore-timer-fill" class="lore-timer-fill"></div>
+          </div>
+          <div class="lore-actions">
+            <button id="btn-lore-primary" class="btn-primary lore-btn" type="button">
+              Continuar
+            </button>
+            <button id="btn-lore-secondary" class="btn-secondary lore-btn" type="button" hidden>
+              Voltar ao Menu Principal
+            </button>
+          </div>
+          <span class="lore-hint">Pressione [Espaço] ou [Enter] para avançar</span>
+        </footer>
+      </div>
+    </section>
+
     <!-- Cardless Left-Anchored Menu (Overlay directly over live world) -->
     <aside id="left-menu" class="left-menu" aria-label="Menu do jogo" hidden>
       <div class="left-menu__inner">
@@ -149,14 +223,18 @@
 
           <nav class="menu-nav" aria-label="Navegação principal">
             <button id="btn-menu-primary" class="menu-item menu-item--primary" type="button">
-              Iniciar
+              Iniciar História
             </button>
             <button id="btn-menu-restart" class="menu-item" type="button" hidden>
               Reiniciar setor
             </button>
             <button id="btn-menu-campaign" class="menu-item menu-item--split" type="button">
-              <span>Campanha</span>
-              <span class="menu-meta">Em breve</span>
+              <span>História</span>
+              <span class="menu-meta">Capítulo 1</span>
+            </button>
+            <button id="btn-menu-newmode" class="menu-item menu-item--disabled menu-item--split" type="button" aria-disabled="true" title="Modo em desenvolvimento — Em breve">
+              <span>Novo Modo (em breve)</span>
+              <span class="menu-meta">Bloqueado</span>
             </button>
             <button id="btn-menu-settings" class="menu-item" type="button">
               Configurações
@@ -168,22 +246,33 @@
           </div>
         </div>
 
-        <!-- Campaign (Coming Soon) View -->
+        <!-- Campaign / Story View -->
         <div id="menu-view-campaign" class="menu-view" hidden>
           <div class="subview-head">
-            <h2 class="subview-title">Campanha</h2>
-            <span class="menu-meta">Em breve</span>
+            <h2 class="subview-title">Modo História</h2>
+            <span class="menu-meta">Capítulo 1 — O Colapso</span>
           </div>
           <p class="lead lead--left">
-            Em breve você poderá avançar por múltiplos setores conectados, gerenciar seu inventário entre fases, desbloquear novas armas e enfrentar novos tipos de infectados.
+            Avance linearmente pelos setores infectados, preservando armas e suprimentos ao transpor a quarentena em direção à zona industrial.
           </p>
-          <p class="lead lead--left">
-            Enquanto isso, jogue o Setor 01 diretamente ao lado clicando em Iniciar.
-          </p>
+          <div class="campaign-stages-list">
+            <div class="campaign-stage-card">
+              <div class="campaign-stage-tag">FASE 01</div>
+              <strong class="campaign-stage-name">Setor 01 — Perímetro Inicial</strong>
+              <p class="campaign-stage-desc">Elimine 15 infectados no posto avançado fronteiriço e alcance a zona de extração.</p>
+            </div>
+            <div class="campaign-stage-card">
+              <div class="campaign-stage-tag campaign-stage-tag--danger">FASE 02</div>
+              <strong class="campaign-stage-name">Setor 02 — Complexo Industrial</strong>
+              <p class="campaign-stage-desc">Derrote 20 infectados mutantes e aniquile o Chefe Alvo Alfa no pátio ferroviário.</p>
+            </div>
+          </div>
           <div class="subview-actions">
+            <button id="btn-campaign-start" class="btn-primary" type="button">Iniciar Modo História</button>
             <button id="btn-campaign-back" class="btn-secondary" type="button">Voltar</button>
           </div>
         </div>
+
 
         <!-- Graphics, Audio & Controls Settings View -->
         <div id="menu-view-settings" class="menu-view" hidden>

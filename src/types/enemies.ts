@@ -1,4 +1,4 @@
-export type EnemyKind = 'shambler' | 'shooter' | 'tank';
+export type EnemyKind = 'shambler' | 'shooter' | 'tank' | 'boss_alfa';
 
 export interface EnemyPalette {
   skin: [number, number, number];
@@ -57,4 +57,8 @@ export interface EnemyInstance {
   stuckCheckY: number;
   stuckElapsed: number;
   losClear: boolean;
+  isBoss?: boolean;
+  isMutated?: boolean;
+  bossName?: string;
 }
+

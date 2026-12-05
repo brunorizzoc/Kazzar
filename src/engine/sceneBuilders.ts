@@ -1595,6 +1595,71 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     }
   });
 
+  // Sector 02: Industrial Complex & Railway Freight Yard specific GLB Assets
+  if (world.config.layoutType === 'industrial') {
+    // Railway train composition on tracks (locomotiva + wagons)
+    spawnAsset(
+      root,
+      world.obstacles,
+      'locomotiva',
+      { x: world.railX, y: 780 },
+      { rot: Math.PI / 2 },
+    );
+    spawnAsset(
+      root,
+      world.obstacles,
+      'vagao',
+      { x: world.railX, y: 1080 },
+      { rot: Math.PI / 2, seed: 1 },
+    );
+    spawnAsset(
+      root,
+      world.obstacles,
+      'vagao',
+      { x: world.railX, y: 1780 },
+      { rot: Math.PI / 2, seed: 3 },
+    );
+
+    // Industrial rail and crossing semaphores
+    const semaphores = [
+      { x: world.railX - 58, y: world.roadY + world.roadHalfW + 18, rot: 0 },
+      { x: world.railX + 58, y: world.roadY - world.roadHalfW - 18, rot: Math.PI },
+      { x: world.railX - 58, y: 1240, rot: Math.PI / 2 },
+    ];
+    for (const sm of semaphores) {
+      if (isPropSpotClear(sm.x, sm.y, 16)) {
+        spawnAsset(root, world.obstacles, 'semaforo', { x: sm.x, y: sm.y }, { rot: sm.rot });
+      }
+    }
+
+    // Industrial elevated water tank & factory buildings
+    if (isPropSpotClear(world.railX - 140, 1540, 48)) {
+      spawnAsset(
+        root,
+        world.obstacles,
+        'caixadagua',
+        { x: world.railX - 140, y: 1540 },
+        { rot: 0.4 },
+      );
+    }
+    const industrialBuildings = [
+      { x: 740, y: 580, rot: 0, seed: 1 },
+      { x: 1980, y: 720, rot: Math.PI / 2, seed: 2 },
+      { x: 620, y: 1820, rot: -Math.PI / 2, seed: 3 },
+    ];
+    for (const ib of industrialBuildings) {
+      if (isPropSpotClear(ib.x, ib.y, 72)) {
+        spawnAsset(
+          root,
+          world.obstacles,
+          'prediofechado',
+          { x: ib.x, y: ib.y },
+          { rot: ib.rot, seed: ib.seed },
+        );
+      }
+    }
+  }
+
   // Roadside & center-map weathered wooden fences (InstancedMesh built directly from FenceObstacle colliders for 1:1 parity)
   const fenceObstacles = world.obstacles.filter((o): o is FenceObstacle => o.type === 'fence');
   const fenceDebugGroup = new THREE.Group();
@@ -2132,8 +2197,21 @@ export function syncEnemyRigs(
   const activeIds = new Set<number>();
   for (const e of enemies) {
     activeIds.add(e.id);
-    const rig = built.enemyRigs.get(e.id);
-    if (!rig) continue;
+    let rig = built.enemyRigs.get(e.id);
+
+    if (!rig) {
+      const def = ENEMY_DEFS[e.kind];
+      rig = buildCharacterRig({
+        scale: e.sc,
+        palette: def.palette,
+        hasWeapon: def.hasWeapon,
+        isPlayer: false,
+        isTank: e.kind === 'tank' || e.kind === 'boss_alfa',
+      });
+      rig.root.position.set(e.x * WORLD_SCALE, 0, e.y * WORLD_SCALE);
+      built.root.add(rig.root);
+      built.enemyRigs.set(e.id, rig);
+    }
 
     rig.root.position.set(e.x * WORLD_SCALE, 0, e.y * WORLD_SCALE);
     rig.torso.rotation.y = -e.ang;

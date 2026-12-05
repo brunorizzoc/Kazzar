@@ -191,6 +191,13 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     [railX - 105, 760, 28],
     [railX + 96, 1740, 30],
   ];
+  if (config.layoutType === 'industrial') {
+    siloSpots.push(
+      [railX + 115, 620, 32],
+      [railX - 120, 1850, 30],
+      [railX + 110, 1920, 28],
+    );
+  }
   for (const [sx, sy, sr] of siloSpots) {
     if (buildings.some((b) => Math.hypot(b.x - sx, b.y - sy) < b.hw + sr + 30)) continue;
     const silo: SiloObstacle = {
@@ -221,6 +228,13 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     { x: 760, y: 1210, variant: 'van', alongX: false, dir: 1, color: [118, 126, 98] },
     { x: 1760, y: 1760, variant: 'truck', alongX: true, dir: 1, color: [122, 82, 68] },
   ];
+  if (config.layoutType === 'industrial') {
+    vehicleSpecs.push(
+      { x: railX - 110, y: 1220, variant: 'tank', alongX: false, dir: 1, color: [82, 94, 76] },
+      { x: 1420, y: 1620, variant: 'tank', alongX: true, dir: -1, color: [78, 88, 72] },
+      { x: 1120, y: 820, variant: 'jeep', alongX: true, dir: 1, color: [108, 116, 88] },
+    );
+  }
 
   for (const spec of vehicleSpecs) {
     if (buildings.some((b) => Math.abs(spec.x - b.x) < b.hw + 45 && Math.abs(spec.y - b.y) < b.hd + 45)) {
@@ -270,6 +284,16 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     [710, 1245, true],
     [1720, 1795, true],
   ];
+  if (config.layoutType === 'industrial') {
+    barrelSpots.push(
+      [railX - 55, 940, true],
+      [railX + 55, 1140, true],
+      [railX - 60, 1620, true],
+      [1450, 1580, true],
+      [1160, 840, false],
+    );
+  }
+
   for (const [bx, by, explosive] of barrelSpots) {
     if (buildings.some((b) => Math.abs(bx - b.x) < b.hw + 20 && Math.abs(by - b.y) < b.hd + 20)) {
       continue;
@@ -552,17 +576,25 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
 
     const kind = pickKind();
     const def = ENEMY_DEFS[kind];
+    const isMutated = config.layoutType === 'industrial';
+    const hp = isMutated ? Math.round(def.maxHp * 1.8) : def.maxHp;
+    const speed = isMutated
+      ? rnd(def.speedRange[0] * 1.15, def.speedRange[1] * 1.15)
+      : rnd(def.speedRange[0], def.speedRange[1]);
+    const sc = isMutated ? def.scale * 1.14 : def.scale;
+    const r = isMutated ? Math.round(def.radius * 1.12) : def.radius;
+
     enemies.push({
       id: enemies.length + 1,
       kind,
       x,
       y,
-      r: def.radius,
-      sc: def.scale,
-      hp: def.maxHp,
-      maxHp: def.maxHp,
-      speed: rnd(def.speedRange[0], def.speedRange[1]),
-      detectRadius: def.detectRadius,
+      r,
+      sc,
+      hp,
+      maxHp: hp,
+      speed,
+      detectRadius: isMutated ? def.detectRadius * 1.15 : def.detectRadius,
       alerted: false,
       hasGrowled: false,
       attackCooldown: 0,
@@ -585,7 +617,9 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       stuckCheckY: y,
       stuckElapsed: 0,
       losClear: false,
+      isMutated,
     });
+
   }
 
   // Random Wildlife / Fauna (5 animals per round; lobo & leao attack the player)
