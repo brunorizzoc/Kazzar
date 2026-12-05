@@ -1,15 +1,32 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { WorldObstacle } from '../types/game';
 import { WORLD_SCALE } from './sceneBuilders';
 
+interface CachedGltf {
+  group: THREE.Group;
+  animations: THREE.AnimationClip[];
+}
+
 const gltfLoader = new GLTFLoader();
-const gltfCache = new Map<string, THREE.Group>();
+const gltfCache = new Map<string, CachedGltf>();
 
 export const ASSET_CATALOG: Record<string, string[]> = {
   arvore: ['arvore1.glb', 'arvore2.glb', 'arvore3.glb'],
   arvoremorta: ['arvoremorta1.glb', 'arvoremorta2.glb', 'arvoremorta3.glb', 'arvoremorta4.glb'],
   coqueiro: ['coqueiro1.glb', 'coqueiro2.glb'],
+  arvore_mista: [
+    'arvore1.glb',
+    'arvore2.glb',
+    'arvore3.glb',
+    'arvoremorta1.glb',
+    'arvoremorta2.glb',
+    'arvoremorta3.glb',
+    'arvoremorta4.glb',
+    'coqueiro1.glb',
+    'coqueiro2.glb',
+  ],
   milharal: ['milharal1.glb', 'milharal2.glb', 'milharal3.glb', 'milharal4.glb', 'milharal5.glb'],
   tomateiro: ['tomateiro.glb'],
   troncogrande: ['troncogrande.glb'],
@@ -48,6 +65,7 @@ export const ASSET_CATALOG: Record<string, string[]> = {
   lobo: ['lobo.glb'],
   leao: ['leao.glb'],
   iena: ['iena.glb'],
+  raposa: ['raposa.glb'],
 };
 
 export const ASSET_HEIGHT_MULTIPLIERS: Record<string, number> = {
@@ -97,10 +115,13 @@ export const ASSET_HEIGHT_MULTIPLIERS: Record<string, number> = {
 
 function getBaseAssetKey(filename: string): string {
   const clean = filename.replace(/\.glb$/, '');
-  for (const key of Object.keys(ASSET_HEIGHT_MULTIPLIERS)) {
+  const stripped = clean.replace(/[0-9]+$/, '');
+  if (stripped in ASSET_HEIGHT_MULTIPLIERS) return stripped;
+  const sortedKeys = Object.keys(ASSET_HEIGHT_MULTIPLIERS).sort((a, b) => b.length - a.length);
+  for (const key of sortedKeys) {
     if (clean.startsWith(key)) return key;
   }
-  return clean.replace(/[0-9]/g, '');
+  return stripped;
 }
 
 export interface OccludableAsset {
@@ -112,9 +133,20 @@ export interface OccludableAsset {
 
 export const occludableAssets: OccludableAsset[] = [];
 
-export async function loadGlbAsset(fileName: string): Promise<THREE.Group> {
+export function clearOccludableAssets(): void {
+  occludableAssets.length = 0;
+}
+
+export async function loadGlbAssetWithAnims(
+  fileName: string,
+): Promise<{ group: THREE.Group; animations: THREE.AnimationClip[] }> {
   const cached = gltfCache.get(fileName);
-  if (cached) return cached.clone(true);
+  if (cached) {
+    return {
+      group: SkeletonUtils.clone(cached.group) as THREE.Group,
+      animations: cached.animations,
+    };
+  }
 
   return new Promise((resolve, reject) => {
     gltfLoader.load(
@@ -127,13 +159,22 @@ export async function loadGlbAsset(fileName: string): Promise<THREE.Group> {
             child.receiveShadow = true;
           }
         });
-        gltfCache.set(fileName, group);
-        resolve(group.clone(true));
+        const animations = gltf.animations ?? [];
+        gltfCache.set(fileName, { group, animations });
+        resolve({
+          group: SkeletonUtils.clone(group) as THREE.Group,
+          animations,
+        });
       },
       undefined,
       (err) => reject(err),
     );
   });
+}
+
+export async function loadGlbAsset(fileName: string): Promise<THREE.Group> {
+  const res = await loadGlbAssetWithAnims(fileName);
+  return res.group;
 }
 
 export interface SpawnOptions {
@@ -151,7 +192,12 @@ export async function spawnAsset(
   categoryOrName: string,
   pos: { x: number; y: number; z?: number },
   opts: SpawnOptions = {},
-): Promise<{ group: THREE.Group; box: THREE.Box3 } | null> {
+): Promise<{
+  group: THREE.Group;
+  box: THREE.Box3;
+  localSize: THREE.Vector3;
+  animations: THREE.AnimationClip[];
+} | null> {
   let fileName = categoryOrName;
   const list = ASSET_CATALOG[categoryOrName];
   if (list && list.length > 0) {
@@ -162,7 +208,7 @@ export async function spawnAsset(
   }
 
   try {
-    const group = await loadGlbAsset(fileName);
+    const { group, animations } = await loadGlbAssetWithAnims(fileName);
     const scale = opts.scale ?? 1.0;
     const rot = opts.rot ?? 0;
     const useGameplay = opts.gameplayCoords ?? true;
@@ -181,17 +227,37 @@ export async function spawnAsset(
     const baseKey = getBaseAssetKey(fileName);
     const multiplier = ASSET_HEIGHT_MULTIPLIERS[baseKey] ?? 1.0;
 
-    const isOrganic = baseKey === 'arvore' || baseKey === 'arvoremorta' || baseKey === 'coqueiro' || baseKey === 'milharal' || baseKey === 'dog' || baseKey === 'vaca' || baseKey === 'cavalo' || baseKey === 'veado' || baseKey === 'lobo' || baseKey === 'leao' || baseKey === 'iena' || baseKey === 'burro';
+    const isOrganic =
+      baseKey === 'arvore' ||
+      baseKey === 'arvoremorta' ||
+      baseKey === 'coqueiro' ||
+      baseKey === 'milharal' ||
+      baseKey === 'dog' ||
+      baseKey === 'vaca' ||
+      baseKey === 'cavalo' ||
+      baseKey === 'veado' ||
+      baseKey === 'lobo' ||
+      baseKey === 'leao' ||
+      baseKey === 'iena' ||
+      baseKey === 'burro' ||
+      baseKey === 'raposa';
     const jitter = isOrganic ? (0.9 + Math.random() * 0.2) : 1.0;
 
     const finalScale = ((playerHeight * multiplier) / rawHeight) * scale * jitter;
 
-    group.position.set(wx, wy, wz);
-    group.rotation.y = rot;
+    // Measure unrotated scaled dimensions for literal oriented collision boxes
+    group.position.set(0, 0, 0);
+    group.rotation.y = 0;
     group.scale.setScalar(finalScale);
     group.updateMatrixWorld(true);
+    const localSize = new THREE.Vector3();
+    new THREE.Box3().setFromObject(group).getSize(localSize);
 
-    // Encaixe perfeito no chão (y = 0) usando min.y da caixa escalonada
+    // Apply final position and rotation, then flush base min.y to wy
+    group.position.set(wx, wy, wz);
+    group.rotation.y = rot;
+    group.updateMatrixWorld(true);
+
     const scaledBox = new THREE.Box3().setFromObject(group);
     group.position.y -= scaledBox.min.y - wy;
     group.updateMatrixWorld(true);
@@ -217,13 +283,12 @@ export async function spawnAsset(
       occludableAssets.push({ group, wx, wz, materials });
     }
 
-    // Exceção de passagem: milharal e calcada não bloqueiam movimento
-    const isPassThrough = baseKey === 'milharal' || baseKey === 'calcada';
+    // Exceção de passagem: milharal, calcada e fogueira não bloqueiam movimento
+    const isPassThrough =
+      baseKey === 'milharal' || baseKey === 'calcada' || baseKey === 'fogueira';
 
     if (obstacles && opts.solid !== false && !isPassThrough) {
-      const size = new THREE.Vector3();
       const center = new THREE.Vector3();
-      finalBox.getSize(size);
       finalBox.getCenter(center);
 
       if (isVegetation) {
@@ -237,32 +302,33 @@ export async function spawnAsset(
           scale: finalScale,
           greenTone: 1.0,
           seed: opts.seed ?? 123,
-        } as any);
-      } else if (Math.abs(rot) > 0.01) {
+        });
+      } else if (baseKey === 'cerca') {
         obstacles.push({
           type: 'fence',
           x: center.x / WORLD_SCALE,
           y: center.z / WORLD_SCALE,
-          hw: (size.x * 0.45) / WORLD_SCALE,
-          hd: (size.z * 0.45) / WORLD_SCALE,
-          h: size.y / WORLD_SCALE,
+          hw: (localSize.x * 0.46) / WORLD_SCALE,
+          hd: (localSize.z * 0.46) / WORLD_SCALE,
+          h: localSize.y / WORLD_SCALE,
           panels: 1,
-          rot,
-        } as any);
+          rot: -rot,
+        });
       } else {
         obstacles.push({
           type: 'crate',
           x: center.x / WORLD_SCALE,
           y: center.z / WORLD_SCALE,
-          hw: (size.x * 0.45) / WORLD_SCALE,
-          hd: (size.z * 0.45) / WORLD_SCALE,
-          h: size.y / WORLD_SCALE,
+          hw: (localSize.x * 0.46) / WORLD_SCALE,
+          hd: (localSize.z * 0.46) / WORLD_SCALE,
+          h: localSize.y / WORLD_SCALE,
           color: [120, 120, 120],
-        } as any);
+          rot: Math.abs(rot) > 0.01 ? -rot : 0,
+        });
       }
     }
 
-    return { group, box: finalBox };
+    return { group, box: finalBox, localSize, animations };
   } catch (e) {
     console.warn(`Failed to spawn asset ${fileName}:`, e);
     return null;
@@ -275,20 +341,31 @@ export function updateOcclusionFade(playerX: number, playerY: number): void {
   const fadeDistSq = 3.6 * 3.6;
 
   for (const item of occludableAssets) {
-    const distSq = (item.wx - pwx) * (item.wx - pwx) + (item.wz - pwz) * (item.wz - pwz);
-    const shouldFade = distSq < fadeDistSq;
+    const dx = item.wx - pwx;
+    const dz = item.wz - pwz;
+    const shouldFade = dx * dx + dz * dz < fadeDistSq;
     const targetOpacity = shouldFade ? 0.3 : 1.0;
 
     for (const mat of item.materials) {
-      if (mat && 'opacity' in mat) {
-        if (shouldFade) {
-          mat.transparent = true;
-          mat.depthWrite = false;
-        } else {
-          mat.depthWrite = true;
-        }
-        (mat as any).opacity = THREE.MathUtils.lerp((mat as any).opacity ?? 1.0, targetOpacity, 0.15);
-        mat.needsUpdate = true;
+      if (!mat || !('opacity' in mat)) continue;
+      const m = mat as THREE.Material & { opacity: number };
+      const curOpacity = m.opacity ?? 1.0;
+      if (!shouldFade && curOpacity >= 0.995 && !m.transparent) {
+        continue;
+      }
+
+      const nextOpacity = THREE.MathUtils.lerp(curOpacity, targetOpacity, 0.18);
+      const settledOpaque = !shouldFade && nextOpacity >= 0.995;
+      const finalOpacity = settledOpaque ? 1.0 : nextOpacity;
+      const wantTransparent = !settledOpaque;
+
+      if (m.transparent !== wantTransparent) {
+        m.transparent = wantTransparent;
+        m.depthWrite = !wantTransparent;
+        m.needsUpdate = true;
+      }
+      if (Math.abs(curOpacity - finalOpacity) > 0.001) {
+        m.opacity = finalOpacity;
       }
     }
   }

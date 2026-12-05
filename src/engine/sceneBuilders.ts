@@ -5,6 +5,7 @@ import type {
   BarrelObstacle,
   BuildingObstacle,
   CrateObstacle,
+  FaunaInstance,
   FenceObstacle,
   FireSource,
   Pickup,
@@ -17,7 +18,7 @@ import type {
 } from '../types/game';
 import { createRng, getBuildingWalls } from './math';
 import { buildOrganicTerrainMaps, type TextureLibrary } from './textures';
-import { spawnAsset } from './assetSpawner';
+import { clearOccludableAssets, spawnAsset } from './assetSpawner';
 
 export const WORLD_SCALE = 0.05; // 1 meter = 20 gameplay units
 
@@ -72,6 +73,36 @@ export interface WaterUniforms {
   uSnowAmount: { value: number };
 }
 
+export interface FaunaLegBone {
+  bone: THREE.Object3D;
+  baseQuat: THREE.Quaternion;
+  localAxis: THREE.Vector3;
+  phaseOffset: number;
+  amp: number;
+}
+
+export interface FaunaRig {
+  root: THREE.Group;
+  modelGroup: THREE.Group;
+  hitMaterials: THREE.MeshStandardMaterial[];
+  baseEmissives: THREE.Color[];
+  hpBarBg: THREE.Mesh;
+  hpBarFill: THREE.Mesh;
+  mixer?: THREE.AnimationMixer;
+  idleAction?: THREE.AnimationAction;
+  walkAction?: THREE.AnimationAction;
+  runAction?: THREE.AnimationAction;
+  activeClip?: 'idle' | 'walk' | 'run';
+  legBones?: FaunaLegBone[];
+  lastAnimTime?: number;
+}
+
+export interface FloatingProp {
+  group: THREE.Group;
+  baseY: number;
+  seed: number;
+}
+
 export interface BuiltWorldScene {
   root: THREE.Group;
   buildings: BuildingRig[];
@@ -79,9 +110,11 @@ export interface BuiltWorldScene {
   barrels: BarrelRig[];
   fires: FireRig[];
   trees: TreeRig[];
+  floatingProps: FloatingProp[];
   poleLights: Array<{ light: THREE.PointLight; seed: number }>;
   pickupMeshes: Map<number, THREE.Group>;
   enemyRigs: Map<number, CharacterRig>;
+  faunaRigs: Map<number, FaunaRig>;
   extractionBeacons: THREE.MeshStandardMaterial[];
   extractionRingMat: THREE.MeshStandardMaterial;
   extractionProgressRing: THREE.Mesh;
@@ -372,7 +405,9 @@ export function buildWorldScene(
   libs: TextureLibrary,
   anisotropy: number,
   isSoftwareGl: boolean,
+  isMobile = false,
 ): BuiltWorldScene {
+  clearOccludableAssets();
   const root = new THREE.Group();
   const S = WORLD_SCALE;
   const ww = world.config.worldSize;
@@ -997,8 +1032,9 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     buildings.push({ data: b, roofGroup, roofMaterials, frontMaterials });
   }
 
-  // 8. GLB Catalog Trees (Replacing old procedural trees with arvore variations)
+  // 8. GLB Catalog Trees (Blended across all 9 variations: arvore 1..3, arvoremorta 1..4, coqueiro 1..2)
   const trees: TreeRig[] = [];
+  let treeIdx = 0;
   for (const o of world.obstacles) {
     if (o.type !== 'tree') continue;
     const t = o as TreeObstacle;
@@ -1006,15 +1042,16 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     tGroup.position.set(t.x * S, 0, t.y * S);
     root.add(tGroup);
 
+    const mixSeed = treeIdx++ + Math.floor(t.seed);
     spawnAsset(
       tGroup,
       null,
-      'arvore',
+      'arvore_mista',
       { x: 0, y: 0, z: 0 },
       {
         scale: t.scale,
         rot: t.seed * 0.1,
-        seed: t.seed,
+        seed: mixSeed,
         gameplayCoords: false,
       },
     ).then((res) => {
@@ -1045,69 +1082,69 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
   const glassMat = track(new THREE.MeshStandardMaterial({ color: 0x1e2c32, roughness: 0.12, metalness: 0.4 }));
   const charredMat = track(new THREE.MeshStandardMaterial({ color: 0x262220, map: libs.rustMetal.map, roughness: 0.94, metalness: 0.25 }));
 
+  let siloIdx = 0;
   for (const o of world.obstacles) {
     if (o.type === 'crate') {
       const c = o as CrateObstacle;
       const g = new THREE.Group();
-      const box = new THREE.Mesh(
-        track(new THREE.BoxGeometry(c.hw * 2 * S, c.h * S, c.hd * 2 * S)),
-        crateMat,
-      );
-      box.position.y = (c.h * S) * 0.5;
-      box.castShadow = true;
-      box.receiveShadow = true;
-      g.add(box);
-      const brace = new THREE.Mesh(
-        track(new THREE.BoxGeometry(c.hw * 2 * S + 0.04, 0.14, c.hd * 2 * S + 0.04)),
-        steelMat,
-      );
-      brace.position.y = c.h * S - 0.1;
-      g.add(brace);
       g.position.set(c.x * S, 0, c.y * S);
+      if (c.useGlb) {
+        const rot = c.rot ?? 0;
+        spawnAsset(
+          g,
+          null,
+          'caixa',
+          { x: 0, y: 0, z: 0 },
+          {
+            rot: -rot,
+            seed: c.seed ?? 0,
+            gameplayCoords: false,
+          },
+        ).then((res) => {
+          if (res) {
+            c.hw = (res.localSize.x * 0.46) / S;
+            c.hd = (res.localSize.z * 0.46) / S;
+            c.h = res.localSize.y / S;
+          }
+        });
+      } else {
+        const box = new THREE.Mesh(
+          track(new THREE.BoxGeometry(c.hw * 2 * S, c.h * S, c.hd * 2 * S)),
+          crateMat,
+        );
+        box.position.y = (c.h * S) * 0.5;
+        box.castShadow = true;
+        box.receiveShadow = true;
+        g.add(box);
+        const brace = new THREE.Mesh(
+          track(new THREE.BoxGeometry(c.hw * 2 * S + 0.04, 0.14, c.hd * 2 * S + 0.04)),
+          steelMat,
+        );
+        brace.position.y = c.h * S - 0.1;
+        g.add(brace);
+      }
       root.add(g);
     } else if (o.type === 'silo') {
       const silo = o as SiloObstacle;
       const g = new THREE.Group();
-      const sr = silo.r * S;
-      const sh = silo.h * S;
-      const siloMat = track(
-        new THREE.MeshStandardMaterial({
-          color: 0x848b8d,
-          map: libs.rustMetal.map,
-          bumpMap: libs.rustMetal.bumpMap,
-          bumpScale: 0.09,
-          roughnessMap: libs.rustMetal.roughnessMap,
-          roughness: 0.62,
-          metalness: 0.58,
-        }),
-      );
-      const pad = new THREE.Mesh(track(new THREE.CylinderGeometry(sr * 1.15, sr * 1.2, 0.25, 16)), concreteMat);
-      pad.position.y = 0.12;
-      pad.receiveShadow = true;
-      g.add(pad);
-
-      const tank = new THREE.Mesh(track(new THREE.CylinderGeometry(sr, sr, sh, 18)), siloMat);
-      tank.position.y = sh * 0.5 + 0.2;
-      tank.castShadow = true;
-      tank.receiveShadow = true;
-      g.add(tank);
-
-      for (const f of [0.3, 0.62, 0.92]) {
-        const ring = new THREE.Mesh(track(new THREE.TorusGeometry(sr + 0.03, 0.045, 6, 18)), steelMat);
-        ring.rotation.x = Math.PI / 2;
-        ring.position.y = sh * f;
-        g.add(ring);
-      }
-
-      const dome = new THREE.Mesh(
-        track(new THREE.SphereGeometry(sr, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5)),
-        siloMat,
-      );
-      dome.position.y = sh + 0.2;
-      dome.castShadow = true;
-      g.add(dome);
-
       g.position.set(silo.x * S, 0, silo.y * S);
+      const currentSiloSeed = siloIdx++;
+      spawnAsset(
+        g,
+        null,
+        'silo',
+        { x: 0, y: 0, z: 0 },
+        {
+          rot: (currentSiloSeed % 4) * 0.5,
+          seed: currentSiloSeed,
+          gameplayCoords: false,
+        },
+      ).then((res) => {
+        if (res) {
+          silo.r = (Math.max(res.localSize.x, res.localSize.z) * 0.46) / S;
+          silo.h = res.localSize.y / S;
+        }
+      });
       root.add(g);
     } else if (o.type === 'rock') {
       const r = o as RockObstacle;
@@ -1222,7 +1259,37 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
         }
       };
 
-      buildCarBody(intactGroup, bodyMat, false);
+      if (v.variant === 'jeep' || v.variant === 'tank') {
+        spawnAsset(
+          intactGroup,
+          null,
+          v.variant,
+          { x: 0, y: 0, z: 0 },
+          { gameplayCoords: false },
+        ).then((res) => {
+          if (!res) return;
+          const alongX = v.facingX !== 0;
+          const zIsLength = res.localSize.z > res.localSize.x;
+          if (alongX) {
+            res.group.rotation.y = zIsLength
+              ? (v.facingX > 0 ? Math.PI / 2 : -Math.PI / 2)
+              : (v.facingX > 0 ? 0 : Math.PI);
+          } else {
+            res.group.rotation.y = !zIsLength
+              ? (v.facingY > 0 ? -Math.PI / 2 : Math.PI / 2)
+              : (v.facingY > 0 ? 0 : Math.PI);
+          }
+          res.group.updateMatrixWorld(true);
+          const rotBox = new THREE.Box3().setFromObject(res.group);
+          const rotSize = new THREE.Vector3();
+          rotBox.getSize(rotSize);
+          v.hw = (rotSize.x * 0.48) / S;
+          v.hd = (rotSize.z * 0.48) / S;
+          v.h = rotSize.y / S;
+        });
+      } else {
+        buildCarBody(intactGroup, bodyMat, false);
+      }
       buildCarBody(wreckGroup, charredMat, true);
 
       const scorch = new THREE.Mesh(
@@ -1342,8 +1409,8 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
         bulb.position.set(0, ph - 0.24, armDir);
         pg.add(bulb);
 
-        // Add selective warm sodium PointLights on key streetlamps (GPU-friendly budget)
-        if (!isSoftwareGl && poleLights.length < 4) {
+        // Add selective warm sodium PointLights on key streetlamps (desktop GPU budget)
+        if (!isSoftwareGl && !isMobile && poleLights.length < 4) {
           const light = new THREE.PointLight(0xffbe6b, 6.5, 16, 1.8);
           light.position.set(0, ph - 0.35, armDir);
           pg.add(light);
@@ -1354,18 +1421,19 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     }
   }
 
-  // 10. Fires (Flickering Campfires / Wreck Fires with PointLight + Emissive Flames)
+  // 10. Fires (fogueira.glb base + animated Flames + PointLight)
   const fires: FireRig[] = [];
   for (const f of world.fires) {
     const fg = new THREE.Group();
     fg.position.set(f.x * S, 0, f.y * S);
 
-    const ash = new THREE.Mesh(
-      track(new THREE.CylinderGeometry(f.radius * S * 0.8, f.radius * S, 0.12, 10)),
-      charredMat,
+    spawnAsset(
+      fg,
+      null,
+      'fogueira',
+      { x: 0, y: 0, z: 0 },
+      { rot: f.seed * 0.7, seed: f.seed, gameplayCoords: false },
     );
-    ash.position.y = 0.06;
-    fg.add(ash);
 
     const flameMat = track(
       new THREE.MeshStandardMaterial({
@@ -1381,7 +1449,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
         track(new THREE.ConeGeometry(0.24 - i * 0.04, 0.85 - i * 0.16, 6)),
         flameMat,
       );
-      fl.position.set((i - 1) * 0.16, 0.42, (i % 2 === 0 ? 1 : -1) * 0.1);
+      fl.position.set((i - 1) * 0.16, 0.48, (i % 2 === 0 ? 1 : -1) * 0.1);
       fg.add(fl);
       flames.push(fl);
     }
@@ -1394,8 +1462,12 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     fires.push({ data: f, light, flames });
   }
 
-  // 11. Scattered Clutter (Rubble, Trash, Tires) + Wooden Fences + Ground Undergrowth
+  // 11. Scattered Clutter (Rubble, Trash, Tires + GLB troncogrande & troncos) + Extra GLB Props + Boat
   for (const cl of world.clutter) {
+    if (cl.kind === 'troncogrande' || cl.kind === 'troncos') {
+      spawnAsset(root, world.obstacles, cl.kind, { x: cl.x, y: cl.y }, { rot: -cl.rot, seed: cl.seed });
+      continue;
+    }
     const cg = new THREE.Group();
     cg.position.set(cl.x * S, 0, cl.y * S);
     cg.rotation.y = -cl.rot;
@@ -1432,6 +1504,96 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     }
     root.add(cg);
   }
+
+  // Extra GLB Props (caixadagua near creek, cerca.glb, street signs, carrocas, floating bote)
+  const isPropSpotClear = (px: number, py: number, margin: number): boolean => {
+    if (
+      Math.hypot(px - world.config.spawn.x, py - world.config.spawn.y) < 160 ||
+      Math.hypot(px - world.config.extraction.x, py - world.config.extraction.y) < 160
+    ) {
+      return false;
+    }
+    for (const b of world.buildings) {
+      if (Math.abs(px - b.x) < b.hw + margin && Math.abs(py - b.y) < b.hd + margin) return false;
+    }
+    for (const o of world.obstacles) {
+      if (o.type === 'building') continue;
+      const or = 'r' in o ? o.r : Math.max(o.hw, o.hd);
+      if (Math.hypot(px - o.x, py - o.y) < or + margin) return false;
+    }
+    for (const f of world.fauna) {
+      if (Math.hypot(px - f.x, py - f.y) < f.r + margin + 24) return false;
+    }
+    return true;
+  };
+
+  // Water tank near creek (caixadagua.glb)
+  const waterTankSpots = [
+    { x: 1080, y: world.streamY - world.streamHalfW - 95, rot: 0.2 },
+    { x: 520, y: world.streamY + world.streamHalfW + 95, rot: -0.3 },
+  ];
+  for (const wt of waterTankSpots) {
+    if (isPropSpotClear(wt.x, wt.y, 44)) {
+      spawnAsset(root, world.obstacles, 'caixadagua', { x: wt.x, y: wt.y }, { rot: wt.rot });
+      break;
+    }
+  }
+
+  // Extra GLB wooden fences (cerca.glb) alongside procedural fences
+  const extraGlbFences = [
+    { x: 650, y: world.roadY - world.roadHalfW - 26, rot: 0 },
+    { x: 1475, y: world.roadY + world.roadHalfW + 26, rot: 0 },
+    { x: 1840, y: 1250, rot: Math.PI / 2 },
+    { x: 610, y: 1640, rot: 0.25 },
+  ];
+  for (const ef of extraGlbFences) {
+    if (isPropSpotClear(ef.x, ef.y, 34)) {
+      spawnAsset(root, world.obstacles, 'cerca', { x: ef.x, y: ef.y }, { rot: ef.rot });
+    }
+  }
+
+  // Street signs on the road edges (placaatencao.glb & placapare.glb)
+  const signSpots: Array<{ kind: string; x: number; y: number; rot: number }> = [
+    { kind: 'placapare', x: world.railX - 62, y: world.roadY + world.roadHalfW + 14, rot: Math.PI / 2 },
+    { kind: 'placapare', x: world.railX + 62, y: world.roadY - world.roadHalfW - 14, rot: -Math.PI / 2 },
+    { kind: 'placaatencao', x: 705, y: world.roadY + world.roadHalfW + 14, rot: 0 },
+    { kind: 'placaatencao', x: 1120, y: world.roadY - world.roadHalfW - 14, rot: Math.PI },
+  ];
+  for (const sg of signSpots) {
+    if (isPropSpotClear(sg.x, sg.y, 18)) {
+      spawnAsset(root, world.obstacles, sg.kind, { x: sg.x, y: sg.y }, { rot: sg.rot });
+    }
+  }
+
+  // Wooden carts (carroca1/2.glb)
+  const cartSpots = [
+    { x: 560, y: 740, rot: 0.65, seed: 0 },
+    { x: 1240, y: 1230, rot: -0.4, seed: 1 },
+    { x: 1880, y: 690, rot: 1.05, seed: 2 },
+  ];
+  for (const cs of cartSpots) {
+    if (isPropSpotClear(cs.x, cs.y, 36)) {
+      spawnAsset(root, world.obstacles, 'carroca', { x: cs.x, y: cs.y }, { rot: cs.rot, seed: cs.seed });
+    }
+  }
+
+  // Floating boat (bote.glb) bobbing in the creek water
+  const floatingProps: FloatingProp[] = [];
+  spawnAsset(
+    root,
+    null,
+    'bote',
+    { x: 1140, y: world.streamY, z: -0.14 },
+    { rot: 0.38 },
+  ).then((res) => {
+    if (res) {
+      floatingProps.push({
+        group: res.group,
+        baseY: res.group.position.y,
+        seed: 1.7,
+      });
+    }
+  });
 
   // Roadside & center-map weathered wooden fences (InstancedMesh built directly from FenceObstacle colliders for 1:1 parity)
   const fenceObstacles = world.obstacles.filter((o): o is FenceObstacle => o.type === 'fence');
@@ -1641,6 +1803,164 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     enemyRigs.set(e.id, rig);
   }
 
+  // Fauna GLB Rigs (5 random animals per round)
+  const faunaRigs = new Map<number, FaunaRig>();
+  for (const f of world.fauna) {
+    const fRoot = new THREE.Group();
+    fRoot.position.set(f.x * S, 0, f.y * S);
+    const modelGroup = new THREE.Group();
+    fRoot.add(modelGroup);
+
+    const shadowDecal = new THREE.Mesh(
+      track(new THREE.CircleGeometry(f.r * S * 0.9, 14)),
+      track(
+        new THREE.MeshBasicMaterial({
+          color: 0x050704,
+          transparent: true,
+          opacity: 0.38,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+        }),
+      ),
+    );
+    shadowDecal.rotation.x = -Math.PI / 2;
+    shadowDecal.position.y = 0.02;
+    fRoot.add(shadowDecal);
+
+    const hpBarBg = new THREE.Mesh(
+      track(new THREE.PlaneGeometry(1.05, 0.12)),
+      track(new THREE.MeshBasicMaterial({ color: 0x0b0c0a, transparent: true, opacity: 0.78 })),
+    );
+    hpBarBg.position.set(0, 1.85, 0);
+    hpBarBg.visible = false;
+    fRoot.add(hpBarBg);
+
+    const hpBarFill = new THREE.Mesh(
+      track(new THREE.PlaneGeometry(0.98, 0.08)),
+      track(new THREE.MeshBasicMaterial({ color: f.hostile ? 0xcf5a3e : 0xe0bb4e })),
+    );
+    hpBarFill.position.set(0, 1.85, 0.01);
+    hpBarFill.visible = false;
+    fRoot.add(hpBarFill);
+
+    const hitMaterials: THREE.MeshStandardMaterial[] = [];
+    const baseEmissives: THREE.Color[] = [];
+    const legBones: FaunaLegBone[] = [];
+
+    const rigObj: FaunaRig = {
+      root: fRoot,
+      modelGroup,
+      hitMaterials,
+      baseEmissives,
+      hpBarBg,
+      hpBarFill,
+      legBones,
+      lastAnimTime: 0,
+    };
+
+    spawnAsset(
+      modelGroup,
+      null,
+      f.kind,
+      { x: 0, y: 0, z: 0 },
+      { seed: f.seed, gameplayCoords: false },
+    ).then((res) => {
+      if (!res || !faunaRigs.has(f.id)) return;
+      // Align animal forward (+X when ang === 0) if model is oriented along +Z
+      if (res.localSize.z > res.localSize.x * 1.15) {
+        res.group.rotation.y = Math.PI / 2;
+      }
+      modelGroup.updateMatrixWorld(true);
+      const barY = Math.max(1.2, res.localSize.y + 0.38);
+      hpBarBg.position.y = barY;
+      hpBarFill.position.y = barY;
+
+      res.group.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          const mesh = child as THREE.Mesh;
+          if (Array.isArray(mesh.material)) {
+            const cloned = mesh.material.map((m) => m.clone());
+            mesh.material = cloned;
+            for (const cm of cloned) {
+              if ((cm as THREE.MeshStandardMaterial).emissive) {
+                const sm = cm as THREE.MeshStandardMaterial;
+                hitMaterials.push(sm);
+                baseEmissives.push(sm.emissive.clone());
+              }
+            }
+          } else if (mesh.material) {
+            const cloned = mesh.material.clone();
+            mesh.material = cloned;
+            if ((cloned as THREE.MeshStandardMaterial).emissive) {
+              const sm = cloned as THREE.MeshStandardMaterial;
+              hitMaterials.push(sm);
+              baseEmissives.push(sm.emissive.clone());
+            }
+          }
+        }
+      });
+
+      const anims = res.animations ?? [];
+      const walkClip =
+        anims.find((a) => /^walk$/i.test(a.name)) ??
+        anims.find((a) => /walk|trot/i.test(a.name));
+      const runClip =
+        anims.find((a) => /^gallop$/i.test(a.name)) ??
+        anims.find((a) => /gallop|run/i.test(a.name));
+      const idleClip =
+        anims.find((a) => /^idle$/i.test(a.name)) ??
+        anims.find((a) => /idle/i.test(a.name));
+
+      if (walkClip || runClip) {
+        const mixer = new THREE.AnimationMixer(res.group);
+        rigObj.mixer = mixer;
+        if (idleClip) {
+          rigObj.idleAction = mixer.clipAction(idleClip);
+          rigObj.idleAction.play();
+          rigObj.activeClip = 'idle';
+        }
+        if (walkClip) {
+          rigObj.walkAction = mixer.clipAction(walkClip);
+        }
+        if (runClip) {
+          rigObj.runAction = mixer.clipAction(runClip);
+        }
+      } else {
+        // Fallback articulated bone cycling (e.g. leao.glb without dedicated Walk/Gallop clip)
+        const legSpecs: Array<{ name: string; phaseOffset: number; amp: number }> = [
+          { name: 'FrontUpperLeg.L', phaseOffset: 0, amp: 0.48 },
+          { name: 'FrontLowerLeg.L', phaseOffset: -0.65, amp: 0.38 },
+          { name: 'BackUpperLeg.L', phaseOffset: Math.PI, amp: 0.45 },
+          { name: 'BackLowerLeg.L', phaseOffset: Math.PI - 0.65, amp: 0.34 },
+          { name: 'FrontUpperLeg.R', phaseOffset: Math.PI, amp: 0.48 },
+          { name: 'FrontLowerLeg.R', phaseOffset: Math.PI - 0.65, amp: 0.38 },
+          { name: 'BackUpperLeg.R', phaseOffset: 0, amp: 0.45 },
+          { name: 'BackLowerLeg.R', phaseOffset: -0.65, amp: 0.34 },
+        ];
+        const worldQ = new THREE.Quaternion();
+        for (const spec of legSpecs) {
+          const bone = res.group.getObjectByName(spec.name);
+          if (!bone) continue;
+          bone.getWorldQuaternion(worldQ);
+          const localAxis = new THREE.Vector3(0, 0, 1)
+            .applyQuaternion(worldQ.invert())
+            .normalize();
+          legBones.push({
+            bone,
+            baseQuat: bone.quaternion.clone(),
+            localAxis,
+            phaseOffset: spec.phaseOffset,
+            amp: spec.amp,
+          });
+        }
+      }
+    });
+
+    root.add(fRoot);
+    faunaRigs.set(f.id, rigObj);
+  }
+
   // 14. Physical Quarantine Perimeter Wall around the Playable Quadrant (0..worldMeters)
   const perimeterPanelMat = track(
     new THREE.MeshStandardMaterial({
@@ -1786,9 +2106,11 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     barrels,
     fires,
     trees,
+    floatingProps,
     poleLights,
     pickupMeshes,
     enemyRigs,
+    faunaRigs,
     extractionBeacons,
     extractionRingMat,
     extractionProgressRing,
@@ -1853,6 +2175,123 @@ export function syncEnemyRigs(
     if (!activeIds.has(id)) {
       built.root.remove(rig.root);
       built.enemyRigs.delete(id);
+    }
+  }
+}
+
+const faunaTmpQuat = new THREE.Quaternion();
+
+export function syncFaunaRigs(
+  built: BuiltWorldScene,
+  fauna: FaunaInstance[],
+  cameraQuat: THREE.Quaternion,
+  timeSec: number,
+): void {
+  const activeIds = new Set<number>();
+  for (const f of fauna) {
+    if (f.hp <= 0) continue;
+    activeIds.add(f.id);
+    const rig = built.faunaRigs.get(f.id);
+    if (!rig) continue;
+
+    const dt =
+      rig.lastAnimTime && rig.lastAnimTime > 0
+        ? Math.min(0.08, Math.max(0.001, timeSec - rig.lastAnimTime))
+        : 0.016;
+    rig.lastAnimTime = timeSec;
+
+    rig.root.position.set(f.x * WORLD_SCALE, 0, f.y * WORLD_SCALE);
+    rig.modelGroup.rotation.y = -f.ang;
+
+    if (rig.mixer) {
+      const wantState: 'idle' | 'walk' | 'run' = !f.moving
+        ? 'idle'
+        : (f.alerted || f.fleeTimer > 0) && rig.runAction
+          ? 'run'
+          : rig.walkAction
+            ? 'walk'
+            : 'idle';
+
+      if (rig.activeClip !== wantState) {
+        const prevAction =
+          rig.activeClip === 'run'
+            ? rig.runAction
+            : rig.activeClip === 'walk'
+              ? rig.walkAction
+              : rig.idleAction;
+        const nextAction =
+          wantState === 'run'
+            ? rig.runAction
+            : wantState === 'walk'
+              ? rig.walkAction
+              : rig.idleAction;
+
+        if (nextAction) {
+          nextAction.reset().play();
+          if (prevAction && prevAction !== nextAction) {
+            prevAction.crossFadeTo(nextAction, 0.18, true);
+          }
+        }
+        rig.activeClip = wantState;
+      }
+
+      if (wantState === 'walk' && rig.walkAction) {
+        rig.walkAction.timeScale = Math.max(0.85, (f.speed * 0.52) / 36);
+      } else if (wantState === 'run' && rig.runAction) {
+        rig.runAction.timeScale = Math.max(0.95, f.speed / 105);
+      }
+      rig.mixer.update(dt);
+      rig.modelGroup.position.y = 0;
+      rig.modelGroup.rotation.z = 0;
+    } else if (rig.legBones && rig.legBones.length > 0) {
+      for (const lb of rig.legBones) {
+        if (f.moving) {
+          const swing = Math.sin(f.phase + lb.phaseOffset) * lb.amp;
+          faunaTmpQuat.setFromAxisAngle(lb.localAxis, swing);
+          lb.bone.quaternion.copy(lb.baseQuat).multiply(faunaTmpQuat);
+        } else {
+          lb.bone.quaternion.slerp(lb.baseQuat, Math.min(1, dt * 10));
+        }
+      }
+      rig.modelGroup.position.y = f.moving
+        ? Math.abs(Math.sin(f.phase * 2)) * 0.045
+        : Math.sin(timeSec * 1.8 + f.id) * 0.01;
+      rig.modelGroup.rotation.z = 0;
+    } else {
+      rig.modelGroup.position.y = f.moving
+        ? Math.abs(Math.sin(f.phase)) * 0.08
+        : Math.sin(timeSec * 1.8 + f.id) * 0.015;
+    }
+
+    const flash = f.hitFlash > 0 ? 1 : 0;
+    for (let i = 0; i < rig.hitMaterials.length; i++) {
+      const m = rig.hitMaterials[i];
+      if (flash > 0) {
+        m.emissive.setHex(0xffffff);
+        m.emissiveIntensity = 0.85;
+      } else {
+        m.emissive.copy(rig.baseEmissives[i]);
+        m.emissiveIntensity = 0;
+      }
+    }
+
+    const damaged = f.hp < f.maxHp;
+    rig.hpBarBg.visible = damaged;
+    rig.hpBarFill.visible = damaged;
+    if (damaged) {
+      const pct = Math.max(0.08, f.hp / f.maxHp);
+      rig.hpBarFill.scale.x = pct;
+      rig.hpBarFill.position.x = -(1 - pct) * 0.49;
+      rig.hpBarBg.quaternion.copy(cameraQuat);
+      rig.hpBarFill.quaternion.copy(cameraQuat);
+    }
+  }
+
+  for (const [id, rig] of built.faunaRigs.entries()) {
+    if (!activeIds.has(id)) {
+      rig.mixer?.stopAllAction();
+      built.root.remove(rig.root);
+      built.faunaRigs.delete(id);
     }
   }
 }

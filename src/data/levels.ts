@@ -18,14 +18,14 @@ export const LEVELS: LevelConfig[] = [
     buildingCount: 5,
     treeCount: 95,
     rockCount: 30,
-    enemyCount: 24,
+    enemyCount: 15,
     enemyDistribution: [
       { kind: 'shambler', weight: 4 },
       { kind: 'shooter', weight: 1 },
       { kind: 'tank', weight: 1 },
     ],
     loadout: {
-      startingWeapons: [{ id: 'pistola_k9', reserveAmmo: 84 }],
+      startingWeapons: [{ id: 'pistola_k9', reserveAmmo: 78 }],
       startingMedkits: 0,
     },
   },

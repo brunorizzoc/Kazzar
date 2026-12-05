@@ -35,12 +35,17 @@
 
       <div class="hud-weapon">
         <span id="weapon-name">Pistola K-9</span>
-        <div id="ammo" class="tabular">12 / 84</div>
+        <div id="ammo" class="tabular">12 / 78</div>
       </div>
-      <div id="info" class="tabular">Infectados: 24 / 24</div>
+      <div class="hud-tactical">
+        <span id="grenades-val" class="hud-tag tabular">Granadas: 3</span>
+        <span id="stance-val" class="hud-tag">Em pé</span>
+      </div>
+      <div id="info" class="tabular">Infectados: 15 / 15</div>
     </div>
 
     <div id="obj" hidden>Elimine todos os infectados</div>
+    <div id="prompt" class="interaction-banner" hidden></div>
 
     <div class="hud-actions">
       <button id="btn-hud-mute" class="btn-hud" type="button" hidden>Som: On</button>
@@ -49,18 +54,83 @@
 
     <div id="prog" hidden><div id="pf"></div></div>
     <div id="fps-readout" class="fps-readout tabular" hidden>60 FPS</div>
-    <div id="help" hidden>WASD mover · Shift correr · Mouse mirar/atirar · Scroll zoom · R recarregar · ESC menu</div>
+    <div id="help" hidden>WASD mover · Shift correr · Espaço pular · C agachar · F interagir · G granada · Q/E girar câmera · R recarregar · ESC menu</div>
+
+    <!-- Mobile Touch Controls (Left: Movement Joystick · Right: Aim/Fire & Action Buttons) -->
+    <div id="mobile-controls" class="mobile-controls" hidden aria-label="Controles táteis">
+      <div id="mobile-controls-left" class="mobile-controls__left">
+        <div id="touch-move-zone" class="touch-stick-base" aria-label="Mover personagem">
+          <div class="touch-stick-sprint-ring" aria-hidden="true"></div>
+          <div id="touch-move-knob" class="touch-stick-knob"></div>
+          <span class="touch-stick-label">MOVER</span>
+        </div>
+      </div>
+
+      <div id="mobile-controls-right" class="mobile-controls__right">
+        <div class="touch-right-top">
+          <div class="touch-actions-grid">
+            <div class="touch-actions-row">
+              <button id="btn-touch-rot-left" class="touch-btn touch-btn--sm" type="button" aria-label="Girar câmera para esquerda">↶</button>
+              <button id="btn-touch-rot-right" class="touch-btn touch-btn--sm" type="button" aria-label="Girar câmera para direita">↷</button>
+              <button id="btn-touch-weapon" class="touch-btn" type="button">Arma</button>
+              <button id="btn-touch-reload" class="touch-btn" type="button">Recarr.</button>
+            </div>
+            <div class="touch-actions-row">
+              <button id="btn-touch-crouch" class="touch-btn" type="button">Agachar</button>
+              <button id="btn-touch-jump" class="touch-btn" type="button">Pular</button>
+              <button id="btn-touch-grenade" class="touch-btn tabular" type="button">Gran. 3</button>
+              <button id="btn-touch-interact" class="touch-btn" type="button">Usar</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="touch-combat-pair">
+          <button id="btn-touch-fire" class="touch-fire-btn" type="button" aria-label="Atirar">
+            <span class="touch-fire-btn__ring" aria-hidden="true"></span>
+            <span class="touch-fire-btn__label">ATIRAR</span>
+          </button>
+
+          <div id="touch-aim-pad" class="touch-aim-pad" role="slider" aria-label="Joystick de mira">
+            <div class="touch-aim-crosshair" aria-hidden="true"></div>
+            <div id="touch-aim-knob" class="touch-aim-knob">MIRAR</div>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- Intro Screen -->
     <section id="intro-screen" class="overlay overlay--intro" aria-label="Introdução">
+      <div class="intro-letterbox intro-letterbox--top" aria-hidden="true"></div>
+      <div class="intro-letterbox intro-letterbox--bottom" aria-hidden="true"></div>
+
       <div class="intro-stack">
-        <h1 class="brand-title">KAZZAR</h1>
-        <p class="lead">
-          A quarentena caiu. Atravesse os setores infectados, gerencie seus recursos e sobreviva até a extração.
-        </p>
-        <button id="btn-skip-intro" class="btn-secondary" type="button">
-          Pular introdução
-        </button>
+        <div class="intro-kicker">
+          <span>Setor 01</span>
+          <span aria-hidden="true">·</span>
+          <span>Zona Morta</span>
+        </div>
+
+        <div class="intro-rule" aria-hidden="true"></div>
+
+        <h1 class="brand-title intro-brand">KAZZAR</h1>
+
+        <div class="intro-story">
+          <p class="intro-line intro-line--1">
+            A quarentena rompeu. O perímetro foi tomado.
+          </p>
+          <p class="intro-line intro-line--2">
+            Neutralize as ameaças, vasculhe suprimentos e alcance a extração com vida.
+          </p>
+        </div>
+
+        <div class="intro-actions">
+          <div class="intro-progress-track" aria-hidden="true">
+            <div class="intro-progress-fill"></div>
+          </div>
+          <button id="btn-skip-intro" class="btn-secondary intro-skip-btn" type="button">
+            Entrar no setor
+          </button>
+        </div>
       </div>
     </section>
 
@@ -94,7 +164,7 @@
           </nav>
 
           <div class="controls-note controls-note--left">
-            WASD mover · Shift correr · Mouse mirar/atirar · Scroll zoom · R recarregar · M som · ESC abrir/fechar menu
+            WASD mover · Shift correr · Espaço pular · C agachar · F interagir · G granada · Q/E girar mapa · R recarregar · M som · ESC menu
           </div>
         </div>
 
@@ -115,70 +185,126 @@
           </div>
         </div>
 
-        <!-- Graphics & Audio Settings View -->
+        <!-- Graphics, Audio & Controls Settings View -->
         <div id="menu-view-settings" class="menu-view" hidden>
           <div class="subview-head">
             <h2 class="subview-title">Configurações</h2>
           </div>
 
-          <div class="settings-list">
-            <div class="setting-row">
-              <span class="setting-label">Limite de FPS</span>
-              <div class="seg-group" role="group" aria-label="Limite de FPS">
-                <button type="button" class="seg-btn" data-setting="fpsCap" data-value="30">30</button>
-                <button type="button" class="seg-btn" data-setting="fpsCap" data-value="60">60</button>
-                <button type="button" class="seg-btn" data-setting="fpsCap" data-value="0">Ilimitado</button>
+          <div class="settings-layout">
+            <div class="settings-list">
+              <div class="setting-row">
+                <span class="setting-label">Limite de FPS</span>
+                <div class="seg-group" role="group" aria-label="Limite de FPS">
+                  <button type="button" class="seg-btn" data-setting="fpsCap" data-value="30">30</button>
+                  <button type="button" class="seg-btn" data-setting="fpsCap" data-value="60">60</button>
+                  <button type="button" class="seg-btn" data-setting="fpsCap" data-value="0">Ilimitado</button>
+                </div>
+              </div>
+
+              <div class="setting-row">
+                <span class="setting-label">Qualidade gráfica</span>
+                <div class="seg-group" role="group" aria-label="Qualidade gráfica">
+                  <button type="button" class="seg-btn" data-setting="quality" data-value="low">Baixa</button>
+                  <button type="button" class="seg-btn" data-setting="quality" data-value="medium">Média</button>
+                  <button type="button" class="seg-btn" data-setting="quality" data-value="high">Alta</button>
+                </div>
+              </div>
+
+              <div class="setting-row">
+                <span class="setting-label">Escala de resolução</span>
+                <div class="seg-group" role="group" aria-label="Escala de resolução">
+                  <button type="button" class="seg-btn" data-setting="resolutionScale" data-value="0.75">75%</button>
+                  <button type="button" class="seg-btn" data-setting="resolutionScale" data-value="1">100%</button>
+                </div>
+              </div>
+
+              <div class="setting-row">
+                <span class="setting-label">Sombras</span>
+                <div class="seg-group" role="group" aria-label="Sombras">
+                  <button type="button" class="seg-btn" data-setting="shadows" data-value="true">Ligado</button>
+                  <button type="button" class="seg-btn" data-setting="shadows" data-value="false">Desligado</button>
+                </div>
+              </div>
+
+              <div class="setting-row">
+                <span class="setting-label">Partículas e poeira</span>
+                <div class="seg-group" role="group" aria-label="Partículas e poeira">
+                  <button type="button" class="seg-btn" data-setting="particles" data-value="true">Ligado</button>
+                  <button type="button" class="seg-btn" data-setting="particles" data-value="false">Desligado</button>
+                </div>
+              </div>
+
+              <div class="setting-row">
+                <span class="setting-label">Mostrar FPS</span>
+                <div class="seg-group" role="group" aria-label="Mostrar FPS">
+                  <button type="button" class="seg-btn" data-setting="showFps" data-value="true">Ligado</button>
+                  <button type="button" class="seg-btn" data-setting="showFps" data-value="false">Desligado</button>
+                </div>
+              </div>
+
+              <div class="setting-row">
+                <span class="setting-label">Áudio</span>
+                <div class="seg-group" role="group" aria-label="Áudio">
+                  <button type="button" class="seg-btn" data-setting="muted" data-value="false">Ligado</button>
+                  <button type="button" class="seg-btn" data-setting="muted" data-value="true">Desligado</button>
+                </div>
               </div>
             </div>
 
-            <div class="setting-row">
-              <span class="setting-label">Qualidade gráfica</span>
-              <div class="seg-group" role="group" aria-label="Qualidade gráfica">
-                <button type="button" class="seg-btn" data-setting="quality" data-value="low">Baixa</button>
-                <button type="button" class="seg-btn" data-setting="quality" data-value="medium">Média</button>
-                <button type="button" class="seg-btn" data-setting="quality" data-value="high">Alta</button>
+            <section class="controls-guide-section" aria-label="Controles">
+              <div class="subview-head subview-head--compact">
+                <h3 class="controls-guide-title">Controles</h3>
+                <span class="menu-meta">Padrão</span>
               </div>
-            </div>
 
-            <div class="setting-row">
-              <span class="setting-label">Escala de resolução</span>
-              <div class="seg-group" role="group" aria-label="Escala de resolução">
-                <button type="button" class="seg-btn" data-setting="resolutionScale" data-value="0.75">75%</button>
-                <button type="button" class="seg-btn" data-setting="resolutionScale" data-value="1">100%</button>
+              <div class="controls-guide-list">
+                <div class="control-guide-row">
+                  <span class="control-key"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
+                  <span class="control-action">Mover personagem</span>
+                </div>
+                <div class="control-guide-row">
+                  <span class="control-key"><kbd>Shift</kbd></span>
+                  <span class="control-action">Correr (consome vigor)</span>
+                </div>
+                <div class="control-guide-row">
+                  <span class="control-key"><kbd>Espaço</kbd></span>
+                  <span class="control-action">Pular</span>
+                </div>
+                <div class="control-guide-row">
+                  <span class="control-key"><kbd>C</kbd></span>
+                  <span class="control-action">Agachar / Levantar</span>
+                </div>
+                <div class="control-guide-row">
+                  <span class="control-key"><kbd>F</kbd></span>
+                  <span class="control-action">Interagir com objetos e suprimentos</span>
+                </div>
+                <div class="control-guide-row">
+                  <span class="control-key"><kbd>G</kbd></span>
+                  <span class="control-action">Arremessar granada</span>
+                </div>
+                <div class="control-guide-row">
+                  <span class="control-key"><kbd>Q</kbd> / <kbd>E</kbd></span>
+                  <span class="control-action">Rotacionar câmera do mapa</span>
+                </div>
+                <div class="control-guide-row">
+                  <span class="control-key"><kbd>Mouse</kbd> + <kbd>Scroll</kbd></span>
+                  <span class="control-action">Mirar, atirar e zoom</span>
+                </div>
+                <div class="control-guide-row">
+                  <span class="control-key"><kbd>R</kbd> · <kbd>1</kbd>-<kbd>3</kbd></span>
+                  <span class="control-action">Recarregar e trocar arma</span>
+                </div>
+                <div class="control-guide-row">
+                  <span class="control-key"><kbd>M</kbd> · <kbd>ESC</kbd></span>
+                  <span class="control-action">Silenciar som e pausar</span>
+                </div>
               </div>
-            </div>
 
-            <div class="setting-row">
-              <span class="setting-label">Sombras</span>
-              <div class="seg-group" role="group" aria-label="Sombras">
-                <button type="button" class="seg-btn" data-setting="shadows" data-value="true">Ligado</button>
-                <button type="button" class="seg-btn" data-setting="shadows" data-value="false">Desligado</button>
-              </div>
-            </div>
-
-            <div class="setting-row">
-              <span class="setting-label">Partículas e poeira</span>
-              <div class="seg-group" role="group" aria-label="Partículas e poeira">
-                <button type="button" class="seg-btn" data-setting="particles" data-value="true">Ligado</button>
-                <button type="button" class="seg-btn" data-setting="particles" data-value="false">Desligado</button>
-              </div>
-            </div>
-
-            <div class="setting-row">
-              <span class="setting-label">Mostrar FPS</span>
-              <div class="seg-group" role="group" aria-label="Mostrar FPS">
-                <button type="button" class="seg-btn" data-setting="showFps" data-value="true">Ligado</button>
-                <button type="button" class="seg-btn" data-setting="showFps" data-value="false">Desligado</button>
-              </div>
-            </div>
-
-            <div class="setting-row">
-              <span class="setting-label">Áudio</span>
-              <div class="seg-group" role="group" aria-label="Áudio">
-                <button type="button" class="seg-btn" data-setting="muted" data-value="false">Ligado</button>
-                <button type="button" class="seg-btn" data-setting="muted" data-value="true">Desligado</button>
-              </div>
-            </div>
+              <p class="controls-guide-note">
+                Nesta versão os atalhos são fixos e não podem ser alterados.
+              </p>
+            </section>
           </div>
 
           <div class="subview-actions">
@@ -190,10 +316,70 @@
 
     <!-- Victory / Game Over Overlay -->
     <section id="end-screen" class="overlay" aria-label="Fim de partida" hidden>
-      <div class="panel">
-        <h2 id="end-title">Extração concluída</h2>
-        <p id="end-desc" class="lead tabular">0 de 24 infectados eliminados em 0:00.</p>
-        <div class="btn-group">
+      <div class="panel panel--debrief">
+        <div class="debrief-head">
+          <div class="debrief-title-wrap">
+            <span id="end-callout" class="debrief-callout">OPERADOR TÁTICO</span>
+            <h2 id="end-title">Extração concluída</h2>
+            <p id="end-desc" class="lead lead--left tabular">0 de 24 infectados eliminados em 0:00.</p>
+          </div>
+          <div class="debrief-rank-box" aria-label="Classificação da missão">
+            <span class="debrief-rank-label">RANK</span>
+            <span id="end-rank" class="debrief-rank">B</span>
+          </div>
+        </div>
+
+        <div id="end-stats-kpis" class="debrief-kpis">
+          <div class="debrief-kpi">
+            <span class="debrief-kpi__label">Infectados</span>
+            <strong id="stat-kills" class="debrief-kpi__val tabular">0 / 24</strong>
+            <span id="stat-kills-sub" class="debrief-kpi__sub tabular">0 err. · 0 atir. · 0 blind.</span>
+          </div>
+          <div class="debrief-kpi">
+            <span class="debrief-kpi__label">Precisão</span>
+            <strong id="stat-accuracy" class="debrief-kpi__val tabular">0%</strong>
+            <span id="stat-accuracy-sub" class="debrief-kpi__sub tabular">0 / 0 acertos</span>
+          </div>
+          <div class="debrief-kpi">
+            <span class="debrief-kpi__label">Dano Causado</span>
+            <strong id="stat-dmg-dealt" class="debrief-kpi__val tabular">0</strong>
+            <span id="stat-streak-sub" class="debrief-kpi__sub tabular">Sequência máx: 0x</span>
+          </div>
+          <div class="debrief-kpi">
+            <span class="debrief-kpi__label">Tempo &amp; Rota</span>
+            <strong id="stat-time" class="debrief-kpi__val tabular">0:00</strong>
+            <span id="stat-distance-sub" class="debrief-kpi__sub tabular">0 m percorridos</span>
+          </div>
+        </div>
+
+        <div id="end-stats-grid" class="debrief-grid">
+          <div class="debrief-row">
+            <span class="debrief-row__label">Dano recebido</span>
+            <span id="stat-dmg-taken" class="debrief-row__val tabular">0 HP</span>
+          </div>
+          <div class="debrief-row">
+            <span class="debrief-row__label">Vida recuperada</span>
+            <span id="stat-healed" class="debrief-row__val tabular">+0 HP</span>
+          </div>
+          <div class="debrief-row">
+            <span class="debrief-row__label">Granadas &amp; explosões</span>
+            <span id="stat-explosives" class="debrief-row__val tabular">0 · 0</span>
+          </div>
+          <div class="debrief-row">
+            <span class="debrief-row__label">Suprimentos &amp; caixas</span>
+            <span id="stat-supplies" class="debrief-row__val tabular">0 caixas · 0 mun.</span>
+          </div>
+          <div class="debrief-row">
+            <span class="debrief-row__label">Fauna abatida</span>
+            <span id="stat-fauna" class="debrief-row__val tabular">0</span>
+          </div>
+          <div class="debrief-row">
+            <span class="debrief-row__label">Quase-mortes (&le;25 HP)</span>
+            <span id="stat-close-calls" class="debrief-row__val tabular">0</span>
+          </div>
+        </div>
+
+        <div class="btn-group btn-group--row">
           <button id="btn-end-replay" class="btn-primary" type="button">Jogar de novo</button>
           <button id="btn-end-menu" class="btn-secondary" type="button">Voltar ao menu</button>
         </div>

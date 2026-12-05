@@ -8,6 +8,8 @@ import type {
   ClutterKind,
   ClutterProp,
   DustMote,
+  FaunaInstance,
+  FaunaKind,
   FenceObstacle,
   FireSource,
   GroundTile,
@@ -151,6 +153,9 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
         hd: 14,
         h: 26,
         color: [148, 110, 66],
+        useGlb: (idx + k) % 2 === 1,
+        seed: idx * 7 + k,
+        rot: ((idx + k) % 4) * 0.4,
       });
     }
     pickups.push({
@@ -200,7 +205,7 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     obstacles.push(silo);
   }
 
-  // Destructible Vehicles along the street & near yards
+  // Destructible Vehicles along the street & near yards (including Jeep & Tank)
   const vehicleSpecs: Array<{
     x: number;
     y: number;
@@ -210,8 +215,8 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     color: [number, number, number];
   }> = [
     { x: 460, y: roadY - 22, variant: 'sedan', alongX: true, dir: 1, color: [116, 124, 114] },
-    { x: 960, y: roadY + 22, variant: 'truck', alongX: true, dir: -1, color: [132, 92, 62] },
-    { x: 1320, y: roadY - 20, variant: 'van', alongX: true, dir: 1, color: [152, 146, 128] },
+    { x: 960, y: roadY + 22, variant: 'tank', alongX: true, dir: -1, color: [88, 98, 78] },
+    { x: 1320, y: roadY - 20, variant: 'jeep', alongX: true, dir: 1, color: [112, 122, 92] },
     { x: 1920, y: roadY + 18, variant: 'sedan', alongX: true, dir: -1, color: [96, 112, 126] },
     { x: 760, y: 1210, variant: 'van', alongX: false, dir: 1, color: [118, 126, 98] },
     { x: 1760, y: 1760, variant: 'truck', alongX: true, dir: 1, color: [122, 82, 68] },
@@ -221,8 +226,18 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     if (buildings.some((b) => Math.abs(spec.x - b.x) < b.hw + 45 && Math.abs(spec.y - b.y) < b.hd + 45)) {
       continue;
     }
-    const len = spec.variant === 'truck' ? 42 : spec.variant === 'van' ? 36 : 32;
-    const wid = spec.variant === 'truck' ? 21 : 18;
+    const len =
+      spec.variant === 'tank'
+        ? 46
+        : spec.variant === 'truck'
+          ? 42
+          : spec.variant === 'van'
+            ? 36
+            : spec.variant === 'jeep'
+              ? 34
+              : 32;
+    const wid = spec.variant === 'tank' ? 24 : spec.variant === 'truck' ? 21 : 18;
+    const hp = spec.variant === 'tank' ? 24 : spec.variant === 'truck' ? 14 : spec.variant === 'jeep' ? 12 : 10;
     const v: VehicleObstacle = {
       type: 'vehicle',
       id: nextVehicleId++,
@@ -231,11 +246,11 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       y: spec.y,
       hw: spec.alongX ? len : wid,
       hd: spec.alongX ? wid : len,
-      h: spec.variant === 'truck' ? 32 : spec.variant === 'van' ? 28 : 22,
+      h: spec.variant === 'tank' ? 36 : spec.variant === 'truck' ? 32 : spec.variant === 'van' ? 28 : 24,
       facingX: spec.alongX ? spec.dir : 0,
       facingY: spec.alongX ? 0 : spec.dir,
-      hp: spec.variant === 'truck' ? 14 : 10,
-      maxHp: spec.variant === 'truck' ? 14 : 10,
+      hp,
+      maxHp: hp,
       destroyed: false,
       smokeTimer: 0,
       color: spec.color,
@@ -344,7 +359,7 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     obstacles.push(fence);
   }
 
-  // Rubble, scrap piles, trash & tires scattered around
+  // Rubble, scrap piles, trash & tires scattered around + fallen logs (troncogrande & troncos)
   const clutterKinds: ClutterKind[] = ['rubble', 'trash', 'tires'];
   for (let n = 0, c = 0; n < 260 && c < 36; n++) {
     const x = range(90, ww - 90);
@@ -361,6 +376,28 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       x,
       y,
       r: range(14, 28),
+      rot: range(0, Math.PI * 2),
+      seed: R() * 1000,
+    });
+  }
+
+  for (let n = 0, c = 0; n < 220 && c < 10; n++) {
+    const x = range(110, ww - 110);
+    const y = range(110, ww - 110);
+    if (
+      !farFromEndpoints(x, y, 220) ||
+      onCorridor(x, y, 42) ||
+      buildings.some((b) => Math.abs(x - b.x) < b.hw + 44 && Math.abs(y - b.y) < b.hd + 44) ||
+      obstacles.some((o) => Math.hypot(x - o.x, y - o.y) < 55)
+    ) {
+      continue;
+    }
+    c++;
+    clutter.push({
+      kind: c % 2 === 0 ? 'troncogrande' : 'troncos',
+      x,
+      y,
+      r: 24,
       rot: range(0, Math.PI * 2),
       seed: R() * 1000,
     });
@@ -474,13 +511,8 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
 
   // Weighted enemy archetype selector
   const totalWeight = config.enemyDistribution.reduce((acc, item) => acc + item.weight, 0);
-  const pickKind = (index: number): EnemyKind => {
-    if (config.id === 'sector_01') {
-      if (index % 6 === 5) return 'tank';
-      if (index % 6 === 2) return 'shooter';
-      return 'shambler';
-    }
-    let roll = R() * totalWeight;
+  const pickKind = (): EnemyKind => {
+    let roll = Math.random() * totalWeight;
     for (const entry of config.enemyDistribution) {
       roll -= entry.weight;
       if (roll <= 0) return entry.kind;
@@ -489,19 +521,21 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
   };
 
   const enemies: EnemyInstance[] = [];
-  for (let n = 0; n < 600 && enemies.length < config.enemyCount; n++) {
-    const x = range(120, ww - 120);
-    const y = range(120, ww - 120);
+  for (let n = 0; n < 700 && enemies.length < config.enemyCount; n++) {
+    const x = rnd(120, ww - 120);
+    const y = rnd(120, ww - 120);
     if (
-      Math.hypot(x - config.spawn.x, y - config.spawn.y) < 620 ||
+      Math.hypot(x - config.spawn.x, y - config.spawn.y) < 580 ||
       Math.hypot(x - config.extraction.x, y - config.extraction.y) < 240 ||
-      Math.abs(y - streamY) < streamHalfW + 34
+      Math.abs(y - streamY) < streamHalfW + 34 ||
+      fires.some((f) => Math.hypot(x - f.x, y - f.y) < f.radius + 32) ||
+      enemies.some((e) => Math.hypot(x - e.x, y - e.y) < 68)
     ) {
       continue;
     }
     const blocked = obstacles.some((o) => {
       if (o.type === 'building' || o.type === 'crate' || o.type === 'vehicle') {
-        return Math.abs(x - o.x) < o.hw + 24 && Math.abs(y - o.y) < o.hd + 24;
+        return Math.abs(x - o.x) < o.hw + 26 && Math.abs(y - o.y) < o.hd + 26;
       }
       if (o.type === 'fence') {
         const cos = Math.cos(-o.rot);
@@ -510,13 +544,13 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
         const dyW = y - o.y;
         const lx = Math.abs(dxW * cos - dyW * sin);
         const ly = Math.abs(dxW * sin + dyW * cos);
-        return lx < o.hw + 24 && ly < o.hd + 24;
+        return lx < o.hw + 26 && ly < o.hd + 26;
       }
-      return Math.hypot(x - o.x, y - o.y) < o.r + 24;
+      return Math.hypot(x - o.x, y - o.y) < o.r + 26;
     });
     if (blocked) continue;
 
-    const kind = pickKind(enemies.length);
+    const kind = pickKind();
     const def = ENEMY_DEFS[kind];
     enemies.push({
       id: enemies.length + 1,
@@ -552,6 +586,143 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       stuckElapsed: 0,
       losClear: false,
     });
+  }
+
+  // Random Wildlife / Fauna (5 animals per round; lobo & leao attack the player)
+  const faunaPool: Array<{
+    kind: FaunaKind;
+    hp: number;
+    r: number;
+    speed: number;
+    hostile: boolean;
+  }> = [
+    { kind: 'dog', hp: 2, r: 11, speed: 68, hostile: false },
+    { kind: 'vaca', hp: 6, r: 17, speed: 46, hostile: false },
+    { kind: 'burro', hp: 4, r: 15, speed: 56, hostile: false },
+    { kind: 'cavalo', hp: 5, r: 17, speed: 78, hostile: false },
+    { kind: 'veado', hp: 3, r: 14, speed: 84, hostile: false },
+    { kind: 'lobo', hp: 4, r: 14, speed: 146, hostile: true },
+    { kind: 'leao', hp: 6, r: 16, speed: 140, hostile: true },
+    { kind: 'iena', hp: 3, r: 13, speed: 74, hostile: false },
+    { kind: 'raposa', hp: 2, r: 11, speed: 78, hostile: false },
+  ];
+
+  const reservedGlbPropSpots: Array<[number, number, number]> = [
+    [1080, streamY - streamHalfW - 95, 62],
+    [520, streamY + streamHalfW + 95, 62],
+    [1840, 1250, 56],
+    [610, 1640, 56],
+    [560, 740, 56],
+    [1240, 1230, 56],
+    [1880, 690, 56],
+  ];
+
+  const isCommonGroundSpotClearForFauna = (
+    x: number,
+    y: number,
+    r: number,
+    minFaunaGap: number,
+    existingFauna: FaunaInstance[],
+  ): boolean => {
+    const wallMargin = 110;
+    if (x < wallMargin || x > ww - wallMargin || y < wallMargin || y > ww - wallMargin) {
+      return false;
+    }
+    // Keep clear of spawn and extraction pad
+    if (
+      Math.hypot(x - config.spawn.x, y - config.spawn.y) < 320 ||
+      Math.hypot(x - config.extraction.x, y - config.extraction.y) < config.extractionRadius + r + 70
+    ) {
+      return false;
+    }
+    // Common ground only: exclude asphalt road + curbs, creek water/banks, and railway ballast/tracks
+    if (
+      Math.abs(y - roadY) < roadHalfW + r + 24 ||
+      Math.abs(y - streamY) < streamHalfW + r + 42 ||
+      Math.abs(x - railX) < railHalfW + r + 24
+    ) {
+      return false;
+    }
+    // Exclude puddles
+    if (
+      puddles.some((pd) => Math.hypot(x - pd.x, y - pd.y) < Math.max(pd.rx, pd.ry) + r + 14)
+    ) {
+      return false;
+    }
+    // Exclude fires (fogueira), clutter (troncos, rubble, tires), pickups, and enemies
+    if (
+      fires.some((f) => Math.hypot(x - f.x, y - f.y) < f.radius + r + 32) ||
+      clutter.some((cl) => Math.hypot(x - cl.x, y - cl.y) < cl.r + r + 28) ||
+      pickups.some((pk) => Math.hypot(x - pk.x, y - pk.y) < r + 32) ||
+      enemies.some((e) => Math.hypot(x - e.x, y - e.y) < e.r + r + 52) ||
+      reservedGlbPropSpots.some(([px, py, pr]) => Math.hypot(x - px, y - py) < pr + r)
+    ) {
+      return false;
+    }
+    // Exclude other animals already spawned
+    if (existingFauna.some((f) => Math.hypot(x - f.x, y - f.y) < f.r + r + minFaunaGap)) {
+      return false;
+    }
+    // Exclude all world obstacles (buildings + porches, crates, vehicles, fences, silos, trees, rocks, poles, barrels)
+    const blocked = obstacles.some((o) => {
+      if (o.type === 'building') {
+        return Math.abs(x - o.x) < o.hw + r + 38 && Math.abs(y - o.y) < o.hd + r + 48;
+      }
+      if (o.type === 'crate' || o.type === 'vehicle') {
+        return Math.abs(x - o.x) < o.hw + r + 34 && Math.abs(y - o.y) < o.hd + r + 34;
+      }
+      if (o.type === 'fence') {
+        const cos = Math.cos(-o.rot);
+        const sin = Math.sin(-o.rot);
+        const dxW = x - o.x;
+        const dyW = y - o.y;
+        const lx = Math.abs(dxW * cos - dyW * sin);
+        const ly = Math.abs(dxW * sin + dyW * cos);
+        return lx < o.hw + r + 30 && ly < o.hd + r + 30;
+      }
+      if (o.type === 'silo') {
+        return Math.hypot(x - o.x, y - o.y) < Math.max(o.r, 42) + r + 32;
+      }
+      return Math.hypot(x - o.x, y - o.y) < o.r + r + 34;
+    });
+    return !blocked;
+  };
+
+  const fauna: FaunaInstance[] = [];
+  for (let pass = 0; pass < 2 && fauna.length < 5; pass++) {
+    const minFaunaGap = pass === 0 ? 140 : 75;
+    const maxAttempts = pass === 0 ? 1200 : 800;
+    for (let n = 0; n < maxAttempts && fauna.length < 5; n++) {
+      const spec = faunaPool[Math.floor(Math.random() * faunaPool.length)];
+      const x = rnd(110, ww - 110);
+      const y = rnd(110, ww - 110);
+      if (!isCommonGroundSpotClearForFauna(x, y, spec.r, minFaunaGap, fauna)) {
+        continue;
+      }
+
+      fauna.push({
+        id: fauna.length + 1,
+        kind: spec.kind,
+        x,
+        y,
+        r: spec.r,
+        hp: spec.hp,
+        maxHp: spec.hp,
+        speed: spec.speed,
+        ang: rnd(0, Math.PI * 2),
+        phase: rnd(0, 6),
+        moving: false,
+        hostile: spec.hostile,
+        alerted: false,
+        wanderAng: rnd(0, Math.PI * 2),
+        wanderTimer: rnd(0.5, 2.5),
+        fleeTimer: 0,
+        attackCooldown: 0,
+        hitFlash: 0,
+        scale: 1,
+        seed: Math.floor(Math.random() * 1000),
+      });
+    }
   }
 
   // Atmospheric dust motes
@@ -614,6 +785,7 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     barrels,
     pickups,
     enemies,
+    fauna,
     dust,
     weatherDrops,
   };

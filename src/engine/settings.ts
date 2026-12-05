@@ -1,29 +1,43 @@
 import { DEFAULT_SETTINGS, type GameSettings } from '../types/settings';
+import { isTouchDevice } from './input';
 
 const STORAGE_KEY = 'kazzar.settings.v1';
 
+function getPlatformDefaults(): GameSettings {
+  if (isTouchDevice()) {
+    return {
+      ...DEFAULT_SETTINGS,
+      fpsCap: 60,
+      quality: 'medium',
+      resolutionScale: 0.75,
+    };
+  }
+  return { ...DEFAULT_SETTINGS };
+}
+
 export function loadSettings(): GameSettings {
+  const defaults = getPlatformDefaults();
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
+    if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
     return {
-      fpsCap: parsed.fpsCap === 30 || parsed.fpsCap === 60 || parsed.fpsCap === 0 ? parsed.fpsCap : DEFAULT_SETTINGS.fpsCap,
-      showFps: typeof parsed.showFps === 'boolean' ? parsed.showFps : DEFAULT_SETTINGS.showFps,
+      fpsCap: parsed.fpsCap === 30 || parsed.fpsCap === 60 || parsed.fpsCap === 0 ? parsed.fpsCap : defaults.fpsCap,
+      showFps: typeof parsed.showFps === 'boolean' ? parsed.showFps : defaults.showFps,
       quality:
         parsed.quality === 'low' || parsed.quality === 'medium' || parsed.quality === 'high'
           ? parsed.quality
-          : DEFAULT_SETTINGS.quality,
-      shadows: typeof parsed.shadows === 'boolean' ? parsed.shadows : DEFAULT_SETTINGS.shadows,
-      particles: typeof parsed.particles === 'boolean' ? parsed.particles : DEFAULT_SETTINGS.particles,
+          : defaults.quality,
+      shadows: typeof parsed.shadows === 'boolean' ? parsed.shadows : defaults.shadows,
+      particles: typeof parsed.particles === 'boolean' ? parsed.particles : defaults.particles,
       resolutionScale:
         parsed.resolutionScale === 0.75 || parsed.resolutionScale === 1
           ? parsed.resolutionScale
-          : DEFAULT_SETTINGS.resolutionScale,
-      muted: typeof parsed.muted === 'boolean' ? parsed.muted : DEFAULT_SETTINGS.muted,
+          : defaults.resolutionScale,
+      muted: typeof parsed.muted === 'boolean' ? parsed.muted : defaults.muted,
     };
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return defaults;
   }
 }
 

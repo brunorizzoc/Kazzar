@@ -9,6 +9,7 @@ import type {
   BloodDecal,
   Bullet,
   GameState,
+  Grenade,
   Particle,
   Pickup,
   PlayerState,
@@ -20,22 +21,33 @@ import {
   buildCharacterRig,
   buildWorldScene,
   syncEnemyRigs,
+  syncFaunaRigs,
   WORLD_SCALE,
   type BuiltWorldScene,
   type CharacterRig,
 } from './sceneBuilders';
 import { createOvercastEnvTexture, createTextureLibrary, type TextureLibrary } from './textures';
 import { updateOcclusionFade } from './assetSpawner';
+import { isTouchDevice } from './input';
+
+export interface AimPreviewState {
+  active: boolean;
+  length: number;
+  targetX?: number;
+  targetY?: number;
+}
 
 export interface RenderFrameParams {
   state: GameState;
   world: WorldData;
   player: PlayerState;
   bullets: Bullet[];
+  grenades?: Grenade[];
   particles: Particle[];
   blood: BloodDecal[];
   cameraX: number;
   cameraY: number;
+  cameraAngle?: number;
   shake: number;
   hurtTimer: number;
   sectorCleared: boolean;
@@ -43,9 +55,11 @@ export interface RenderFrameParams {
   timeSec: number;
   zoom: number;
   settings: GameSettings;
+  aimPreview?: AimPreviewState;
 }
 
 const MAX_BULLETS = 180;
+const MAX_GRENADES = 24;
 const MAX_PARTICLES = 500;
 const MAX_BLOOD = 80;
 const WEATHER_COUNT = 900;
@@ -136,10 +150,13 @@ export class IsometricRenderer {
   private playerRig: CharacterRig;
   private extractArrow: THREE.Mesh;
   private extractBeaconBeam: THREE.Mesh;
+  private aimLaser: THREE.Mesh;
+  private aimTargetRing: THREE.Mesh;
   private hurtEl: HTMLElement | null;
 
   // Dynamic object pools (InstancedMesh)
   private bulletPool: THREE.InstancedMesh;
+  private grenadePool: THREE.InstancedMesh;
   private particlePool: THREE.InstancedMesh;
   private bloodPool: THREE.InstancedMesh;
 
@@ -166,6 +183,7 @@ export class IsometricRenderer {
   public width = window.innerWidth;
   public height = window.innerHeight;
   private isSoftwareGl: boolean;
+  private isMobile: boolean;
   private lastQuality: GameSettings['quality'] = DEFAULT_SETTINGS.quality;
   private lastScale: GameSettings['resolutionScale'] = DEFAULT_SETTINGS.resolutionScale;
   private lastShadows: boolean = DEFAULT_SETTINGS.shadows;
@@ -174,18 +192,19 @@ export class IsometricRenderer {
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.isSoftwareGl = probeSoftwareWebGL();
+    this.isMobile = isTouchDevice();
     this.hurtEl = document.getElementById('hurt-flash');
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: !this.isSoftwareGl,
+      antialias: !this.isSoftwareGl && !this.isMobile,
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.38;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = this.isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
     this.fog = new THREE.FogExp2(0x3e525d, 0.0038);
@@ -265,6 +284,37 @@ export class IsometricRenderer {
     this.extractArrow.visible = false;
     this.scene.add(this.extractArrow);
 
+    // Mobile twin-stick aim laser sight & target lock ring
+    const aimLaserGeo = new THREE.PlaneGeometry(1, 0.14);
+    aimLaserGeo.translate(0.5, 0, 0);
+    aimLaserGeo.rotateX(-Math.PI / 2);
+    this.aimLaser = new THREE.Mesh(
+      aimLaserGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xe0bb4e,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      }),
+    );
+    this.aimLaser.visible = false;
+    this.scene.add(this.aimLaser);
+
+    const aimRingGeo = new THREE.RingGeometry(0.55, 0.75, 24);
+    aimRingGeo.rotateX(-Math.PI / 2);
+    this.aimTargetRing = new THREE.Mesh(
+      aimRingGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xcf5a3e,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    this.aimTargetRing.visible = false;
+    this.scene.add(this.aimTargetRing);
+
     // Pooled InstancedMeshes for bullets, particles & blood decals
     const bulletGeo = new THREE.BoxGeometry(0.55, 0.09, 0.09);
     const bulletMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
@@ -276,6 +326,18 @@ export class IsometricRenderer {
     }
     if (this.bulletPool.instanceColor) this.bulletPool.instanceColor.needsUpdate = true;
     this.scene.add(this.bulletPool);
+
+    const grenGeo = new THREE.SphereGeometry(0.18, 10, 8);
+    const grenMat = new THREE.MeshStandardMaterial({
+      color: 0x45583a,
+      roughness: 0.55,
+      metalness: 0.35,
+    });
+    this.grenadePool = new THREE.InstancedMesh(grenGeo, grenMat, MAX_GRENADES);
+    this.grenadePool.count = 0;
+    this.grenadePool.castShadow = true;
+    this.grenadePool.frustumCulled = false;
+    this.scene.add(this.grenadePool);
 
     const ptGeo = new THREE.IcosahedronGeometry(1, 0);
     const ptMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
@@ -330,8 +392,8 @@ export class IsometricRenderer {
     this.weatherPoints.frustumCulled = false;
     this.scene.add(this.weatherPoints);
 
-    // Post-processing composer (GPU only; Software WebGL renders cleanly via direct renderer.render)
-    if (!this.isSoftwareGl) {
+    // Post-processing composer (Desktop GPU only; Mobile & Software WebGL render directly for high FPS)
+    if (!this.isSoftwareGl && !this.isMobile) {
       this.composer = new EffectComposer(this.renderer);
       const renderPass = new RenderPass(this.scene, this.camera);
       this.composer.addPass(renderPass);
@@ -411,11 +473,13 @@ export class IsometricRenderer {
 
     const maxDpr = this.isSoftwareGl
       ? 1
-      : settings.quality === 'low'
-        ? 1
-        : settings.quality === 'medium'
-          ? 1.5
-          : 2;
+      : this.isMobile
+        ? 1.25
+        : settings.quality === 'low'
+          ? 1
+          : settings.quality === 'medium'
+            ? 1.5
+            : 2;
     const dpr = this.isSoftwareGl
       ? 1
       : Math.min(window.devicePixelRatio || 1, maxDpr) * settings.resolutionScale;
@@ -427,7 +491,13 @@ export class IsometricRenderer {
     this.renderer.setSize(this.width, this.height, false);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && settings.shadows;
 
-    const wantShadowSize = settings.quality === 'high' ? 2048 : 1024;
+    const wantShadowSize = this.isMobile
+      ? settings.quality === 'low'
+        ? 512
+        : 1024
+      : settings.quality === 'high'
+        ? 2048
+        : 1024;
     if (this.sunLight.shadow.mapSize.x !== wantShadowSize) {
       this.sunLight.shadow.mapSize.set(wantShadowSize, wantShadowSize);
       if (this.sunLight.shadow.map) {
@@ -452,13 +522,24 @@ export class IsometricRenderer {
     }
   }
 
-  public updateCamera(cameraX: number, cameraY: number, zoom: number, shake = 0): void {
+  public updateCamera(
+    cameraX: number,
+    cameraY: number,
+    zoom: number,
+    shake = 0,
+    cameraAngle = 0,
+  ): void {
     const sx = shake > 0.01 ? (Math.random() - 0.5) * shake * WORLD_SCALE * 1.4 : 0;
     const sz = shake > 0.01 ? (Math.random() - 0.5) * shake * WORLD_SCALE * 1.4 : 0;
     const tx = cameraX * WORLD_SCALE + sx;
     const tz = cameraY * WORLD_SCALE + sz;
 
-    this.camera.position.set(tx + 31, 37, tz + 31);
+    const baseAngle = Math.PI / 4 + cameraAngle;
+    const radius = Math.hypot(31, 31);
+    const camOffX = Math.cos(baseAngle) * radius;
+    const camOffZ = Math.sin(baseAngle) * radius;
+
+    this.camera.position.set(tx + camOffX, 37, tz + camOffZ);
     this.camera.lookAt(tx, 0.5, tz);
     if (Math.abs(this.camera.zoom - zoom) > 0.0005) {
       this.camera.zoom = zoom;
@@ -555,7 +636,7 @@ export class IsometricRenderer {
     const maxAniso = this.isSoftwareGl
       ? 1
       : Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-    const built = buildWorldScene(world, this.texLib, maxAniso, this.isSoftwareGl);
+    const built = buildWorldScene(world, this.texLib, maxAniso, this.isSoftwareGl, this.isMobile);
     built.fenceDebugGroup.visible = this.debugFenceColliders;
     this.scene.add(built.root);
     this.builtWorld = built;
@@ -599,10 +680,12 @@ export class IsometricRenderer {
       world,
       player,
       bullets,
+      grenades = [],
       particles,
       blood,
       cameraX,
       cameraY,
+      cameraAngle = 0,
       shake,
       hurtTimer,
       sectorCleared,
@@ -610,6 +693,7 @@ export class IsometricRenderer {
       timeSec,
       zoom,
       settings,
+      aimPreview,
     } = params;
 
     if (
@@ -622,7 +706,7 @@ export class IsometricRenderer {
 
     const built = this.ensureWorldBuilt(world);
     this.applyAtmosphere(world.weather);
-    this.updateCamera(cameraX, cameraY, zoom, shake);
+    this.updateCamera(cameraX, cameraY, zoom, shake, cameraAngle);
     updateOcclusionFade(player.x, player.y);
 
     // 1. Building roof transparency cutaway when entering interiors
@@ -679,7 +763,7 @@ export class IsometricRenderer {
     // 4. Gentle tree canopy wind sway, flowing outdoor water ripples & optional debug bounds
     built.fenceDebugGroup.visible = this.debugFenceColliders;
     const windStrength = world.weather === 'heavy_rain' ? 0.045 : 0.018;
-    if (settings.quality !== 'low') {
+    if (!this.isMobile && settings.quality !== 'low') {
       for (const t of built.trees) {
         t.canopyGroup.rotation.z = Math.sin(timeSec * 1.45 + t.seed) * windStrength;
         t.canopyGroup.rotation.x = Math.cos(timeSec * 1.15 + t.seed * 0.7) * windStrength * 0.7;
@@ -691,6 +775,13 @@ export class IsometricRenderer {
     built.waterUniforms.uRainIntensity.value =
       world.weather === 'heavy_rain' ? 1.0 : world.weather === 'drizzle' ? 0.48 : 0.0;
     built.waterUniforms.uSnowAmount.value = world.weather === 'snow' ? 1.0 : 0.0;
+
+    // Gentle floating boat bobbing on creek water
+    for (const fp of built.floatingProps) {
+      fp.group.position.y = fp.baseY + Math.sin(timeSec * 1.9 + fp.seed) * 0.045;
+      fp.group.rotation.z = Math.sin(timeSec * 1.4 + fp.seed) * 0.045;
+      fp.group.rotation.x = Math.cos(timeSec * 1.6 + fp.seed) * 0.03;
+    }
 
     // 5. Extraction pad glow, beacon pillar & player direction arrow
     const pul = 0.5 + 0.5 * Math.sin(timeSec * 3.4);
@@ -746,22 +837,27 @@ export class IsometricRenderer {
       this.extractArrow.visible = false;
     }
 
-    // 6. Pickups, Enemies & Player Rig
+    // 6. Pickups, Enemies, Fauna & Player Rig
     this.syncPickups(built, world.pickups, timeSec);
     syncEnemyRigs(built, world.enemies, this.camera.quaternion, timeSec);
+    syncFaunaRigs(built, world.fauna, this.camera.quaternion, timeSec);
 
     const showPlayer = state !== 'INTRO';
     this.playerRig.root.visible = showPlayer;
     if (showPlayer) {
-      this.playerRig.root.position.set(player.x * WORLD_SCALE, 0, player.y * WORLD_SCALE);
+      const jumpY = (player.jumpZ ?? 0) * WORLD_SCALE;
+      const crouchFactor = player.crouching ? 0.72 : 1.0;
+      this.playerRig.root.position.set(player.x * WORLD_SCALE, jumpY, player.y * WORLD_SCALE);
       this.playerRig.root.rotation.y = -player.ang;
       this.playerRig.torso.rotation.y = 0;
+      this.playerRig.torso.scale.set(1, crouchFactor, 1);
 
-      const stride = player.moving ? Math.sin(player.phase) * 0.62 : 0;
+      const stride = player.moving && jumpY < 0.05 ? Math.sin(player.phase) * 0.62 : 0;
       this.playerRig.leftLeg.rotation.z = stride;
       this.playerRig.rightLeg.rotation.z = -stride;
       this.playerRig.torso.position.y =
-        0.64 + (player.moving ? Math.abs(Math.sin(player.phase)) * 0.08 : 0);
+        (player.crouching ? 0.42 : 0.64) +
+        (player.moving && jumpY < 0.05 ? Math.abs(Math.sin(player.phase)) * 0.06 : 0);
 
       const hasFlash = player.muzzleFlash > 0;
       if (this.playerRig.muzzleFlash) {
@@ -775,7 +871,34 @@ export class IsometricRenderer {
       }
     }
 
-    // 7. Instanced Bullets
+    if (showPlayer && state === 'PLAYING' && aimPreview?.active) {
+      this.aimLaser.visible = true;
+      this.aimLaser.position.set(player.x * WORLD_SCALE, 0.18, player.y * WORLD_SCALE);
+      this.aimLaser.rotation.y = -player.ang;
+      this.aimLaser.scale.set(Math.max(1, aimPreview.length * WORLD_SCALE), 1, 1);
+      const laserMat = this.aimLaser.material as THREE.MeshBasicMaterial;
+      if (aimPreview.targetX !== undefined && aimPreview.targetY !== undefined) {
+        laserMat.color.setHex(0xcf5a3e);
+        laserMat.opacity = 0.52;
+        this.aimTargetRing.visible = true;
+        this.aimTargetRing.position.set(
+          aimPreview.targetX * WORLD_SCALE,
+          0.14,
+          aimPreview.targetY * WORLD_SCALE,
+        );
+        const pulse = 0.92 + Math.sin(timeSec * 12) * 0.1;
+        this.aimTargetRing.scale.setScalar(pulse);
+      } else {
+        laserMat.color.setHex(0xe0bb4e);
+        laserMat.opacity = 0.36;
+        this.aimTargetRing.visible = false;
+      }
+    } else {
+      this.aimLaser.visible = false;
+      this.aimTargetRing.visible = false;
+    }
+
+    // 7. Instanced Bullets & Grenades
     const bCount = Math.min(MAX_BULLETS, bullets.length);
     for (let i = 0; i < bCount; i++) {
       const b = bullets[i];
@@ -789,8 +912,24 @@ export class IsometricRenderer {
       this.bulletPool.setColorAt(i, this.tmpColor);
     }
     this.bulletPool.count = bCount;
-    this.bulletPool.instanceMatrix.needsUpdate = true;
-    if (this.bulletPool.instanceColor) this.bulletPool.instanceColor.needsUpdate = true;
+    if (bCount > 0) {
+      this.bulletPool.instanceMatrix.needsUpdate = true;
+      if (this.bulletPool.instanceColor) this.bulletPool.instanceColor.needsUpdate = true;
+    }
+
+    const gCount = Math.min(MAX_GRENADES, grenades.length);
+    for (let i = 0; i < gCount; i++) {
+      const g = grenades[i];
+      this.dummy.position.set(g.x * WORLD_SCALE, Math.max(0.12, g.z * WORLD_SCALE), g.y * WORLD_SCALE);
+      this.dummy.rotation.set(timeSec * 8 + g.id, timeSec * 6, 0);
+      this.dummy.scale.setScalar(1);
+      this.dummy.updateMatrix();
+      this.grenadePool.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.grenadePool.count = gCount;
+    if (gCount > 0) {
+      this.grenadePool.instanceMatrix.needsUpdate = true;
+    }
 
     // 8. Instanced Particles
     if (settings.particles) {
@@ -811,8 +950,10 @@ export class IsometricRenderer {
         this.particlePool.setColorAt(i, this.tmpColor);
       }
       this.particlePool.count = pCount;
-      this.particlePool.instanceMatrix.needsUpdate = true;
-      if (this.particlePool.instanceColor) this.particlePool.instanceColor.needsUpdate = true;
+      if (pCount > 0) {
+        this.particlePool.instanceMatrix.needsUpdate = true;
+        if (this.particlePool.instanceColor) this.particlePool.instanceColor.needsUpdate = true;
+      }
     } else {
       this.particlePool.count = 0;
     }
@@ -828,7 +969,9 @@ export class IsometricRenderer {
       this.bloodPool.setMatrixAt(i, this.dummy.matrix);
     }
     this.bloodPool.count = blCount;
-    this.bloodPool.instanceMatrix.needsUpdate = true;
+    if (blCount > 0) {
+      this.bloodPool.instanceMatrix.needsUpdate = true;
+    }
 
     // 10. 3D Atmospheric Precipitation / Dust
     const showWeather =
@@ -858,7 +1001,7 @@ export class IsometricRenderer {
             : world.weather === 'snow'
               ? Math.sin(timeSec * 1.2) * 1.1
               : Math.cos(timeSec * 0.6) * 0.5;
-      const activeCount =
+      const baseCount =
         world.weather === 'heavy_rain'
           ? WEATHER_COUNT
           : world.weather === 'snow'
@@ -866,6 +1009,7 @@ export class IsometricRenderer {
             : world.weather === 'drizzle'
               ? 420
               : 140;
+      const activeCount = this.isMobile ? Math.round(baseCount * 0.4) : baseCount;
 
       for (let i = 0; i < activeCount; i++) {
         const idx = i * 3;

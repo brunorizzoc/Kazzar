@@ -173,22 +173,50 @@ export function isOnBridge(x: number, y: number, bridges: BridgeRect[]): boolean
   return false;
 }
 
+function isObstacleClearedByJump(o: WorldObstacle, jumpZ: number): boolean {
+  if (jumpZ < 8) return false;
+  if (o.type === 'fence') {
+    return jumpZ >= Math.min(10, o.h * 0.42);
+  }
+  if (o.type === 'barrel') {
+    return !o.destroyed && jumpZ >= Math.min(11, o.h * 0.45);
+  }
+  if (o.type === 'crate') {
+    return o.h <= 30 && jumpZ >= Math.min(11, o.h * 0.42);
+  }
+  if (o.type === 'rock') {
+    return o.r <= 20 && jumpZ >= 11;
+  }
+  return false;
+}
+
 export function resolveObstacleCollisions(
-  entity: { x: number; y: number; r: number },
+  entity: { x: number; y: number; r: number; jumpZ?: number },
   obstacles: WorldObstacle[],
   worldSize: number,
   streamY = -9999,
   streamHalfW = 0,
   bridges: BridgeRect[] = [],
 ): void {
+  const jumpZ = entity.jumpZ ?? 0;
+
   for (const o of obstacles) {
+    if (jumpZ > 0 && isObstacleClearedByJump(o, jumpZ)) {
+      continue;
+    }
     if (o.type === 'building') {
       for (const w of getBuildingWalls(o)) {
         resolveRectCollision(entity, w.x, w.y, w.hw, w.hd);
       }
     } else if (o.type === 'fence') {
       resolveOrientedRectCollision(entity, o.x, o.y, o.hw, o.hd, o.rot);
-    } else if (o.type === 'crate' || o.type === 'vehicle') {
+    } else if (o.type === 'crate') {
+      if (o.rot && Math.abs(o.rot) > 0.0001) {
+        resolveOrientedRectCollision(entity, o.x, o.y, o.hw, o.hd, o.rot);
+      } else {
+        resolveRectCollision(entity, o.x, o.y, o.hw, o.hd);
+      }
+    } else if (o.type === 'vehicle') {
       resolveRectCollision(entity, o.x, o.y, o.hw, o.hd);
     } else if (o.type === 'barrel') {
       if (o.destroyed) continue;
@@ -246,7 +274,19 @@ export function isPointBlocked(x: number, y: number, obstacles: WorldObstacle[])
     } else if (o.type === 'fence') {
       // Low open-rail wooden fences block movement, not bullets overhead
       continue;
-    } else if (o.type === 'crate' || o.type === 'vehicle') {
+    } else if (o.type === 'crate') {
+      if (o.rot && Math.abs(o.rot) > 0.0001) {
+        const cos = Math.cos(-o.rot);
+        const sin = Math.sin(-o.rot);
+        const dx = x - o.x;
+        const dy = y - o.y;
+        const lx = dx * cos - dy * sin;
+        const ly = dx * sin + dy * cos;
+        if (Math.abs(lx) < o.hw && Math.abs(ly) < o.hd) return true;
+      } else {
+        if (Math.abs(x - o.x) < o.hw && Math.abs(y - o.y) < o.hd) return true;
+      }
+    } else if (o.type === 'vehicle') {
       if (Math.abs(x - o.x) < o.hw && Math.abs(y - o.y) < o.hd) return true;
     } else if (o.type === 'barrel') {
       if (!o.destroyed && Math.hypot(x - o.x, y - o.y) < o.r) return true;

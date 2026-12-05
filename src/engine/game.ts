@@ -5,19 +5,22 @@ import type {
   BloodDecal,
   Bullet,
   GameState,
+  Grenade,
   HudSnapshot,
   LevelConfig,
   Particle,
   PlayerState,
+  RunStats,
   WorldData,
 } from '../types/game';
+import type { EnemyKind } from '../types/enemies';
 import type { WeaponInstance } from '../types/weapons';
 import type { GameSettings } from '../types/settings';
 import { NavField, computeEnemySteering } from './ai';
 import { AudioEngine } from './audio';
 import { InputManager } from './input';
 import { isPointBlocked, resolveObstacleCollisions, rnd } from './math';
-import { IsometricRenderer } from './renderer';
+import { IsometricRenderer, type AimPreviewState } from './renderer';
 import { loadSettings, saveSettings } from './settings';
 import { buildWorld } from './world';
 
@@ -34,6 +37,7 @@ export class KazzarGame {
   private player: PlayerState;
 
   private bullets: Bullet[] = [];
+  private grenades: Grenade[] = [];
   private particles: Particle[] = [];
   private blood: BloodDecal[] = [];
 
@@ -47,9 +51,19 @@ export class KazzarGame {
   private stepTimer = 0;
   private growlTimer = 0;
   private fireTickTimer = 0;
+  private nextGrenadeId = 1;
+  private interactionPrompt = '';
+  private searchedCrates = new Set<string>();
+  private lastObstacleCount = 0;
+  private stats: RunStats = this.createEmptyStats();
+  private killStreakCount = 0;
+  private killStreakTimer = 0;
+  private inLowHpState = false;
 
   private cameraX = 0;
   private cameraY = 0;
+  private cameraAngle = 0;
+  private targetCameraAngle = 0;
   private menuShift = 0;
   private zoom = 1;
   private targetZoom = 1;
@@ -65,6 +79,8 @@ export class KazzarGame {
   private settings: GameSettings;
   private navField: NavField;
   private destroyed = false;
+  private aimPreview: AimPreviewState = { active: false, length: 0 };
+  private touchAimHoldTimer = 0;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -79,6 +95,7 @@ export class KazzarGame {
 
     this.level = getLevelById('sector_01');
     this.world = buildWorld(this.level);
+    this.lastObstacleCount = this.world.obstacles.length;
     this.navField = new NavField(this.world);
     this.player = this.createPlayer(this.level);
     this.enemiesTotal = this.world.enemies.length;
@@ -97,11 +114,18 @@ export class KazzarGame {
         }
       },
       onWeaponSlot: (index) => this.selectWeaponSlot(index),
+      onWeaponCycle: () => this.cycleWeaponSlot(),
       onPointerActivate: () => this.audio.unlock(),
       onZoom: (deltaY) => this.adjustZoom(deltaY),
+      onJump: () => this.triggerJump(),
+      onToggleCrouch: () => this.toggleCrouch(),
+      onInteract: () => this.handleInteract(),
+      onGrenade: () => this.throwGrenade(),
+      onRotateMap: (dir) => this.rotateCamera(dir),
     });
 
     window.addEventListener('resize', this.handleResize);
+    window.addEventListener('orientationchange', this.handleOrientationChange);
   }
 
   public startLoop(): void {
@@ -117,6 +141,7 @@ export class KazzarGame {
     this.destroyed = true;
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('orientationchange', this.handleOrientationChange);
     this.input.destroy();
     this.renderer.destroy();
   }
@@ -130,6 +155,8 @@ export class KazzarGame {
 
   public enterMenu(): void {
     this.state = 'MENU';
+    this.targetCameraAngle = 0;
+    this.targetZoom = 1;
     this.input.clearInputs();
     this.emitSnapshot();
   }
@@ -150,11 +177,20 @@ export class KazzarGame {
     this.audio.unlock();
     this.level = getLevelById('sector_01');
     this.world = buildWorld(this.level);
+    this.lastObstacleCount = this.world.obstacles.length;
     this.navField = new NavField(this.world);
     this.player = this.createPlayer(this.level);
     this.bullets = [];
+    this.grenades = [];
     this.particles = [];
     this.blood = [];
+    this.searchedCrates.clear();
+    this.interactionPrompt = '';
+    this.stats = this.createEmptyStats();
+    this.killStreakCount = 0;
+    this.killStreakTimer = 0;
+    this.inLowHpState = false;
+    this.touchAimHoldTimer = 0;
     this.enemiesTotal = this.world.enemies.length;
     this.kills = 0;
     this.elapsedSeconds = 0;
@@ -168,6 +204,8 @@ export class KazzarGame {
     this.hasActiveRun = true;
     this.cameraX = this.player.x;
     this.cameraY = this.player.y;
+    this.cameraAngle = 0;
+    this.targetCameraAngle = 0;
     this.state = 'PLAYING';
     this.input.clearInputs();
     this.emitSnapshot();
@@ -204,6 +242,31 @@ export class KazzarGame {
     }
   }
 
+  private createEmptyStats(): RunStats {
+    return {
+      shotsFired: 0,
+      hitsLanded: 0,
+      damageDealt: 0,
+      damageTaken: 0,
+      healthRestored: 0,
+      medkitsCollected: 0,
+      ammoBoxesCollected: 0,
+      grenadesThrown: 0,
+      distanceMeters: 0,
+      cratesSearched: 0,
+      faunaKilled: 0,
+      explosionsTriggered: 0,
+      maxKillStreak: 0,
+      fireDamageTaken: 0,
+      closeCalls: 0,
+      enemiesByKind: {
+        shambler: 0,
+        shooter: 0,
+        tank: 0,
+      },
+    };
+  }
+
   private createPlayer(level: LevelConfig): PlayerState {
     const weapons: WeaponInstance[] = level.loadout.startingWeapons.map((entry) => ({
       defId: entry.id,
@@ -221,6 +284,9 @@ export class KazzarGame {
       maxStamina: 100,
       tired: false,
       sprinting: false,
+      crouching: false,
+      jumpZ: 0,
+      jumpVz: 0,
       ang: 0.8,
       fireCooldown: 0,
       reloadTimer: 0,
@@ -228,6 +294,8 @@ export class KazzarGame {
       muzzleFlash: 0,
       phase: 0,
       moving: false,
+      grenades: 3,
+      grenadeCooldown: 0,
       inventory: {
         weapons,
         activeWeaponIndex: 0,
@@ -267,6 +335,17 @@ export class KazzarGame {
     this.emitSnapshot();
   }
 
+  private cycleWeaponSlot(): void {
+    if (this.state !== 'PLAYING') return;
+    const count = this.player.inventory.weapons.length;
+    if (count <= 1) {
+      this.audio.play('ui');
+      return;
+    }
+    const next = (this.player.inventory.activeWeaponIndex + 1) % count;
+    this.selectWeaponSlot(next);
+  }
+
   private reloadActiveWeapon(): void {
     if (this.state !== 'PLAYING') return;
     const { instance, def } = this.getActiveWeapon();
@@ -286,10 +365,134 @@ export class KazzarGame {
     this.renderer.resize(this.settings);
   };
 
+  private handleOrientationChange = (): void => {
+    setTimeout(() => {
+      this.handleResize();
+    }, 80);
+  };
+
   private adjustZoom(deltaY: number): void {
     if (this.state === 'INTRO') return;
     const factor = deltaY > 0 ? 0.9 : 1.1;
     this.targetZoom = Math.max(0.65, Math.min(1.85, this.targetZoom * factor));
+  }
+
+  private rotateCamera(dir: -1 | 1): void {
+    if (this.state === 'INTRO') return;
+    this.targetCameraAngle += dir * (Math.PI / 4);
+  }
+
+  private triggerJump(): void {
+    if (this.state !== 'PLAYING') return;
+    const p = this.player;
+    if (p.jumpZ <= 0.1 && p.stamina >= 8) {
+      p.jumpVz = 245;
+      p.crouching = false;
+      p.stamina = Math.max(0, p.stamina - 8);
+      this.audio.play('step');
+    }
+  }
+
+  private toggleCrouch(): void {
+    if (this.state !== 'PLAYING') return;
+    this.player.crouching = !this.player.crouching;
+    if (this.player.crouching) {
+      this.player.sprinting = false;
+    }
+    this.audio.play('ui');
+  }
+
+  private throwGrenade(): void {
+    if (this.state !== 'PLAYING') return;
+    const p = this.player;
+    if (p.grenades <= 0 || p.grenadeCooldown > 0) return;
+
+    p.grenades--;
+    p.grenadeCooldown = 0.65;
+    this.stats.grenadesThrown++;
+
+    const ang = p.ang;
+    const speed = 320;
+    this.grenades.push({
+      id: this.nextGrenadeId++,
+      x: p.x + Math.cos(ang) * 18,
+      y: p.y + Math.sin(ang) * 18,
+      z: 18 + p.jumpZ,
+      vx: Math.cos(ang) * speed,
+      vy: Math.sin(ang) * speed,
+      vz: 175,
+      fuse: 1.55,
+      bounces: 0,
+    });
+    this.audio.play('step');
+    this.emitSnapshot();
+  }
+
+  private handleInteract(): void {
+    if (this.state !== 'PLAYING') return;
+    const p = this.player;
+    const { instance: weaponInst } = this.getActiveWeapon();
+
+    // 1. Collect nearby pickup immediately
+    let collected = false;
+    this.world.pickups = this.world.pickups.filter((k) => {
+      if (collected || Math.hypot(k.x - p.x, k.y - p.y) >= 54) return true;
+      if (k.kind === 'ammo') {
+        weaponInst.reserveAmmo += k.amount;
+        this.stats.ammoBoxesCollected++;
+        this.audio.play('pick');
+        collected = true;
+        return false;
+      }
+      if (p.hp < p.maxHp) {
+        const before = p.hp;
+        p.hp = Math.min(p.maxHp, p.hp + k.amount);
+        this.stats.healthRestored += p.hp - before;
+        this.stats.medkitsCollected++;
+        if (p.hp >= 35) this.inLowHpState = false;
+        this.audio.play('pick');
+        collected = true;
+        return false;
+      }
+      return true;
+    });
+    if (collected) return;
+
+    // 2. Search nearby crate for supplies
+    for (const o of this.world.obstacles) {
+      if (o.type !== 'crate') continue;
+      const key = `${Math.round(o.x)}_${Math.round(o.y)}`;
+      if (this.searchedCrates.has(key)) continue;
+      if (Math.hypot(p.x - o.x, p.y - o.y) < Math.max(o.hw, o.hd) + 34) {
+        this.searchedCrates.add(key);
+        this.stats.cratesSearched++;
+        const roll = Math.random();
+        if (roll < 0.4) {
+          p.grenades++;
+        } else if (roll < 0.75) {
+          weaponInst.reserveAmmo += 10;
+          this.stats.ammoBoxesCollected++;
+        } else {
+          const before = p.hp;
+          p.hp = Math.min(p.maxHp, p.hp + 20);
+          this.stats.healthRestored += p.hp - before;
+          if (p.hp >= 35) this.inLowHpState = false;
+        }
+        this.spawnBurst(o.x, o.y, 18, 6, '#e0bb4e');
+        this.audio.play('pick');
+        return;
+      }
+    }
+
+    // 3. Boost extraction if cleared and standing inside extraction pad
+    if (
+      this.sectorCleared &&
+      Math.hypot(p.x - this.level.extraction.x, p.y - this.level.extraction.y) <
+        this.level.extractionRadius
+    ) {
+      this.extractionTimer += 0.65;
+      this.audio.play('tick');
+    }
   }
 
   private scheduleNextFrame(): void {
@@ -334,24 +537,35 @@ export class KazzarGame {
     const targetShift = menuOpen ? 105 : 0;
     this.menuShift += (targetShift - this.menuShift) * Math.min(1, dt * 8);
     this.zoom += (this.targetZoom - this.zoom) * Math.min(1, dt * 11);
+    this.cameraAngle += (this.targetCameraAngle - this.cameraAngle) * Math.min(1, dt * 9);
+
+    const baseCamAng = Math.PI / 4 + this.cameraAngle;
+    const shiftRightX = Math.sin(baseCamAng);
+    const shiftRightY = -Math.cos(baseCamAng);
+    const shiftOffX = -shiftRightX * this.menuShift;
+    const shiftOffY = -shiftRightY * this.menuShift;
 
     if (this.state === 'INTRO') {
       this.introElapsed += dt;
-      this.cameraX = this.level.spawn.x + 260 + Math.sin(timeSec * 0.16) * 200;
-      this.cameraY = this.level.spawn.y + 220 + Math.cos(timeSec * 0.14) * 160;
-      if (this.introElapsed >= 3.4) {
+      const t = Math.min(1, this.introElapsed / 5.4);
+      const ease = t * t * (3 - 2 * t);
+      this.cameraX = 460 + ease * 1140 + Math.sin(timeSec * 0.45) * 38;
+      this.cameraY = 480 + ease * 820 + Math.cos(timeSec * 0.38) * 38;
+      this.targetCameraAngle = -0.45 + ease * 0.45;
+      this.targetZoom = 0.82 + ease * 0.24;
+      if (this.introElapsed >= 5.4) {
         this.enterMenu();
       }
     } else if (this.state === 'MENU') {
-      this.cameraX = this.level.spawn.x + 160 + Math.sin(timeSec * 0.12) * 150 - this.menuShift;
-      this.cameraY = this.level.spawn.y + 130 + Math.cos(timeSec * 0.1) * 120 + this.menuShift;
+      this.cameraX = this.level.spawn.x + 160 + Math.sin(timeSec * 0.12) * 150 + shiftOffX;
+      this.cameraY = this.level.spawn.y + 130 + Math.cos(timeSec * 0.1) * 120 + shiftOffY;
     } else if (this.state === 'PLAYING') {
       this.updatePlaying(dt);
-      this.cameraX = this.player.x - this.menuShift;
-      this.cameraY = this.player.y + this.menuShift;
+      this.cameraX = this.player.x + shiftOffX;
+      this.cameraY = this.player.y + shiftOffY;
     } else if (this.state === 'PAUSED' || this.state === 'VICTORY' || this.state === 'GAMEOVER') {
-      this.cameraX = this.player.x - this.menuShift;
-      this.cameraY = this.player.y + this.menuShift;
+      this.cameraX = this.player.x + shiftOffX;
+      this.cameraY = this.player.y + shiftOffY;
     }
 
     // Smooth roof transparency when player enters any building
@@ -370,10 +584,12 @@ export class KazzarGame {
       world: this.world,
       player: this.player,
       bullets: this.bullets,
+      grenades: this.grenades,
       particles: this.particles,
       blood: this.blood,
       cameraX: this.cameraX,
       cameraY: this.cameraY,
+      cameraAngle: this.cameraAngle,
       shake: this.shake,
       hurtTimer: this.hurtTimer,
       sectorCleared: this.sectorCleared,
@@ -381,6 +597,7 @@ export class KazzarGame {
       timeSec,
       zoom: this.zoom,
       settings: this.settings,
+      aimPreview: this.aimPreview,
     });
 
     if (this.state === 'PLAYING') {
@@ -395,21 +612,51 @@ export class KazzarGame {
 
   private updatePlaying(dt: number): void {
     this.elapsedSeconds += dt;
+    if (this.killStreakTimer > 0) {
+      this.killStreakTimer = Math.max(0, this.killStreakTimer - dt);
+      if (this.killStreakTimer <= 0) {
+        this.killStreakCount = 0;
+      }
+    }
+    if (this.world.obstacles.length !== this.lastObstacleCount) {
+      this.lastObstacleCount = this.world.obstacles.length;
+      this.navField.rebuildWalkability(this.world);
+    }
+
     const p = this.player;
+    p.grenadeCooldown = Math.max(0, p.grenadeCooldown - dt);
     const move = this.input.getMoveVector();
 
+    if (p.jumpZ > 0 || p.jumpVz !== 0) {
+      p.jumpZ += p.jumpVz * dt;
+      p.jumpVz -= 620 * dt;
+      if (p.jumpZ <= 0) {
+        p.jumpZ = 0;
+        p.jumpVz = 0;
+      }
+    }
+
+    const prevX = p.x;
+    const prevY = p.y;
     p.moving = false;
+    let moveWorldAng: number | null = null;
     if (move.x !== 0 || move.y !== 0) {
-      const wx = move.x + 2 * move.y;
-      const wy = 2 * move.y - move.x;
+      const baseCamAng = Math.PI / 4 + this.cameraAngle;
+      const fwdX = -Math.cos(baseCamAng);
+      const fwdY = -Math.sin(baseCamAng);
+      const rightX = Math.sin(baseCamAng);
+      const rightY = -Math.cos(baseCamAng);
+      const wx = move.x * rightX + -move.y * fwdX;
+      const wy = move.x * rightY + -move.y * fwdY;
       const len = Math.hypot(wx, wy);
-      const canSprint = move.sprinting && p.stamina > 0 && !p.tired;
+      moveWorldAng = Math.atan2(wy, wx);
+      const canSprint = move.sprinting && p.stamina > 0 && !p.tired && !p.crouching;
       p.sprinting = canSprint;
-      const speed = canSprint ? 285 : 175;
-      p.x += (wx / len) * speed * dt;
-      p.y += (wy / len) * speed * dt;
+      const baseSpeed = canSprint ? 285 : p.crouching ? 118 : 175;
+      p.x += (wx / len) * baseSpeed * dt;
+      p.y += (wy / len) * baseSpeed * dt;
       p.moving = true;
-      p.phase += dt * (canSprint ? 24 : 16);
+      p.phase += dt * (canSprint ? 24 : p.crouching ? 11 : 16);
 
       if (canSprint) {
         p.stamina = Math.max(0, p.stamina - 30 * dt);
@@ -418,7 +665,7 @@ export class KazzarGame {
 
       this.stepTimer -= dt;
       if (this.stepTimer <= 0) {
-        this.stepTimer = canSprint ? 0.24 : 0.33;
+        this.stepTimer = canSprint ? 0.24 : p.crouching ? 0.44 : 0.33;
         this.audio.play('step');
       }
     }
@@ -437,6 +684,7 @@ export class KazzarGame {
       this.world.streamHalfW,
       this.world.bridges,
     );
+    this.stats.distanceMeters += Math.hypot(p.x - prevX, p.y - prevY) * 0.05;
 
     // Ambient smoke from damaged/wrecked vehicles and embers from fires
     if (this.settings.particles) {
@@ -482,28 +730,119 @@ export class KazzarGame {
 
     // Fire hazard damage if player walks straight over active flames
     this.fireTickTimer = Math.max(0, this.fireTickTimer - dt);
-    if (this.fireTickTimer <= 0) {
+    if (this.fireTickTimer <= 0 && p.jumpZ < 14) {
       for (const f of this.world.fires) {
-        if (Math.hypot(p.x - f.x, p.y - f.y) < f.radius * 0.85) {
+        if (Math.hypot(p.x - f.x, p.y - f.y) < f.radius * 1.05) {
           this.fireTickTimer = 0.55;
-          this.damagePlayer(7, 4, 0.22);
+          this.damagePlayer(7, 4, 0.22, true);
           break;
         }
       }
     }
 
-    // Aim toward 3D world ground plane under cursor (zoom-aware raycast)
+    // Aim via mobile twin-stick + smart auto-aim/assist, or desktop mouse ground raycast
+    const baseCamAng = Math.PI / 4 + this.cameraAngle;
+    const shiftRightX = Math.sin(baseCamAng);
+    const shiftRightY = -Math.cos(baseCamAng);
     this.renderer.updateCamera(
-      p.x - this.menuShift,
-      p.y + this.menuShift,
+      p.x - shiftRightX * this.menuShift,
+      p.y - shiftRightY * this.menuShift,
       this.zoom,
       0,
+      this.cameraAngle,
     );
-    const aim = this.renderer.screenToWorldAim(
-      this.input.mouse.x,
-      this.input.mouse.y,
-    );
-    p.ang = Math.atan2(aim.y - p.y, aim.x - p.x);
+
+    const touchAim = this.input.getAimInput();
+    this.aimPreview = { active: false, length: 0 };
+    this.touchAimHoldTimer = Math.max(0, this.touchAimHoldTimer - dt);
+
+    if (this.input.isTouchAimMode() || touchAim.active || touchAim.down) {
+      if (touchAim.dragging) {
+        const fwdX = -Math.cos(baseCamAng);
+        const fwdY = -Math.sin(baseCamAng);
+        const rightX = Math.sin(baseCamAng);
+        const rightY = -Math.cos(baseCamAng);
+        const aimWX = touchAim.x * rightX + -touchAim.y * fwdX;
+        const aimWY = touchAim.x * rightY + -touchAim.y * fwdY;
+        if (Math.hypot(aimWX, aimWY) > 0.001) {
+          const rawAng = Math.atan2(aimWY, aimWX);
+          this.touchAimHoldTimer = 1.65;
+          // Magnetic cone assist (~16 deg) toward unobstructed threat when aiming
+          const lock = this.findBestAutoAimTarget(650, rawAng, 0.28);
+          if (lock) {
+            p.ang = lock.ang;
+            this.aimPreview = {
+              active: true,
+              length: lock.dist,
+              targetX: lock.x,
+              targetY: lock.y,
+            };
+          } else {
+            p.ang = rawAng;
+            this.aimPreview = { active: true, length: 440 };
+          }
+        }
+      } else if (touchAim.active) {
+        // Holding center of Aim Stick: lock onto closest unobstructed target without firing
+        this.touchAimHoldTimer = 1.35;
+        const lock = this.findBestAutoAimTarget(650);
+        if (lock) {
+          p.ang = lock.ang;
+          this.aimPreview = {
+            active: true,
+            length: lock.dist,
+            targetX: lock.x,
+            targetY: lock.y,
+          };
+        } else {
+          this.aimPreview = { active: true, length: 360 };
+        }
+      } else if (touchAim.down) {
+        // Pressing standalone Shoot button
+        if (this.touchAimHoldTimer > 0) {
+          this.touchAimHoldTimer = Math.max(this.touchAimHoldTimer, 0.75);
+          const coneLock = this.findBestAutoAimTarget(650, p.ang, 0.26);
+          if (coneLock) {
+            p.ang = coneLock.ang;
+            this.aimPreview = {
+              active: true,
+              length: coneLock.dist,
+              targetX: coneLock.x,
+              targetY: coneLock.y,
+            };
+          } else {
+            this.aimPreview = { active: true, length: 420 };
+          }
+        } else {
+          const lock = this.findBestAutoAimTarget(650);
+          if (lock) {
+            p.ang = lock.ang;
+            this.aimPreview = {
+              active: true,
+              length: lock.dist,
+              targetX: lock.x,
+              targetY: lock.y,
+            };
+          } else {
+            if (moveWorldAng !== null) {
+              p.ang = this.lerpAngle(p.ang, moveWorldAng, Math.min(1, dt * 14));
+            }
+            this.aimPreview = { active: true, length: 360 };
+          }
+        }
+      } else if (this.touchAimHoldTimer > 0) {
+        // Brief aim hold right after aiming so tapping Shoot hits exactly where aimed
+        this.aimPreview = { active: true, length: 400 };
+      } else if (moveWorldAng !== null) {
+        p.ang = this.lerpAngle(p.ang, moveWorldAng, Math.min(1, dt * 12));
+      }
+    } else {
+      const aim = this.renderer.screenToWorldAim(
+        this.input.mouse.x,
+        this.input.mouse.y,
+      );
+      p.ang = Math.atan2(aim.y - p.y, aim.x - p.x);
+    }
 
     p.fireCooldown -= dt;
     p.muzzleFlash -= dt;
@@ -519,16 +858,18 @@ export class KazzarGame {
       }
     }
 
-    if (this.input.mouse.down && p.fireCooldown <= 0 && p.reloadTimer <= 0) {
+    if (this.input.isFiring() && p.fireCooldown <= 0 && p.reloadTimer <= 0) {
       if (weaponInst.ammoInMag > 0) {
         weaponInst.ammoInMag--;
         p.fireCooldown = weaponDef.fireInterval;
         p.muzzleFlash = 0.065;
         this.shake = 3.2;
         this.audio.play('shot');
+        this.stats.shotsFired++;
 
+        const spreadFactor = p.crouching ? 0.65 : 1.0;
         for (let i = 0; i < weaponDef.pellets; i++) {
-          const ang = p.ang + rnd(-weaponDef.spread, weaponDef.spread);
+          const ang = p.ang + rnd(-weaponDef.spread * spreadFactor, weaponDef.spread * spreadFactor);
           this.bullets.push({
             x: p.x + Math.cos(ang) * weaponDef.muzzleLength,
             y: p.y + Math.sin(ang) * weaponDef.muzzleLength,
@@ -558,13 +899,85 @@ export class KazzarGame {
     }
 
     this.updateBullets(dt);
+    this.updateGrenades(dt);
     this.updateEnemies(dt);
+    this.updateFauna(dt);
     this.updateParticles(dt);
     this.updatePickups();
+    this.updateInteractionPrompt();
     this.updateExtraction(dt);
 
     this.shake *= 0.86;
     this.hurtTimer = Math.max(0, this.hurtTimer - dt);
+  }
+
+  private normalizeAngleDiff(target: number, source: number): number {
+    let diff = target - source;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    return diff;
+  }
+
+  private lerpAngle(from: number, to: number, t: number): number {
+    return from + this.normalizeAngleDiff(to, from) * t;
+  }
+
+  private hasLineOfSightToTarget(tx: number, ty: number): boolean {
+    const px = this.player.x;
+    const py = this.player.y;
+    const dist = Math.hypot(tx - px, ty - py);
+    const steps = Math.max(2, Math.min(12, Math.floor(dist / 36)));
+    for (let i = 1; i < steps; i++) {
+      const frac = i / steps;
+      const sx = px + (tx - px) * frac;
+      const sy = py + (ty - py) * frac;
+      if (isPointBlocked(sx, sy, this.world.obstacles)) return false;
+    }
+    return true;
+  }
+
+  private findBestAutoAimTarget(
+    maxRange: number,
+    preferredAngle?: number,
+    maxConeRad?: number,
+  ): { x: number; y: number; dist: number; ang: number } | null {
+    const p = this.player;
+    let best: { x: number; y: number; dist: number; ang: number } | null = null;
+    let bestScore = Infinity;
+
+    const consider = (tx: number, ty: number) => {
+      const dx = tx - p.x;
+      const dy = ty - p.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxRange || dist < 1) return;
+      const ang = Math.atan2(dy, dx);
+      if (preferredAngle !== undefined && maxConeRad !== undefined) {
+        const coneDiff = Math.abs(this.normalizeAngleDiff(ang, preferredAngle));
+        if (coneDiff > maxConeRad) return;
+        if (!this.hasLineOfSightToTarget(tx, ty)) return;
+        const score = coneDiff * 420 + dist;
+        if (score < bestScore) {
+          bestScore = score;
+          best = { x: tx, y: ty, dist, ang };
+        }
+      } else {
+        if (!this.hasLineOfSightToTarget(tx, ty)) return;
+        const facingDiff = Math.abs(this.normalizeAngleDiff(ang, p.ang));
+        const score = dist + facingDiff * 55;
+        if (score < bestScore) {
+          bestScore = score;
+          best = { x: tx, y: ty, dist, ang };
+        }
+      }
+    };
+
+    for (const e of this.world.enemies) {
+      if (e.hp > 0) consider(e.x, e.y);
+    }
+    for (const f of this.world.fauna) {
+      if (f.hostile && f.hp > 0) consider(f.x, f.y);
+    }
+    return best;
   }
 
   private updateBullets(dt: number): void {
@@ -608,14 +1021,39 @@ export class KazzarGame {
             e.x += b.vx * 0.01;
             e.y += b.vy * 0.01;
             b.life = 0;
+            this.stats.hitsLanded++;
+            this.stats.damageDealt += b.damage;
             this.spawnBurst(b.x, b.y, 16, 6, '#a8322a');
 
             if (e.hp <= 0) {
-              this.handleEnemyKilled(e.x, e.y, e.r);
+              this.handleEnemyKilled(e.x, e.y, e.r, e.kind);
             } else {
               this.audio.play('hit');
             }
             break;
+          }
+        }
+        if (b.life > 0) {
+          for (const f of this.world.fauna) {
+            if (f.hp > 0 && Math.hypot(f.x - b.x, f.y - b.y) < f.r + 5) {
+              f.hp -= b.damage;
+              f.hitFlash = 0.12;
+              f.alerted = true;
+              if (!f.hostile) f.fleeTimer = 2.8;
+              f.x += b.vx * 0.008;
+              f.y += b.vy * 0.008;
+              b.life = 0;
+              this.stats.hitsLanded++;
+              this.stats.damageDealt += b.damage;
+              this.spawnBurst(b.x, b.y, 14, 6, '#a8322a');
+
+              if (f.hp <= 0) {
+                this.handleFaunaKilled(f.x, f.y, f.r);
+              } else {
+                this.audio.play('hit');
+              }
+              break;
+            }
           }
         }
       }
@@ -624,6 +1062,54 @@ export class KazzarGame {
 
     this.bullets = this.bullets.filter((b) => b.life > 0);
     this.world.enemies = this.world.enemies.filter((e) => e.hp > 0);
+    this.world.fauna = this.world.fauna.filter((f) => f.hp > 0);
+  }
+
+  private updateGrenades(dt: number): void {
+    const ww = this.level.worldSize;
+    for (const g of this.grenades) {
+      g.fuse -= dt;
+      const nextX = g.x + g.vx * dt;
+      const nextY = g.y + g.vy * dt;
+
+      if (
+        nextX < 10 ||
+        nextX > ww - 10 ||
+        nextY < 10 ||
+        nextY > ww - 10 ||
+        (g.z < 36 && isPointBlocked(nextX, nextY, this.world.obstacles))
+      ) {
+        g.vx *= -0.45;
+        g.vy *= -0.45;
+        g.bounces++;
+        this.audio.play('tink');
+      } else {
+        g.x = nextX;
+        g.y = nextY;
+      }
+
+      g.z += g.vz * dt;
+      g.vz -= 520 * dt;
+      if (g.z <= 2) {
+        g.z = 2;
+        if (Math.abs(g.vz) > 45) {
+          g.vz = Math.abs(g.vz) * 0.42;
+          g.vx *= 0.68;
+          g.vy *= 0.68;
+          g.bounces++;
+          this.audio.play('tink');
+        } else {
+          g.vz = 0;
+          g.vx *= 0.85;
+          g.vy *= 0.85;
+        }
+      }
+
+      if (g.fuse <= 0) {
+        this.triggerExplosion(g.x, g.y, 175, 115);
+      }
+    }
+    this.grenades = this.grenades.filter((g) => g.fuse > 0);
   }
 
   private tryHitDestructible(bx: number, by: number, chipDmg: number): boolean {
@@ -664,6 +1150,7 @@ export class KazzarGame {
   }
 
   private triggerExplosion(x: number, y: number, radius: number, damage: number): void {
+    this.stats.explosionsTriggered++;
     this.audio.play('explosion');
     this.shake = Math.max(this.shake, 13);
     this.spawnBurst(x, y, 16, 26, '#ff9830');
@@ -675,14 +1162,34 @@ export class KazzarGame {
       const d = Math.hypot(e.x - x, e.y - y);
       if (d < radius) {
         const falloff = 1 - (d / radius) * 0.55;
-        e.hp -= Math.round(damage * falloff);
+        const dmg = Math.round(damage * falloff);
+        e.hp -= dmg;
         e.hitFlash = 0.16;
         e.alerted = true;
+        this.stats.damageDealt += dmg;
         if (e.hp <= 0) {
-          this.handleEnemyKilled(e.x, e.y, e.r);
+          this.handleEnemyKilled(e.x, e.y, e.r, e.kind);
         }
       }
     }
+
+    for (const f of this.world.fauna) {
+      if (f.hp <= 0) continue;
+      const d = Math.hypot(f.x - x, f.y - y);
+      if (d < radius) {
+        const falloff = 1 - (d / radius) * 0.55;
+        const dmg = Math.round(damage * falloff);
+        f.hp -= dmg;
+        f.hitFlash = 0.16;
+        f.alerted = true;
+        if (!f.hostile) f.fleeTimer = 3.0;
+        this.stats.damageDealt += dmg;
+        if (f.hp <= 0) {
+          this.handleFaunaKilled(f.x, f.y, f.r);
+        }
+      }
+    }
+    this.world.fauna = this.world.fauna.filter((f) => f.hp > 0);
 
     const dp = Math.hypot(this.player.x - x, this.player.y - y);
     if (dp < radius * 0.85) {
@@ -711,8 +1218,16 @@ export class KazzarGame {
     }
   }
 
-  private handleEnemyKilled(ex: number, ey: number, er: number): void {
+  private handleEnemyKilled(ex: number, ey: number, er: number, kind?: EnemyKind): void {
     this.kills++;
+    if (kind) {
+      this.stats.enemiesByKind[kind]++;
+    }
+    this.killStreakCount++;
+    this.killStreakTimer = 4.5;
+    if (this.killStreakCount > this.stats.maxKillStreak) {
+      this.stats.maxKillStreak = this.killStreakCount;
+    }
     this.blood.push({
       x: ex,
       y: ey,
@@ -731,6 +1246,19 @@ export class KazzarGame {
         amount: 14,
       });
     }
+  }
+
+  private handleFaunaKilled(fx: number, fy: number, fr: number): void {
+    this.stats.faunaKilled++;
+    this.blood.push({
+      x: fx,
+      y: fy,
+      r: fr * rnd(0.9, 1.35),
+      rot: rnd(0, Math.PI * 2),
+    });
+    if (this.blood.length > 70) this.blood.shift();
+    this.spawnBurst(fx, fy, 16, 12, '#8a2a22');
+    this.audio.play('die');
   }
 
   private updateEnemies(dt: number): void {
@@ -814,9 +1342,121 @@ export class KazzarGame {
     }
   }
 
-  private damagePlayer(amount: number, shakeForce: number, hurtFlash: number): void {
+  private updateFauna(dt: number): void {
     const p = this.player;
+    for (const f of this.world.fauna) {
+      f.hitFlash = Math.max(0, f.hitFlash - dt);
+      f.attackCooldown = Math.max(0, f.attackCooldown - dt);
+
+      const dx = p.x - f.x;
+      const dy = p.y - f.y;
+      const dist = Math.hypot(dx, dy);
+      const toPlayerAng = Math.atan2(dy, dx);
+
+      let moveSpeed = 0;
+      let moveAng = f.ang;
+
+      if (f.hostile) {
+        const detectDist = p.sprinting ? 520 : p.crouching ? 310 : 420;
+        if (!f.alerted && dist < detectDist) {
+          f.alerted = true;
+          if (this.growlTimer <= 0) {
+            this.growlTimer = 0.6;
+            this.audio.play('growl');
+          }
+        }
+
+        if (f.alerted) {
+          const flow = this.navField.sampleDirection(f.x, f.y);
+          const preferred = dist < 360 || !flow ? toPlayerAng : flow.angle;
+          moveAng = this.pickClearAnimalAngle(f.x, f.y, f.r, preferred);
+          moveSpeed = f.speed;
+
+          if (dist < p.r + f.r + 6 && f.attackCooldown <= 0) {
+            f.attackCooldown = f.kind === 'leao' ? 0.95 : 0.8;
+            this.damagePlayer(f.kind === 'leao' ? 16 : 12, 7, 0.32);
+            this.audio.play('growl');
+          }
+        } else {
+          f.wanderTimer -= dt;
+          if (f.wanderTimer <= 0) {
+            f.wanderTimer = rnd(1.8, 3.8);
+            f.wanderAng = rnd(0, Math.PI * 2);
+            f.moving = Math.random() < 0.65;
+          }
+          if (f.moving) {
+            moveAng = this.pickClearAnimalAngle(f.x, f.y, f.r, f.wanderAng);
+            f.wanderAng = moveAng;
+            moveSpeed = f.speed * 0.35;
+          }
+        }
+      } else {
+        if (f.fleeTimer > 0) {
+          f.fleeTimer -= dt;
+          const awayAng = Math.atan2(f.y - p.y, f.x - p.x);
+          moveAng = this.pickClearAnimalAngle(f.x, f.y, f.r, awayAng);
+          moveSpeed = f.speed * 1.45;
+        } else {
+          f.wanderTimer -= dt;
+          if (f.wanderTimer <= 0) {
+            f.wanderTimer = rnd(2.0, 4.2);
+            f.wanderAng = rnd(0, Math.PI * 2);
+            f.moving = Math.random() < 0.68;
+          }
+          if (f.moving) {
+            moveAng = this.pickClearAnimalAngle(f.x, f.y, f.r, f.wanderAng);
+            f.wanderAng = moveAng;
+            moveSpeed = f.speed * 0.52;
+          }
+        }
+      }
+
+      f.moving = moveSpeed > 1;
+      if (f.moving) {
+        f.x += Math.cos(moveAng) * moveSpeed * dt;
+        f.y += Math.sin(moveAng) * moveSpeed * dt;
+        f.ang = moveAng;
+        f.phase += dt * (moveSpeed / 8.5);
+      }
+
+      resolveObstacleCollisions(
+        f,
+        this.world.obstacles,
+        this.level.worldSize,
+        this.world.streamY,
+        this.world.streamHalfW,
+        this.world.bridges,
+      );
+    }
+  }
+
+  private pickClearAnimalAngle(x: number, y: number, r: number, desiredAng: number): number {
+    const offsets = [0, 0.45, -0.45, 0.9, -0.9, 1.4, -1.4, Math.PI * 0.85];
+    const probe = r + 18;
+    const ww = this.level.worldSize;
+    for (const off of offsets) {
+      const ang = desiredAng + off;
+      const nx = x + Math.cos(ang) * probe;
+      const ny = y + Math.sin(ang) * probe;
+      if (nx < r + 10 || nx > ww - r - 10 || ny < r + 10 || ny > ww - r - 10) continue;
+      if (Math.abs(ny - this.world.streamY) < this.world.streamHalfW + r + 8) continue;
+      if (!isPointBlocked(nx, ny, this.world.obstacles)) return ang;
+    }
+    return desiredAng + 0.8;
+  }
+
+  private damagePlayer(amount: number, shakeForce: number, hurtFlash: number, isFire = false): void {
+    const p = this.player;
+    const prevHp = p.hp;
     p.hp = Math.max(0, p.hp - amount);
+    this.stats.damageTaken += amount;
+    if (isFire) {
+      this.stats.fireDamageTaken += amount;
+    }
+    if (p.hp > 0 && p.hp <= 25 && prevHp > 25 && !this.inLowHpState) {
+      this.inLowHpState = true;
+      this.stats.closeCalls++;
+    }
     this.shake = shakeForce;
     this.hurtTimer = hurtFlash;
     this.audio.play('hurt');
@@ -850,14 +1490,50 @@ export class KazzarGame {
       if (Math.hypot(k.x - p.x, k.y - p.y) >= 28) return true;
       if (k.kind === 'ammo') {
         weaponInst.reserveAmmo += k.amount;
+        this.stats.ammoBoxesCollected++;
         this.audio.play('pick');
         return false;
       }
       if (p.hp >= p.maxHp) return true;
+      const before = p.hp;
       p.hp = Math.min(p.maxHp, p.hp + k.amount);
+      this.stats.healthRestored += p.hp - before;
+      this.stats.medkitsCollected++;
+      if (p.hp >= 35) this.inLowHpState = false;
       this.audio.play('pick');
       return false;
     });
+  }
+
+  private updateInteractionPrompt(): void {
+    const p = this.player;
+    let prompt = '';
+    for (const o of this.world.obstacles) {
+      if (o.type !== 'crate') continue;
+      const key = `${Math.round(o.x)}_${Math.round(o.y)}`;
+      if (this.searchedCrates.has(key)) continue;
+      if (Math.hypot(p.x - o.x, p.y - o.y) < Math.max(o.hw, o.hd) + 34) {
+        prompt = '[F] Vasculhar caixa';
+        break;
+      }
+    }
+    if (!prompt) {
+      for (const k of this.world.pickups) {
+        if (Math.hypot(k.x - p.x, k.y - p.y) < 54) {
+          prompt = k.kind === 'ammo' ? '[F] Coletar munição' : '[F] Usar kit médico';
+          break;
+        }
+      }
+    }
+    if (
+      !prompt &&
+      this.sectorCleared &&
+      Math.hypot(p.x - this.level.extraction.x, p.y - this.level.extraction.y) <
+        this.level.extractionRadius
+    ) {
+      prompt = '[F] Acelerar extração';
+    }
+    this.interactionPrompt = prompt;
   }
 
   private updateExtraction(dt: number): void {
@@ -926,6 +1602,7 @@ export class KazzarGame {
       maxHp: this.player.maxHp,
       stamina: this.player.stamina,
       maxStamina: this.player.maxStamina,
+      crouching: this.player.crouching,
       weaponName: weaponDef.name,
       ammoInMag: weaponInst.ammoInMag,
       reserveAmmo: weaponInst.reserveAmmo,
@@ -935,6 +1612,7 @@ export class KazzarGame {
           ? 1 - this.player.reloadTimer / this.player.reloadDuration
           : 0,
       medkits,
+      grenades: this.player.grenades,
       enemiesRemaining: this.world.enemies.length,
       enemiesTotal: this.enemiesTotal,
       sectorCleared: this.sectorCleared,
@@ -943,6 +1621,8 @@ export class KazzarGame {
       kills: this.kills,
       muted: this.audio.isMuted(),
       currentFps: this.currentFps,
+      interactionPrompt: this.interactionPrompt || undefined,
+      stats: this.stats,
       settings: this.settings,
     });
   }

@@ -56,6 +56,17 @@ export interface RunStats {
   ammoBoxesCollected: number;
   grenadesThrown: number;
   distanceMeters: number;
+  cratesSearched: number;
+  faunaKilled: number;
+  explosionsTriggered: number;
+  maxKillStreak: number;
+  fireDamageTaken: number;
+  closeCalls: number;
+  enemiesByKind: {
+    shambler: number;
+    shooter: number;
+    tank: number;
+  };
 }
 
 export interface Bullet {
@@ -129,6 +140,9 @@ export interface CrateObstacle {
   hd: number;
   h: number;
   color: [number, number, number];
+  useGlb?: boolean;
+  seed?: number;
+  rot?: number;
 }
 
 export interface TreeObstacle {
@@ -164,7 +178,7 @@ export interface SiloObstacle {
   seed: number;
 }
 
-export type VehicleVariant = 'sedan' | 'truck' | 'van';
+export type VehicleVariant = 'sedan' | 'truck' | 'van' | 'jeep' | 'tank';
 
 export interface VehicleObstacle {
   type: 'vehicle';
@@ -238,7 +252,7 @@ export interface Puddle {
   seed: number;
 }
 
-export type ClutterKind = 'rubble' | 'trash' | 'tires';
+export type ClutterKind = 'rubble' | 'trash' | 'tires' | 'troncogrande' | 'troncos';
 
 export interface ClutterProp {
   kind: ClutterKind;
@@ -314,6 +328,40 @@ export interface LevelConfig {
   loadout: LoadoutPreset;
 }
 
+export type FaunaKind =
+  | 'dog'
+  | 'vaca'
+  | 'burro'
+  | 'cavalo'
+  | 'veado'
+  | 'lobo'
+  | 'leao'
+  | 'iena'
+  | 'raposa';
+
+export interface FaunaInstance {
+  id: number;
+  kind: FaunaKind;
+  x: number;
+  y: number;
+  r: number;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  ang: number;
+  phase: number;
+  moving: boolean;
+  hostile: boolean;
+  alerted: boolean;
+  wanderAng: number;
+  wanderTimer: number;
+  fleeTimer: number;
+  attackCooldown: number;
+  hitFlash: number;
+  scale: number;
+  seed: number;
+}
+
 export interface WorldData {
   config: LevelConfig;
   weather: WeatherKind;
@@ -335,6 +383,7 @@ export interface WorldData {
   barrels: BarrelObstacle[];
   pickups: Pickup[];
   enemies: EnemyInstance[];
+  fauna: FaunaInstance[];
   dust: DustMote[];
   weatherDrops: WeatherDrop[];
 }
