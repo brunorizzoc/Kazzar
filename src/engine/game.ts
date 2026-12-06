@@ -527,17 +527,66 @@ export class KazzarGame {
     p.grenadeCooldown = 0.65;
     this.stats.grenadesThrown++;
 
-    const ang = p.ang;
-    const speed = 320;
+    const GRAVITY = 520;
+    const MAX_THROW_DIST = 520;
+    const MIN_THROW_DIST = 26;
+    const z0 = 18 + p.jumpZ;
+    const zLand = 2;
+
+    let targetX = p.x + Math.cos(p.ang) * 240;
+    let targetY = p.y + Math.sin(p.ang) * 240;
+
+    if (this.input.isTouchAimMode()) {
+      if (this.aimPreview.targetX !== undefined && this.aimPreview.targetY !== undefined) {
+        targetX = this.aimPreview.targetX;
+        targetY = this.aimPreview.targetY;
+      } else {
+        const touchAim = this.input.getAimInput();
+        const lock = touchAim.dragging
+          ? this.findBestAutoAimTarget(MAX_THROW_DIST, p.ang, 0.35)
+          : this.findBestAutoAimTarget(MAX_THROW_DIST, p.ang, 0.48);
+        if (lock) {
+          targetX = lock.x;
+          targetY = lock.y;
+        } else if (touchAim.dragging) {
+          const stickMag = Math.min(1, Math.hypot(touchAim.x, touchAim.y));
+          const mappedDist = 110 + stickMag * 330;
+          targetX = p.x + Math.cos(p.ang) * mappedDist;
+          targetY = p.y + Math.sin(p.ang) * mappedDist;
+        }
+      }
+    } else if (this.input.hasMouseMoved()) {
+      const aim = this.renderer.screenToWorldAim(this.input.mouse.x, this.input.mouse.y, true);
+      targetX = aim.x;
+      targetY = aim.y;
+    }
+
+    const toTargetX = targetX - p.x;
+    const toTargetY = targetY - p.y;
+    const centerDist = Math.hypot(toTargetX, toTargetY);
+    const ang = centerDist > 2 ? Math.atan2(toTargetY, toTargetX) : p.ang;
+    p.ang = ang;
+
+    const startX = p.x + Math.cos(ang) * 18;
+    const startY = p.y + Math.sin(ang) * 18;
+    const clampedDist = Math.max(MIN_THROW_DIST, Math.min(MAX_THROW_DIST, centerDist)) - 18;
+    const throwDist = Math.max(12, clampedDist);
+
+    const tRatio = Math.min(1, throwDist / MAX_THROW_DIST);
+    const vz = 115 + tRatio * 185;
+    const dz = Math.max(0, z0 - zLand);
+    const tFlight = (vz + Math.sqrt(vz * vz + 2 * GRAVITY * dz)) / GRAVITY;
+    const vHoriz = (throwDist * 0.96) / Math.max(0.15, tFlight);
+
     this.grenades.push({
       id: this.nextGrenadeId++,
-      x: p.x + Math.cos(ang) * 18,
-      y: p.y + Math.sin(ang) * 18,
-      z: 18 + p.jumpZ,
-      vx: Math.cos(ang) * speed,
-      vy: Math.sin(ang) * speed,
-      vz: 175,
-      fuse: 1.55,
+      x: startX,
+      y: startY,
+      z: z0,
+      vx: Math.cos(ang) * vHoriz,
+      vy: Math.sin(ang) * vHoriz,
+      vz,
+      fuse: Math.max(0.92, tFlight + 0.36),
       bounces: 0,
     });
     this.audio.play('grenade');
@@ -1274,20 +1323,22 @@ export class KazzarGame {
         g.y = nextY;
       }
 
-      g.z += g.vz * dt;
+      const prevVz = g.vz;
       g.vz -= 520 * dt;
+      g.z += (prevVz + g.vz) * 0.5 * dt;
       if (g.z <= 2) {
         g.z = 2;
         if (Math.abs(g.vz) > 45) {
-          g.vz = Math.abs(g.vz) * 0.42;
-          g.vx *= 0.68;
-          g.vy *= 0.68;
+          g.vz = Math.abs(g.vz) * 0.28;
+          g.vx *= 0.24;
+          g.vy *= 0.24;
           g.bounces++;
           this.audio.play('tink', { spatial: { x: g.x, y: g.y, family: 'impact' } });
         } else {
           g.vz = 0;
-          g.vx *= 0.85;
-          g.vy *= 0.85;
+          const groundFriction = Math.pow(0.012, dt);
+          g.vx *= groundFriction;
+          g.vy *= groundFriction;
         }
       }
 

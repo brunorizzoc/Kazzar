@@ -141,6 +141,7 @@ export class IsometricRenderer {
   private raycaster = new THREE.Raycaster();
   private ndc = new THREE.Vector2();
   private aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -16 * WORLD_SCALE);
+  private groundAimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -2 * WORLD_SCALE);
   private aimHit = new THREE.Vector3();
 
   public width = window.innerWidth;
@@ -514,13 +515,14 @@ export class IsometricRenderer {
     this.sunLight.target.updateMatrixWorld();
   }
 
-  public screenToWorldAim(sx: number, sy: number): { x: number; y: number } {
+  public screenToWorldAim(sx: number, sy: number, groundPlane = false): { x: number; y: number } {
     const rect = this.canvas.getBoundingClientRect();
     const w = rect.width || this.width;
     const h = rect.height || this.height;
     this.ndc.set(((sx - rect.left) / w) * 2 - 1, -(((sy - rect.top) / h) * 2 - 1));
     this.raycaster.setFromCamera(this.ndc, this.camera);
-    if (this.raycaster.ray.intersectPlane(this.aimPlane, this.aimHit)) {
+    const plane = groundPlane ? this.groundAimPlane : this.aimPlane;
+    if (this.raycaster.ray.intersectPlane(plane, this.aimHit)) {
       return {
         x: this.aimHit.x / WORLD_SCALE,
         y: this.aimHit.z / WORLD_SCALE,
