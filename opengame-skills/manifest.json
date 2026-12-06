@@ -1,0 +1,1862 @@
+{
+  "format": 1,
+  "limitsVersion": "2026-10",
+  "skills": [
+    {
+      "name": "opengame-accessibility",
+      "family": "craft",
+      "default": false,
+      "description": "Make a browser game playable by more people. Covers telling a visitor who cannot play why, a controller that reaches every screen, remapping that swaps, sensitivity and field of view, subtitles and visual sound cues, a zero-HUD view, colour never the only signal, limited flashes, reduced motion and a calm look, and keyboard menus with a second pause key. Use when the person asks about accessibility, gamepads, colourblind modes, subtitles, remapping, motion sickness, flashing or a blank page.",
+      "version": "1.1.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "044a114516188c1c58cc39d5bee332fe66ee806a197bf0eac9f5c033a4bf53c7"
+        }
+      ],
+      "digest": "a50e00ea58215787fc93e4129fd115a5608dfe725d8ce33c86a222efa8a9973b"
+    },
+    {
+      "name": "opengame-api",
+      "family": "platform",
+      "default": false,
+      "description": "Call the OpenGame creator API directly over HTTPS. Covers the base URL, creator tokens and scopes, the OpenAPI document, the error shape and retry fields, deploying without the CLI, and checking whether OpenGame is open. Use when the person wants to deploy from their own tool or CI without the CLI, asks about the OpenGame REST API, api/v1, openapi.json or a creator token, or an API call returned an error code you need to read.",
+      "version": "1.0.9",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "0603c1fac703ca8411e9b970ad2fa39d7fb9e01a011dfdd013a373ef04ff4f8d"
+        }
+      ],
+      "digest": "6df87ba0676eba8a281495cff3749713edd1103963a873f51304742a52cf2d92"
+    },
+    {
+      "name": "opengame-assets",
+      "family": "craft",
+      "default": false,
+      "description": "Generate, source and import a browser game's models, textures, sounds and menu films so they match and look right. Covers proving one route before a batch, spend caps, artists' models for held objects, a studio render beside a photograph, graded materials, licences on file, references for composition only, an import lint, binary-safe git and paid jobs bought once. Use when the person says generate models, use Meshy, ElevenLabs or fal, assets look fake, black or chrome, or downloads are big.",
+      "version": "1.1.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "34e17909372da73dc4ed4eaed0b050f56472af5a2e42d3b5452886fcdd7729b9"
+        },
+        {
+          "path": "references/pipeline.md",
+          "sha256": "24bc49a1699451f24c8814cd1e27aaf194455e846207d27aead767858b76a777"
+        }
+      ],
+      "digest": "91d5f30f495c43109fc2df2c711a56ae2f62d13afb864b4e25f5335cd1c00daa"
+    },
+    {
+      "name": "opengame-audio",
+      "family": "craft",
+      "default": false,
+      "description": "Make a browser game sound finished. Covers sound from the first press on every device, audio QA without ears, a person listening before shipping, the player's shot leading the mix, a weapons limiter, no delay, a quiet player body, harshness and loudness gates, sounds heard at range and played whole, loops, generated takes, voice casting and buses. Use when the person says the game is silent, delayed, harsh, thin or muddy, sounds cheap, cuts off, repeats, or needs sound or voices.",
+      "version": "1.1.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "d06ca4627d448f96c54ded1ce7dcac868e1b1382e934d634d219003901227ce6"
+        },
+        {
+          "path": "helpers/audio-chain.js",
+          "sha256": "48d684f74671c78819cd0d5f2478c64f4a9676ca9a070b0e4fce329f93eae604"
+        },
+        {
+          "path": "references/mix-notes.md",
+          "sha256": "70178e557e388eb99d443255e033dc1ccfb43ee6ddb38467798cfc79d263c61e"
+        },
+        {
+          "path": "references/qa-without-ears.md",
+          "sha256": "0cf526ec97b0a3127e88aff3e5f8c16bf14d3eb7ed0ab9157d6ba136072253f4"
+        }
+      ],
+      "digest": "94fdebd7149e7ed36714dc612d70cb71569abc5b9054648c333a27c360c8aaec"
+    },
+    {
+      "name": "opengame-brush-stroke-shader-style",
+      "family": "craft",
+      "default": false,
+      "description": "Make a game look and play as if it were painted by hand, in any engine. Covers a colour scheme per level, roles that keep the player, enemies and pickups readable, brush strokes that sit on surfaces and stay there, stepped values with coloured shade, an ink line, halftone, bare paper, a lettered HUD, and drawn feedback such as rush lines and hit frames. Use when the person asks for a painterly, brush stroke, hand painted, gouache, comic or ink look, or wants an existing game restyled.",
+      "version": "1.0.2",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "cbb29f60136ccfb6e5aa1ad92421a1d1aab3f747d6e5b2ee93af8b3e45759658"
+        },
+        {
+          "path": "helpers/brush-check.mjs",
+          "sha256": "b7a0b0358883e29e76592784e9c724f34f73d515b51a4d114ccd5b357cdf9e7b"
+        },
+        {
+          "path": "helpers/brush-core.js",
+          "sha256": "1a28bdf6777ff8e0d4189b6af612dd5e387ba88ea031d916f4d5a18b8fcc1f79"
+        },
+        {
+          "path": "helpers/brush-hud.js",
+          "sha256": "c0a06908378497b656b59ca7330cb30a714ed7addee7f374060beae751e0e4ff"
+        },
+        {
+          "path": "helpers/brush-looks.js",
+          "sha256": "a90bf320ba278ead6b227159e127accf6e9ac7443ad8bf9a7115a15cb5f394c9"
+        },
+        {
+          "path": "helpers/brush-three.js",
+          "sha256": "08a13ba4dcd0ae545b6306b613d5c08739aae2a1c8590cca7e688610281e0425"
+        },
+        {
+          "path": "references/engines.md",
+          "sha256": "4f40ada27441d060768071f694c29f9c61f9f0490959c83e4abe1081fe6d4e8a"
+        },
+        {
+          "path": "references/method.md",
+          "sha256": "c3d603d2e23e41030ef7db186ed1859ab6e98aad70c8c01f29685b137c8e3981"
+        },
+        {
+          "path": "references/values.md",
+          "sha256": "bc62c8413f8ad9885be6433a3564040607907ee7109f47a403c1ae5748f6bb19"
+        }
+      ],
+      "digest": "5757f0ace9a43d6ab09ded42889ae9e6296a08a58d09876b1652a7f3673cff55"
+    },
+    {
+      "name": "opengame-capture",
+      "family": "craft",
+      "default": false,
+      "description": "Make a browser game filmable and screenshot-testable. Covers a host-stepped clock, one time scale, seeded takes, a director camera, a clean feed, a ready state, acknowledged requests, captures that prove their own build and state, motion filmed on the game clock at quarter speed, stepped audio, WebGPU readback, batched jobs and hooks absent from public builds. Use when the person wants a trailer, footage, slow motion or screenshot tests, or takes do not repeat or captures come out black.",
+      "version": "1.1.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "619be9fc76527923983a4de1f887861d15f263d899191b6de2d3bf1931d64802"
+        },
+        {
+          "path": "references/pipeline.md",
+          "sha256": "a61ee4ae67672bd921c6a85a5c91d31992cc54a9088c0cfdcd4693825b1edbcd"
+        },
+        {
+          "path": "references/threejs.md",
+          "sha256": "0d30dd90c772a67093f6b3d97372f502ee5f4394334db2469152b3009b007c12"
+        }
+      ],
+      "digest": "2caca61f630e458feb29d5c499f7f5645db4e6c432e133e5dd4c152cf92f0d15"
+    },
+    {
+      "name": "opengame-characters",
+      "family": "craft",
+      "default": false,
+      "description": "Bring generated or imported 3D characters into a browser game so they hold up in play. Covers clips audited on each figure's own rig, a first-person body never see-through, captured motion with IK only for contact, natural joint bands, holds from photographs, generated people, eased gaits and planted feet, mitten hands, canon sheets, instant customisation and the OG spec. Use when a character T-poses, tears, jitters, bends wrong, slides, clips the gun, drifts from the art, or shows an OG.",
+      "version": "1.2.1",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "27a67d2595a6075943ded7d86a5d76948c8973c93bcbb262180e7e0e0f8be242"
+        },
+        {
+          "path": "references/first-person-body.md",
+          "sha256": "9864196991ffaef43c65ed3982a8948a8f30aa32330df63e0d51f5218da70c51"
+        },
+        {
+          "path": "references/integration.md",
+          "sha256": "e11d18459029e10427b7b252d79ddc493305b5726976169f838d6406b9a32898"
+        },
+        {
+          "path": "references/player-og.md",
+          "sha256": "008146ee4704db17e5885ab671e7e6f6da984975be56b9af321e60a5f386274b"
+        }
+      ],
+      "digest": "ac05537f449788b3572c068177fc20e5e45e16775739ebcb1034fd4b73a96072"
+    },
+    {
+      "name": "opengame-cli",
+      "family": "platform",
+      "default": false,
+      "description": "Drive the OpenGame command line tool from an agent. Covers installing it, signing in with the person, every command, JSON and JSONL output, exit codes, findings and how to retry. Use when the person mentions the opengame command, the OpenGame CLI, installing @opengamehq/cli, opengame login, check, dev, deploy, status, submit, releases, rollback, unpublish, restore, delete, details, achievements, handle, jam or token, or a command exited with an error you need to read.",
+      "version": "1.9.5",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "18abf1fb55c4f111e2d5a8867e4626a55705b8e151c22c2ec428159c3178af12"
+        }
+      ],
+      "digest": "b776ecfe2f2d0360cbe4ce881503454c90447367d61447709a508a5b7060e70f"
+    },
+    {
+      "name": "opengame-deploy",
+      "family": "platform",
+      "default": true,
+      "description": "Put a browser game online with OpenGame, the marketplace and game jam for browser games. Packages the game, checks it locally, uploads it to a private preview only the owner can play, reads and fixes findings, then hands the creator the page where they confirm the details after review. Use when the person says deploy my game, put it online, host it, share it, upload it, publish it, get me a link, make it playable for friends, or asks where to put a browser game or a Three.js game.",
+      "version": "1.1.19",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "6e26bd2de4d7c80d75bd3a868ecd4beac9657f4ccc0956841e4068f72f8c3127"
+        },
+        {
+          "path": "references/json-events.md",
+          "sha256": "69de8818e18c6c284b9d03f0f664e607da6c81f88c4b7d48fbdfc223486c833f"
+        },
+        {
+          "path": "references/manifest.md",
+          "sha256": "967f552c13182d5a7e0e4659f4571494c69c5703524e788117994052b23fbbb7"
+        },
+        {
+          "path": "references/packaging.md",
+          "sha256": "a4057ff40d3857f28d8b8f2cced9a00892d4970ea2e2f16ef7056185c2f0f21e"
+        }
+      ],
+      "digest": "9d00e45c6469e6f09b6bcf1c6782905005e495b607c5fa5a0a9a968c764d7e87"
+    },
+    {
+      "name": "opengame-depth",
+      "family": "craft",
+      "default": false,
+      "description": "Give a browser game depth, not a single verb. Covers a natural win proved by seeded skill tiers and real runs, simulated players calibrated to people, pacing in the player's own unit, an economy tuned by prices, boss health from real damage, a first goal at spawn, a spawn controller, rounds that never stall, readable bosses, honest cheats, odds and systems that interact. Use when the person says the game is boring, too hard, too easy, rounds drag, I died rich, or it feels like a tech demo.",
+      "version": "1.1.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "c587dae4fe560655e42ea4ec3a6da62b015992133d10014518b77e648ceef1e3"
+        }
+      ],
+      "digest": "5ab47ec7e8029f12bb6df1a46ef486faac566d985d70a6eb23d289d6c48378c9"
+    },
+    {
+      "name": "opengame-enemies",
+      "family": "craft",
+      "default": false,
+      "description": "Make enemies, hordes, bots, teammates and bosses in a 3D browser game move and fight as designed. Covers reach tests, jump links, stuck and idle recovery, pacing in enemies met per minute, gaits at their own cadence, hit reactions without root motion, attacks on each enemy's own clock, rigs checked on their own skeletons, limp deaths, bots that read as players and a boss that telegraphs. Use when enemies get stuck, idle, slide or feel harmless, bots look robotic, or the boss feels dead.",
+      "version": "1.1.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "dd6340bed8a5a99d77b71126caabbb79f7db74b7b2431350f1be2b1dc6a0f5b2"
+        },
+        {
+          "path": "references/pacing-and-bots.md",
+          "sha256": "158c1b63ba85d59bb31895e6adfb0cf8df0a610b2bdbf0f852c2d585840caa51"
+        },
+        {
+          "path": "references/threejs.md",
+          "sha256": "3aa3c777f22a04158ca11ec2cfa8c98e685adac35f64d7708e01b9ea3c1e211e"
+        }
+      ],
+      "digest": "a15c96003bb4695eee0837f7342af1f07740ddc020d3dfcfecddac988f4bf74b"
+    },
+    {
+      "name": "opengame-front-end",
+      "family": "craft",
+      "default": false,
+      "description": "Build a browser game's title, menus, first run, loading, settings, results and HUD. Covers menus on the game's world that never cost a frame, menu effects that never move the interface, console-grade pad and keyboard input, interface time on the wall clock, the press that starts play, settings from one schema, an honest loading bar, text that never clips and a HUD from one unit. Use when the menu looks cheap or lags, clicks do nothing, settings reset, or for a title, menu, HUD or share image.",
+      "version": "1.1.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "fcada58ad8f4e71c04349f3f5092b9b7b6595c49506fe892b4ede9489d00844e"
+        },
+        {
+          "path": "references/launch.md",
+          "sha256": "87326dc9a8e57665482c5ab9886fefe976c8214b942c8acec14d3071b84772e0"
+        },
+        {
+          "path": "references/menus.md",
+          "sha256": "c6ce2aea7eaba12605a96d315b2867cc717864cb9e3d0ff5bbe549499f504bb6"
+        }
+      ],
+      "digest": "fff790957c05a6841cfda0996b3ecdcd3b12c14013bb3841f56c74e19144f02a"
+    },
+    {
+      "name": "opengame-game-feel",
+      "family": "craft",
+      "default": false,
+      "description": "Make a browser game feel responsive and weighty. Covers hit and kill feedback on the hit frame, hits on the player, one game clock, a camera that is the mouse, a held weapon that rides the camera, killcams that replay what happened, input never dropped and proved with real events, motion judged on film, effects capped near the lens, springs, recoil and shake. Use when it feels floaty, stiff, laggy or jittery, hits do not land, the gun shakes, killcams look wrong, effects freeze, or add juice.",
+      "version": "1.1.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "f253c030eea7056e8b2aee231e6c6015b52db687d3a094e89f238cae61f1639a"
+        },
+        {
+          "path": "helpers/spring.js",
+          "sha256": "f923f88d327bf292832a0bd5fbcb15d773e56e682dd74894e87c98cc6f8ee9b2"
+        },
+        {
+          "path": "references/feel-numbers.md",
+          "sha256": "f9c7eff35ebc5e44cf0231578da495aa53b5b8de1527b8f79528d3bbfe87a092"
+        },
+        {
+          "path": "references/killcam.md",
+          "sha256": "ca93fc9fd64b360224c081c6189342c7ece0a339d878a3ecb5ba8242c4cea641"
+        }
+      ],
+      "digest": "ab55b90104023d452b2c0af3bb24bb5b7173237782c72da254d33a0805780a3a"
+    },
+    {
+      "name": "opengame-jam",
+      "family": "platform",
+      "default": false,
+      "description": "Enter a game in an OpenGame jam. Finds the open jams, their tracks and rules, checks the game against them, deploys one exact release, and enters it with the person's own answers, with opengame publish or on the deploy's page. Use when the person says enter the jam, submit to the jam, which track should I pick, am I eligible, what are the jam rules, or mentions the OpenGame Global AI Game Jam.",
+      "version": "1.1.6",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "c01b2275acc8628f250e57116bf43e32023f741eabd885d0589ccc3a177b26fc"
+        }
+      ],
+      "digest": "927ab0bbd6c442d1624707bcd3337d83a9ae2c1c716550ac6b041f9af4012e69"
+    },
+    {
+      "name": "opengame-lighting",
+      "family": "craft",
+      "default": false,
+      "description": "Light a three.js browser game so it reads as a place. Covers characters that are not silhouettes, wide lenses, the light limit, a shadow key that does not crawl, exposure from a meter, auto-exposure and measured darkness, a fixed pool of real lights, a carried torch, the player's hands, real indirect light and lit effects. Use when the person says the lighting is flat, characters look black, shadows flicker, it is too dark or too bright, the flashlight or hands look wrong, or add lamps.",
+      "version": "1.1.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "04c57c4d0f484d7495df5d247ee60137be8170078fc96b9b64ce408fc75ad815"
+        },
+        {
+          "path": "helpers/light-pool.js",
+          "sha256": "06f4e72f32865f8d8bfbc3512c25549a5806f6cde99a35432049e7961302c6a8"
+        }
+      ],
+      "digest": "22b8c431338c5c104d7eb6fa51f76d3d739121f79fe323c532572b4432eda311"
+    },
+    {
+      "name": "opengame-loading",
+      "family": "craft",
+      "default": false,
+      "description": "Get a browser game from link to playable fast, with a near-instant second visit. Covers a first frame that needs no fetch, one loading screen before a menu that means ready, cold visits measured with empty caches, request waves before bytes, budgets that only fall, hashed caching, retries and stall deadlines, a count that reads 100 only at play, the lobby as the loading screen, and textures decoded off the main thread. Use when loading is slow, the bar sticks, or a menu or return visit is slow.",
+      "version": "1.1.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "4aa6aff0c066d3bc204648ac3586b49f59846ccbe603421f309d6655231f79dd"
+        },
+        {
+          "path": "helpers/loading-count.mjs",
+          "sha256": "a369663786abcea1b3ca5964fb4ece00ef02197b121239eeb5a9a7510ce6de2b"
+        },
+        {
+          "path": "references/threejs.md",
+          "sha256": "c4d5bb54b7d0b47e07f7f800559f8210a519692ffa0a0a196cd27eaefadf20dc"
+        }
+      ],
+      "digest": "447deb4c5fe7eda60bd6f25885ca2ebd2ae8d89a609a95fd3a3c93d4bf6250ea"
+    },
+    {
+      "name": "opengame-look",
+      "family": "craft",
+      "default": false,
+      "description": "Make a three.js browser game's image hold up. Covers a reference turned into statements and numbers, global causes before per-map tuning, one tone curve, sky, fog and horizon in every weather, the lens, small glows, the grade, graded materials, materials before props, detail and foliage that do not crawl, near fire and painterly rendering. Use when the person says it looks flat, washed out, plastic, like a prototype, too dark, things shimmer, or wants a cinematic, painterly or AAA look.",
+      "version": "1.1.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "600f17a3547db612c243347d281304b9135ff1f52b1845310d7e7b8a81cb139b"
+        },
+        {
+          "path": "references/matching-a-reference.md",
+          "sha256": "faab389789d33bf80f4a54afd7ee150cf2003c7e22699f5763b98d35d4a1f462"
+        },
+        {
+          "path": "references/painterly.md",
+          "sha256": "2ab942a84b99a70e4487aefdd014716921a2f65cd939da2da4834519141d8293"
+        },
+        {
+          "path": "references/post-and-lens.md",
+          "sha256": "1f4aaf5c0fc8d2081d2e8c7722985a4694dc46e07ce46886dad536066a2f3827"
+        }
+      ],
+      "digest": "0c937987fe79262d33151d0551b48c517b69cd09757101365968ea9e0948bc7c"
+    },
+    {
+      "name": "opengame-maps",
+      "family": "craft",
+      "default": false,
+      "description": "Design and prove a 3D browser game's maps. Covers a written spec with scale from two anchors, the world built and tested as numbers before art, parity as a list of what a player can do with a camera on each item, lanes, sightlines and perches as numbers, spawns in open supported space, spawn coverage and guidance lights. Use when the person says build a map, I spawned inside a rock, where do I go, the map plays wrong, or before an art pass.",
+      "version": "1.0.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "d51c9b955d0129798110ef5d2c3765611f527948278ad04df8513b34cb581958"
+        },
+        {
+          "path": "references/map-spec.md",
+          "sha256": "c4e75dfa234c4ca64ae07fecfa2fb5b4cf0310bb1619ab3865a205048879f74c"
+        }
+      ],
+      "digest": "4fb4fa74bf699b3a46d883e4b2648e29b2fc7f8a9039f69081579b5773119f93"
+    },
+    {
+      "name": "opengame-mobile",
+      "family": "craft",
+      "default": false,
+      "description": "Make a browser game run, sound and stay up on real phones. Covers tab memory measured on a real phone in Safari, freeing CPU copies only where nothing re-reads them, texture caps per device class, tier and pixel ratio before the first frame, touch input that keeps every release, audio unlock with a real check, phone frame rates, no blur over the canvas, and a card for a device the game cannot serve. Use when the game crashes, reloads or is silent on a phone, lags on mobile or has stuck touch.",
+      "version": "1.1.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "cc5a3f3daa3926e45a6125a8c7db2d495367f0c94df1439caecee74869d35f9a"
+        }
+      ],
+      "digest": "a0a6757097b0d3bc6ae01041e50a321a67c063ed710f72a301553171ee2931de"
+    },
+    {
+      "name": "opengame-montage-make",
+      "family": "video",
+      "default": false,
+      "description": "Build a gameplay montage from its plan, for any game, genre or engine, at any capture tier from a film build to live high-frame-rate capture. Covers the agent team with relays and bounded waits, film-build hooks or replay passes, takes as code with eased speed keys on the beat grid, payoff cinematics from the same run, offline take checks, and a resumable cut chain that delivers read back. Use when a montage plan is ready and it is time to capture and cut.",
+      "version": "1.0.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "d68c7b4c005ed3f8ed0695a3321987c0b90e1a8abb9e7f3e3d2be24a88891282"
+        },
+        {
+          "path": "references/briefs.md",
+          "sha256": "752b70b47a1af5db4837c3c73ffe7fb10540cd627363b75162ed1722aaadc81a"
+        },
+        {
+          "path": "references/day-one-questions.md",
+          "sha256": "39c0dcf8088b4072560b09f62042da5f3ac5141c56e52a847efe7accd30b173b"
+        },
+        {
+          "path": "references/edge-cases.md",
+          "sha256": "e4d7726d96330a42b46e177ab71edebc910eebe376f974d4b67e41e128aa99f4"
+        },
+        {
+          "path": "references/filmable.md",
+          "sha256": "bd0a93ae372c96486e5a558c2d86af61e0456212c8b1e2d62243ef00f0497c0c"
+        },
+        {
+          "path": "references/finishing.md",
+          "sha256": "7b35f77f888dac7bc06e4c8d1e1d48e7326903f306883f6735f0e320f64eafa4"
+        },
+        {
+          "path": "references/measure.md",
+          "sha256": "d6333abdee7205e2d79404562fce825ccef1622d5fd93be8be810ac6503b6216"
+        },
+        {
+          "path": "references/montage-capture.md",
+          "sha256": "603bf9b08709e7b180df014c64e77d3e0cd17982ee2ac0dc0e30c15840df2e18"
+        },
+        {
+          "path": "references/montage-gates.md",
+          "sha256": "0c1a77a9a39fc89ce9d2a3cc6126621503fcdf5685014ace4e51544091821f7f"
+        },
+        {
+          "path": "references/montage-genres.md",
+          "sha256": "c89d9ec8d5dd197bcbe5bc52ecaeaf18db158598c04bc048a2f3d7a950ca1d63"
+        },
+        {
+          "path": "references/montage-grammar.md",
+          "sha256": "963969ebd45bf91735c74bd5170bce39569d22ebd001ea3501e6d1472781a3b5"
+        },
+        {
+          "path": "references/montage-ops.md",
+          "sha256": "e662acbd6f63638bc51af65fb0cab5a4680f02a47ead8b57a288b7a7a9676e54"
+        },
+        {
+          "path": "references/og-snipers-record.md",
+          "sha256": "a3585510f2ed6f7f1e066c831ea6193e0bb5b47856a11dddad3b4753594c56a2"
+        },
+        {
+          "path": "references/owner-eye.md",
+          "sha256": "482fa2c9365582eeb80e9f68c0d980a1dbea6c058bc556f75f1db17ead0c7532"
+        },
+        {
+          "path": "references/reference-study.md",
+          "sha256": "f183a4558e33e28f26cd2d34d94ae47d514d9a1063ae7ad202fb05984ddad684"
+        },
+        {
+          "path": "references/song.md",
+          "sha256": "8ff8c99c70ada47400eee3eb14df4e04cdd285c07567d507ddd3b328126c7868"
+        }
+      ],
+      "digest": "f424b2e288c2b142c4bf1fe94ecdc0828604bc69681e520a70d9fb4494cd2cc1"
+    },
+    {
+      "name": "opengame-montage-plan",
+      "family": "video",
+      "default": false,
+      "description": "Plan a gameplay montage of any game, genre or engine before anything is captured. Covers the owner's day-one questions in one message with defaults, the song measured into a film map, payoffs spaced on the beat by read time, the payoff shot and eased speed ramps designed first, the capture tier, and a frame-exact clip plan and storyboard. Use when someone wants a kill montage, frag movie, highlight reel or clip edit to a song. For a trailer or reveal, use opengame-trailer-plan.",
+      "version": "1.0.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "79424c18bc1e7799cd470746dcfd53020da5217ea698bc17eeb2c162f4fe2787"
+        },
+        {
+          "path": "references/briefs.md",
+          "sha256": "752b70b47a1af5db4837c3c73ffe7fb10540cd627363b75162ed1722aaadc81a"
+        },
+        {
+          "path": "references/day-one-questions.md",
+          "sha256": "39c0dcf8088b4072560b09f62042da5f3ac5141c56e52a847efe7accd30b173b"
+        },
+        {
+          "path": "references/filmable.md",
+          "sha256": "bd0a93ae372c96486e5a558c2d86af61e0456212c8b1e2d62243ef00f0497c0c"
+        },
+        {
+          "path": "references/measure.md",
+          "sha256": "d6333abdee7205e2d79404562fce825ccef1622d5fd93be8be810ac6503b6216"
+        },
+        {
+          "path": "references/montage-capture.md",
+          "sha256": "603bf9b08709e7b180df014c64e77d3e0cd17982ee2ac0dc0e30c15840df2e18"
+        },
+        {
+          "path": "references/montage-gates.md",
+          "sha256": "0c1a77a9a39fc89ce9d2a3cc6126621503fcdf5685014ace4e51544091821f7f"
+        },
+        {
+          "path": "references/montage-genres.md",
+          "sha256": "c89d9ec8d5dd197bcbe5bc52ecaeaf18db158598c04bc048a2f3d7a950ca1d63"
+        },
+        {
+          "path": "references/montage-grammar.md",
+          "sha256": "963969ebd45bf91735c74bd5170bce39569d22ebd001ea3501e6d1472781a3b5"
+        },
+        {
+          "path": "references/montage-ops.md",
+          "sha256": "e662acbd6f63638bc51af65fb0cab5a4680f02a47ead8b57a288b7a7a9676e54"
+        },
+        {
+          "path": "references/og-snipers-record.md",
+          "sha256": "a3585510f2ed6f7f1e066c831ea6193e0bb5b47856a11dddad3b4753594c56a2"
+        },
+        {
+          "path": "references/owner-eye.md",
+          "sha256": "482fa2c9365582eeb80e9f68c0d980a1dbea6c058bc556f75f1db17ead0c7532"
+        },
+        {
+          "path": "references/reference-study.md",
+          "sha256": "f183a4558e33e28f26cd2d34d94ae47d514d9a1063ae7ad202fb05984ddad684"
+        },
+        {
+          "path": "references/song.md",
+          "sha256": "8ff8c99c70ada47400eee3eb14df4e04cdd285c07567d507ddd3b328126c7868"
+        }
+      ],
+      "digest": "7cfd2f9e0744d7c249f393a3c3872a00bb57ea81c6987f2f92f9dc5e71b71a66"
+    },
+    {
+      "name": "opengame-montage-review-and-improve",
+      "family": "video",
+      "default": false,
+      "description": "Review and improve any cut of a gameplay montage, in any genre or engine. Covers logging owner notes word for word with a verification state, locking praised shots, checks on the delivered file (every frame of payoff shots, cross-clip sheets, hits measured as heard), an independent every-frame sweep, a scheduled judge panel against the reference edit, and short updates led by the file. Use when notes arrive on a montage cut, and before any montage cut is sent.",
+      "version": "1.0.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "528096f71b992af71f6efd7298c6c2e225f67d390f2728b93368b0c3364c2b07"
+        },
+        {
+          "path": "references/briefs.md",
+          "sha256": "752b70b47a1af5db4837c3c73ffe7fb10540cd627363b75162ed1722aaadc81a"
+        },
+        {
+          "path": "references/day-one-questions.md",
+          "sha256": "39c0dcf8088b4072560b09f62042da5f3ac5141c56e52a847efe7accd30b173b"
+        },
+        {
+          "path": "references/filmable.md",
+          "sha256": "bd0a93ae372c96486e5a558c2d86af61e0456212c8b1e2d62243ef00f0497c0c"
+        },
+        {
+          "path": "references/finishing.md",
+          "sha256": "7b35f77f888dac7bc06e4c8d1e1d48e7326903f306883f6735f0e320f64eafa4"
+        },
+        {
+          "path": "references/measure.md",
+          "sha256": "d6333abdee7205e2d79404562fce825ccef1622d5fd93be8be810ac6503b6216"
+        },
+        {
+          "path": "references/montage-capture.md",
+          "sha256": "603bf9b08709e7b180df014c64e77d3e0cd17982ee2ac0dc0e30c15840df2e18"
+        },
+        {
+          "path": "references/montage-gates.md",
+          "sha256": "0c1a77a9a39fc89ce9d2a3cc6126621503fcdf5685014ace4e51544091821f7f"
+        },
+        {
+          "path": "references/montage-genres.md",
+          "sha256": "c89d9ec8d5dd197bcbe5bc52ecaeaf18db158598c04bc048a2f3d7a950ca1d63"
+        },
+        {
+          "path": "references/montage-grammar.md",
+          "sha256": "963969ebd45bf91735c74bd5170bce39569d22ebd001ea3501e6d1472781a3b5"
+        },
+        {
+          "path": "references/montage-ops.md",
+          "sha256": "e662acbd6f63638bc51af65fb0cab5a4680f02a47ead8b57a288b7a7a9676e54"
+        },
+        {
+          "path": "references/og-snipers-record.md",
+          "sha256": "a3585510f2ed6f7f1e066c831ea6193e0bb5b47856a11dddad3b4753594c56a2"
+        },
+        {
+          "path": "references/owner-eye.md",
+          "sha256": "482fa2c9365582eeb80e9f68c0d980a1dbea6c058bc556f75f1db17ead0c7532"
+        },
+        {
+          "path": "references/reference-study.md",
+          "sha256": "f183a4558e33e28f26cd2d34d94ae47d514d9a1063ae7ad202fb05984ddad684"
+        },
+        {
+          "path": "references/song.md",
+          "sha256": "8ff8c99c70ada47400eee3eb14df4e04cdd285c07567d507ddd3b328126c7868"
+        }
+      ],
+      "digest": "bca4c3459224fd96b2560f00ef628f54a9bc2e1902db75e1f52a6df0eeadb75b"
+    },
+    {
+      "name": "opengame-multiplayer",
+      "family": "craft",
+      "default": false,
+      "description": "Build multiplayer for a browser game, or a lobby where bots stand in for players. Covers one authority deciding what happened, a relay that only forwards and polices, capped messages, host migration and rejoin, smooth remote players, the lobby as the loading screen, a match that never pauses, bot lobbies, fair spawns, voice, testing several browsers and naming what was never proven. Use when the person asks for co-op, online play, private lobbies, voice chat or bots that feel like players.",
+      "version": "1.1.1",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "7af4f0509ab15a8225318078b29e3dd004e168d40a78f2929350429577ca6a6c"
+        },
+        {
+          "path": "references/bot-lobbies.md",
+          "sha256": "dab22ed18a9a94c9e1a6cf82e7e93a3ba9c33982ae7fa30f3af6f3a254fe8673"
+        },
+        {
+          "path": "references/netcode.md",
+          "sha256": "369c5d3b3f71f431ef012614b8bce55ed5aefb5cc2c8c351d46dd9abf2b12a1a"
+        }
+      ],
+      "digest": "962aa5a04a3ab6ff1f2c6e0ac9aa100146f15f6494282b2f25bc569ce4330a0f"
+    },
+    {
+      "name": "opengame-performance",
+      "family": "craft",
+      "default": false,
+      "description": "Keep a browser game smooth on an ordinary laptop and a shared GPU, with three.js and WebGPU specifics. Covers frame-time tails counted from frames the engine ran, bare timing runs, cost over frame rate, frame pacing by what lands, draw calls per pass, a fixed light set and warm-up, uploads that never stall, the world lowered before the gameplay layer, and whole-tab memory. Use when the game stutters, hitches, drops frames, swings between rates, has a slow menu or a mouse that feels slow.",
+      "version": "1.1.2",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "8c22c63f7222a2fedda2ea420757f6b3773dee9804b79a6b7218a4d77079c931"
+        },
+        {
+          "path": "helpers/landing-pacer.mjs",
+          "sha256": "d9cc0ac7cb268eb81c97f4c279f7d0eb341bf4b2c4ce1d95e6dff0382b93e9a7"
+        },
+        {
+          "path": "references/measuring.md",
+          "sha256": "9ae28e9094c00024e2d264c19c7991bbcd7038f6eea36ee381eed614781606f7"
+        },
+        {
+          "path": "references/webgpu.md",
+          "sha256": "dd3d9d83f978ddff5a44854ded59630e434d9e5ff6cab74ead8fc260d0f44448"
+        }
+      ],
+      "digest": "07c1882634eb06c00c43cd3c48831b6f78dd5610eeb423a9e00a1886e6f2182a"
+    },
+    {
+      "name": "opengame-production",
+      "family": "craft",
+      "default": false,
+      "description": "Run a browser game build with one or many agents so the owner's notes land in few rounds. Covers the bar set in the first hour, an ask register built from raw messages and ranked by repeats, a lead that never blocks, a ranked gap table, streams that own their paths, publishing as a script, design for loss, a team sized to the model pool and job slots, and updates that show their evidence. Use when a game takes many rounds of owner notes, several agents share it, or fixes never reach builds.",
+      "version": "1.1.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "a9df9428a851f82fb11f6922fa826aeb97c53b42deafe58e91441884617185a1"
+        },
+        {
+          "path": "references/team.md",
+          "sha256": "7c55dc1825ff9ac2079e9412e3a4b6791458d89afce626739650c16c69f5cc13"
+        },
+        {
+          "path": "references/templates.md",
+          "sha256": "8e6c359663c63a612deeee4abc5c4cf5177d8e5e00ab0b229f114841f93ec711"
+        }
+      ],
+      "digest": "5d703a4f6986189eed1a4530befe3cb38a905423ce156f2006992cd2d4a739c3"
+    },
+    {
+      "name": "opengame-quality-bar",
+      "family": "craft",
+      "default": true,
+      "description": "The bar a browser game is judged against on OpenGame, and how to judge your own game against it without fooling yourself. Covers nineteen cheap tells, the reference written as pass and fail statements, blunt scores, model judges that are anchored, paired and bound by the owner's decisions, class sweeps with an instrument per class, frozen approvals and a fresh reviewer. Use when the person asks is my game good enough, make it feel AAA, polish it, review my game, set up judges, or before a jam.",
+      "version": "1.1.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "cfba3db0ad568f1bb78c3baf56e06de2cfa6b6e05278fea64a6b810d748bdece"
+        },
+        {
+          "path": "references/cheap-tells.md",
+          "sha256": "3dffc965c367a2c329ec2e32c72e3ea59d8afad5801e081d66ac015a950e5e39"
+        },
+        {
+          "path": "references/judges.md",
+          "sha256": "70e2707292d2c45f3d72db0fbbf5edf27573db0d33889ff5f9f92d210283b093"
+        },
+        {
+          "path": "references/review-prompt.md",
+          "sha256": "a1445e247d61b563648ee23ccdf4b24be4307039e7612b15b05abb5b06e96b3a"
+        }
+      ],
+      "digest": "929728d91af12eb936197b90a3b1eb22e9af5eb79046a29de1439edc658a5055"
+    },
+    {
+      "name": "opengame-rhythm",
+      "family": "craft",
+      "default": false,
+      "description": "Make a rhythm or music game whose charts feel right to play. Covers owning the music so charts match it, nested levels, hand limits, keys that follow pitch, chords and holds, a setlist career, the audio hardware clock, hit windows, calibration, a board nothing covers, star power, mix timing and checking every chart through the game. Use when the person says the notes feel random, Expert is impossible, hits feel late, or asks for a rhythm, music, lane or beat game.",
+      "version": "1.0.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "a231b1aee46d01ac3e652dc3521efef6e0a7ed183607ea93bc94d65502f5ffe6"
+        },
+        {
+          "path": "references/charting.md",
+          "sha256": "ed406d694b5d267731ffba74983efc69781aa5edee73ef3ec4e1659208bf3042"
+        },
+        {
+          "path": "references/timing.md",
+          "sha256": "6abe502e7b463d778aabed0695743139af7d0c124fa48a1ec1b60883bb82e08b"
+        }
+      ],
+      "digest": "f032b2429ba52d0f1472fdba1b7c1445d911b02b5375f39c61eefa39445067d4"
+    },
+    {
+      "name": "opengame-router",
+      "family": "platform",
+      "default": true,
+      "description": "Build, test and submit a browser game on OpenGame. Routes game work to the deploy guide, whole-game review and relevant craft skills. Use when someone asks to make a game, improve a game, check it, deploy it or enter an OpenGame jam.",
+      "version": "1.0.12",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "79842ed9b5bba864be4386724ed65550cb4e228dd67dc54136f70807d95b307e"
+        },
+        {
+          "path": "references/process.md",
+          "sha256": "a6f05ed2280c37bad58480aede468ed1ca8202f78707e5aadc4089d821fa09ee"
+        }
+      ],
+      "digest": "2e1da9a5bad508f175e6d541bb2f4845705e248c8d2dd4d90ba565d4b5e2371e"
+    },
+    {
+      "name": "opengame-scene-audit",
+      "family": "craft",
+      "default": false,
+      "description": "Audit a 3D browser game's geometry with a script, and its flicker on film. Finds props floating off what is drawn, buried props, overlapping solids, faces tied on the shipped vertex grid, missing colliders and invisible walls, cameras inside solids and duplicate actors, walks every staircase, and proves each check on a planted defect. Use when the person says things float, z-fighting, flicker, invisible walls, I walk through things, the screen goes black, or before calling a level finished.",
+      "version": "1.1.1",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "bf437236bf32ad161941f4c527cc908e45e01ca587e9fd56281360262e023972"
+        },
+        {
+          "path": "helpers/scene-audit.js",
+          "sha256": "e0184e6c69c6d447455deef6ef28ac9f00bdaad323058839cfe86b2897463d2b"
+        }
+      ],
+      "digest": "61fa3eee75da7f6b560333b0d2c96621370e113a0e0d809b2747a58c8b3f584a"
+    },
+    {
+      "name": "opengame-sdk",
+      "family": "platform",
+      "default": false,
+      "description": "Integrate a browser game with OpenGame through @opengamehq/sdk, the injected global or a native engine bridge. Covers start-up, the player and their OG at load, names, leaderboards, achievements, events, pause, mute, fullscreen, keys inside the frame and threaded builds. Use when the person says integrate with OpenGame, add the SDK, show the player's name or OG, add a leaderboard or achievement, track events, fix fullscreen or keys in the game frame, or asks how a game talks to OpenGame.",
+      "version": "1.0.16",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "4ab378390c121d1e4ca332f8e9f94f40a7d35d7f94dc93cf361a6f5ddd3caddc"
+        },
+        {
+          "path": "references/engines.md",
+          "sha256": "02c762de5c61823dce798a607bb272bb16898104b3fc55708e6bdea9eccbabee"
+        },
+        {
+          "path": "references/frame.md",
+          "sha256": "292c1e4bb93acd397611162bd573ade3767d737cefa0e23fc5144b2f0a47a832"
+        },
+        {
+          "path": "references/identity.md",
+          "sha256": "8beb0e86134f7107657c8e475112db0dcbf99783ddffdbbd6597d715a36a632d"
+        },
+        {
+          "path": "references/leaderboards.md",
+          "sha256": "4439937932acd12fe0e8009fc6616621b0466e4292398005fe675c9a39b4f327"
+        },
+        {
+          "path": "references/radio.md",
+          "sha256": "ff8a2db8fe57b0ba0ba0c804419e5c13d7ebee187e268f26fa148c82fad00cd7"
+        }
+      ],
+      "digest": "6fb15262f5390740179f481aabfbd283437d9b40b509c5321939e22a80c16058"
+    },
+    {
+      "name": "opengame-stability",
+      "family": "craft",
+      "default": false,
+      "description": "Make a browser game crash-free on every device and browser, and prove it. Covers zero crashes as the release bar with recoveries counted, a structural guard per crash class, soak tests, named pools, crash reports that survive reload, a watchdog that tells a slow load from a hang, one composite per frame, no late timer that moves the game, no silent fallback, a booted fallback renderer and the served build checked. Use when the game crashes, freezes, reloads itself or breaks after a deploy.",
+      "version": "1.1.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "dbe313f651c492f4110e7e69cf1713df444dfd6cbf2360352513c1dcd6476397"
+        }
+      ],
+      "digest": "64fc26f0bb356dd07cc42e485657059428cdf1473efb3a9127ba7bc51a9c777f"
+    },
+    {
+      "name": "opengame-trailer-make",
+      "family": "video",
+      "default": false,
+      "description": "Build a game trailer from its plan in any engine. Covers a capture-only film build, frame-stepped capture with real slow-motion ramps, audits before shooting, shots as code with measured payoffs, fixing cheap effects at the source, a 3D title in the world, then edit, grade, mix, render and QA of review cuts and the master, with a team that survives session deaths. Use when a plan from opengame-trailer-plan is ready and it is time to shoot and cut the trailer.",
+      "version": "1.0.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "cb8385a2b2a5ac927222a8ec53f0ac4553d81c790da11e12d41584357ca6f442"
+        },
+        {
+          "path": "references/archetypes.md",
+          "sha256": "5bc0d50de29534c249749200fe4e5abbabad2df9d9dc19bca8803018632f2dd6"
+        },
+        {
+          "path": "references/briefs.md",
+          "sha256": "e062c4741eab1695a9cf3cca06a3986111b24fb9cf909261c9a78651334249ce"
+        },
+        {
+          "path": "references/core.md",
+          "sha256": "8f53296898a6afff498eb41edaae55c7305bff719799da35b632f8cc7916ffc0"
+        },
+        {
+          "path": "references/craft.md",
+          "sha256": "69c1a4743004845f14bb9ddf355136031724205bd2d49b8e06b4114eea5f24fa"
+        },
+        {
+          "path": "references/edge-cases.md",
+          "sha256": "e4d7726d96330a42b46e177ab71edebc910eebe376f974d4b67e41e128aa99f4"
+        },
+        {
+          "path": "references/filmable.md",
+          "sha256": "bd0a93ae372c96486e5a558c2d86af61e0456212c8b1e2d62243ef00f0497c0c"
+        },
+        {
+          "path": "references/finishing.md",
+          "sha256": "7b35f77f888dac7bc06e4c8d1e1d48e7326903f306883f6735f0e320f64eafa4"
+        },
+        {
+          "path": "references/gates.md",
+          "sha256": "d773a8b5e17243548f8ca5a9c00177fb0e738ee74c2ce3302966c01541f2b4bc"
+        },
+        {
+          "path": "references/measure.md",
+          "sha256": "d6333abdee7205e2d79404562fce825ccef1622d5fd93be8be810ac6503b6216"
+        },
+        {
+          "path": "references/music.md",
+          "sha256": "76df1e6bd77be573147bc76b8d196ab4cea57e0c0db891d400592bbfc8d03c40"
+        },
+        {
+          "path": "references/og-clash-record.md",
+          "sha256": "446817c6504c70eef833310c57f70782806c4420e132dac6178679192a7c7bba"
+        },
+        {
+          "path": "references/ops.md",
+          "sha256": "6723c147a41074a0db59f88969a1428143344b2a7e19719bb79d2cc3232590a6"
+        },
+        {
+          "path": "references/owner-eye.md",
+          "sha256": "482fa2c9365582eeb80e9f68c0d980a1dbea6c058bc556f75f1db17ead0c7532"
+        },
+        {
+          "path": "references/review.md",
+          "sha256": "ab96e53483c0c8b7ae7fe3dabb93d7733c78b86ca0b7d9b6e7702e7cc56e8d2d"
+        },
+        {
+          "path": "references/title.md",
+          "sha256": "5ba8fd8df6553be61cc14ff33fe7f016c5fb88b086937b06532af1d73cf828b9"
+        }
+      ],
+      "digest": "7275053a2e554e2f1f4e0545fd2fee448a14ddce9d016db08b38bf98f4d21c9b"
+    },
+    {
+      "name": "opengame-trailer-plan",
+      "family": "video",
+      "default": false,
+      "description": "Plan a game trailer before anything is shot, for a browser game or any engine. Covers the archetype and format, choosing and measuring the music, measuring reference trailers, mapping how to make the game filmable, the story, and a frame-exact shot list and storyboard checked against measured gates and the owner's eye. Use when someone wants a launch trailer, gameplay reveal, story trailer, store preview, teaser or social cut. For a montage cut to a song, use opengame-montage-plan.",
+      "version": "1.0.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "e2e201a4870050a5d365eb7c85334114eb1bee9e9a91cc0fc6b9072ac8ad26bf"
+        },
+        {
+          "path": "references/archetypes.md",
+          "sha256": "5bc0d50de29534c249749200fe4e5abbabad2df9d9dc19bca8803018632f2dd6"
+        },
+        {
+          "path": "references/briefs.md",
+          "sha256": "e062c4741eab1695a9cf3cca06a3986111b24fb9cf909261c9a78651334249ce"
+        },
+        {
+          "path": "references/core.md",
+          "sha256": "8f53296898a6afff498eb41edaae55c7305bff719799da35b632f8cc7916ffc0"
+        },
+        {
+          "path": "references/craft.md",
+          "sha256": "69c1a4743004845f14bb9ddf355136031724205bd2d49b8e06b4114eea5f24fa"
+        },
+        {
+          "path": "references/edge-cases.md",
+          "sha256": "e4d7726d96330a42b46e177ab71edebc910eebe376f974d4b67e41e128aa99f4"
+        },
+        {
+          "path": "references/filmable.md",
+          "sha256": "bd0a93ae372c96486e5a558c2d86af61e0456212c8b1e2d62243ef00f0497c0c"
+        },
+        {
+          "path": "references/finishing.md",
+          "sha256": "7b35f77f888dac7bc06e4c8d1e1d48e7326903f306883f6735f0e320f64eafa4"
+        },
+        {
+          "path": "references/gates.md",
+          "sha256": "d773a8b5e17243548f8ca5a9c00177fb0e738ee74c2ce3302966c01541f2b4bc"
+        },
+        {
+          "path": "references/measure.md",
+          "sha256": "d6333abdee7205e2d79404562fce825ccef1622d5fd93be8be810ac6503b6216"
+        },
+        {
+          "path": "references/music.md",
+          "sha256": "76df1e6bd77be573147bc76b8d196ab4cea57e0c0db891d400592bbfc8d03c40"
+        },
+        {
+          "path": "references/og-clash-record.md",
+          "sha256": "446817c6504c70eef833310c57f70782806c4420e132dac6178679192a7c7bba"
+        },
+        {
+          "path": "references/ops.md",
+          "sha256": "6723c147a41074a0db59f88969a1428143344b2a7e19719bb79d2cc3232590a6"
+        },
+        {
+          "path": "references/owner-eye.md",
+          "sha256": "482fa2c9365582eeb80e9f68c0d980a1dbea6c058bc556f75f1db17ead0c7532"
+        },
+        {
+          "path": "references/reference-set.md",
+          "sha256": "464be81f2b4052d8470408519871b1d69e4a5fb3faaab614dfe35c91a3698100"
+        },
+        {
+          "path": "references/review.md",
+          "sha256": "ab96e53483c0c8b7ae7fe3dabb93d7733c78b86ca0b7d9b6e7702e7cc56e8d2d"
+        },
+        {
+          "path": "references/title.md",
+          "sha256": "5ba8fd8df6553be61cc14ff33fe7f016c5fb88b086937b06532af1d73cf828b9"
+        }
+      ],
+      "digest": "ba072c4af68685f8b61a78f807b4db53b6154d7bbe22d1681d58bee6fc7fd47e"
+    },
+    {
+      "name": "opengame-trailer-review-and-improve",
+      "family": "video",
+      "default": false,
+      "description": "Review and improve any cut of a game trailer. Covers logging the owner's notes word for word, blind critics measured against official trailers and the best editors, an owner proxy and a sound lens, gates for what critics miss (cheap effects, puppet animation, freezes, blur, cut-off sound, a title not in the world), filtering fixes, blind A/B so only better shots survive, and turning every note into a check. Use when notes arrive on a trailer cut, and before any trailer cut is sent.",
+      "version": "1.0.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "e6ec6a69f091050e87719e64b85af9acf17aab5972d0d72115419b59fbf28074"
+        },
+        {
+          "path": "references/archetypes.md",
+          "sha256": "5bc0d50de29534c249749200fe4e5abbabad2df9d9dc19bca8803018632f2dd6"
+        },
+        {
+          "path": "references/briefs.md",
+          "sha256": "e062c4741eab1695a9cf3cca06a3986111b24fb9cf909261c9a78651334249ce"
+        },
+        {
+          "path": "references/core.md",
+          "sha256": "8f53296898a6afff498eb41edaae55c7305bff719799da35b632f8cc7916ffc0"
+        },
+        {
+          "path": "references/craft.md",
+          "sha256": "69c1a4743004845f14bb9ddf355136031724205bd2d49b8e06b4114eea5f24fa"
+        },
+        {
+          "path": "references/edge-cases.md",
+          "sha256": "e4d7726d96330a42b46e177ab71edebc910eebe376f974d4b67e41e128aa99f4"
+        },
+        {
+          "path": "references/filmable.md",
+          "sha256": "bd0a93ae372c96486e5a558c2d86af61e0456212c8b1e2d62243ef00f0497c0c"
+        },
+        {
+          "path": "references/finishing.md",
+          "sha256": "7b35f77f888dac7bc06e4c8d1e1d48e7326903f306883f6735f0e320f64eafa4"
+        },
+        {
+          "path": "references/gates.md",
+          "sha256": "d773a8b5e17243548f8ca5a9c00177fb0e738ee74c2ce3302966c01541f2b4bc"
+        },
+        {
+          "path": "references/measure.md",
+          "sha256": "d6333abdee7205e2d79404562fce825ccef1622d5fd93be8be810ac6503b6216"
+        },
+        {
+          "path": "references/music.md",
+          "sha256": "76df1e6bd77be573147bc76b8d196ab4cea57e0c0db891d400592bbfc8d03c40"
+        },
+        {
+          "path": "references/og-clash-record.md",
+          "sha256": "446817c6504c70eef833310c57f70782806c4420e132dac6178679192a7c7bba"
+        },
+        {
+          "path": "references/ops.md",
+          "sha256": "6723c147a41074a0db59f88969a1428143344b2a7e19719bb79d2cc3232590a6"
+        },
+        {
+          "path": "references/owner-eye.md",
+          "sha256": "482fa2c9365582eeb80e9f68c0d980a1dbea6c058bc556f75f1db17ead0c7532"
+        },
+        {
+          "path": "references/review.md",
+          "sha256": "ab96e53483c0c8b7ae7fe3dabb93d7733c78b86ca0b7d9b6e7702e7cc56e8d2d"
+        },
+        {
+          "path": "references/title.md",
+          "sha256": "5ba8fd8df6553be61cc14ff33fe7f016c5fb88b086937b06532af1d73cf828b9"
+        }
+      ],
+      "digest": "82f71d953ec597df1a603c8dc5f14fd606debd503d8f99ef991d442742bbbc97"
+    },
+    {
+      "name": "opengame-verification",
+      "family": "craft",
+      "default": false,
+      "description": "Prove a browser game works by using it as players and the owner do. Covers the owner's exact path, defaults only from a booted tree, items closed by someone else on the live build, fixes that name their neighbour, hiding one layer at a time, counters proven on a known fault, gates that fail closed, tools that must not change the game, injected faults and senses no agent has. Use when asked does it work, test my game, verify the fix, before deploying, or when tests pass and the game is broken.",
+      "version": "1.1.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "f75d95de77133270286c80321ee00fec7de3ea0d64e102a78702a05aad454c91"
+        },
+        {
+          "path": "helpers/browser-evidence.mjs",
+          "sha256": "f3de911d9c6027f66ef4642047d53954ee8123bc4a19dc4955a1b68b8aa83eee"
+        }
+      ],
+      "digest": "5037d86943d628fe86b6988c0274ce60bead1bcba106c3a5a2116c01db51bfe2"
+    },
+    {
+      "name": "opengame-weapons",
+      "family": "craft",
+      "default": false,
+      "description": "Build first-person weapons and view models that hold up next to a shipped shooter. Covers guns built from a reference, size and lens distance, one whole weapon in every view, a still gun, scope-in from the press, a real sight picture, reloads climbed gun by gun, hands that keep one size and never clip, hit zones, camos, upgrades and box odds. Use when the gun looks like a toy, shakes or clips, reloads look fake, scoping feels slow, hits do not kill, or add a weapon.",
+      "version": "1.1.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "c6285db27c9bc8ed8cad0169ce7a857d652813aa3eb7b961463e305d2d82e27c"
+        },
+        {
+          "path": "references/handling-numbers.md",
+          "sha256": "f702675591e634b446b70c879fdadc599bec44d8551faa6de78d7c4cbd6a0341"
+        },
+        {
+          "path": "references/reloads-and-hands.md",
+          "sha256": "6a60769abf8ef4534bdfefb8a1cd2f93022c1592a4e4a1430935f47ba69ac823"
+        },
+        {
+          "path": "references/sights-and-scopes.md",
+          "sha256": "2a414c4387963dd9587523175f52a632df43bbfffa88a6408aef76d33b9008ec"
+        },
+        {
+          "path": "references/threejs.md",
+          "sha256": "ea536b17ef914079bdae2cfd30ffa26515ef8511fa862dc6ecf99d9f2ca231bd"
+        }
+      ],
+      "digest": "eece86e3d6c01ecba4ee4e9ab07dad69e01f3b58b7adc50aae289f4653bfa75a"
+    },
+    {
+      "name": "opengame-world-physics",
+      "family": "craft",
+      "default": false,
+      "description": "Make a 3D browser game's world physically coherent. Covers collision that equals the picture both ways, separate body and shot shapes, pipelines that fail closed, art passes that leave gameplay alone, openings sized to the largest body, step heights, the navigation step, tunnelling, depenetration, ragdolls, corpses and ray budgets. Use when the person says invisible walls, I walked through a wall, fell through the floor, cant get through a door, zombies get stuck, or corpses spaz out.",
+      "version": "1.1.0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "74dc78478135bb6cd4c66c28129aaaab2b1b48d57c8d321bbdcf29d2c4b94ef3"
+        },
+        {
+          "path": "references/measured-failures.md",
+          "sha256": "e3cbba13f31a92ae73bc33ccef413276b4c2d98039285d67e393223dc7d2b8e5"
+        }
+      ],
+      "digest": "f2895bf1c85e00750afc7c4cbba873f5d26ced3842950b3099687d501a590d35"
+    },
+    {
+      "name": "opengame-all-in-one",
+      "family": "bundle",
+      "default": false,
+      "description": "Every OpenGame skill in one install, with the order to use them in, for taking a browser game from an idea to a AAA-feeling release, a trailer and a montage. Carries the platform, craft and video skills whole. Use when someone wants one skill that covers everything, says make it AAA or make it game of the year, starts a big game with agents, or does not know which OpenGame skill to load.",
+      "version": "1.0.24",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "86b41d32ab01997b9806a492464516d1d3b258bb8b9bf22160a36094c74190c9"
+        },
+        {
+          "path": "references/opengame-accessibility/README.md",
+          "sha256": "febf247268d91de5c3abf3dd85d1c01ae88598b8cc8d19ce66438b6f3d75f558"
+        },
+        {
+          "path": "references/opengame-api/README.md",
+          "sha256": "bb57abef5bee33b113a3abf0a8b4762f967f58ec9127dedc96b5ea8b057c1c8b"
+        },
+        {
+          "path": "references/opengame-assets/README.md",
+          "sha256": "2a169aa0f713e09476d6e15ab9a9dd103846fcf01112ee25313f84b573bf2266"
+        },
+        {
+          "path": "references/opengame-assets/references/pipeline.md",
+          "sha256": "24bc49a1699451f24c8814cd1e27aaf194455e846207d27aead767858b76a777"
+        },
+        {
+          "path": "references/opengame-audio/README.md",
+          "sha256": "7a2ad7a1aa64cd0b9c0514f46f30f540877d0ff245de3c80aeac44435fc5daf7"
+        },
+        {
+          "path": "references/opengame-audio/helpers/audio-chain.js",
+          "sha256": "48d684f74671c78819cd0d5f2478c64f4a9676ca9a070b0e4fce329f93eae604"
+        },
+        {
+          "path": "references/opengame-audio/references/mix-notes.md",
+          "sha256": "70178e557e388eb99d443255e033dc1ccfb43ee6ddb38467798cfc79d263c61e"
+        },
+        {
+          "path": "references/opengame-audio/references/qa-without-ears.md",
+          "sha256": "0cf526ec97b0a3127e88aff3e5f8c16bf14d3eb7ed0ab9157d6ba136072253f4"
+        },
+        {
+          "path": "references/opengame-brush-stroke-shader-style/README.md",
+          "sha256": "3351c2e53b49490518d224147563eaa46be01868d4a8fa1607fe3a2185d8339e"
+        },
+        {
+          "path": "references/opengame-brush-stroke-shader-style/helpers/brush-check.mjs",
+          "sha256": "b7a0b0358883e29e76592784e9c724f34f73d515b51a4d114ccd5b357cdf9e7b"
+        },
+        {
+          "path": "references/opengame-brush-stroke-shader-style/helpers/brush-core.js",
+          "sha256": "1a28bdf6777ff8e0d4189b6af612dd5e387ba88ea031d916f4d5a18b8fcc1f79"
+        },
+        {
+          "path": "references/opengame-brush-stroke-shader-style/helpers/brush-hud.js",
+          "sha256": "c0a06908378497b656b59ca7330cb30a714ed7addee7f374060beae751e0e4ff"
+        },
+        {
+          "path": "references/opengame-brush-stroke-shader-style/helpers/brush-looks.js",
+          "sha256": "a90bf320ba278ead6b227159e127accf6e9ac7443ad8bf9a7115a15cb5f394c9"
+        },
+        {
+          "path": "references/opengame-brush-stroke-shader-style/helpers/brush-three.js",
+          "sha256": "08a13ba4dcd0ae545b6306b613d5c08739aae2a1c8590cca7e688610281e0425"
+        },
+        {
+          "path": "references/opengame-brush-stroke-shader-style/references/engines.md",
+          "sha256": "4f40ada27441d060768071f694c29f9c61f9f0490959c83e4abe1081fe6d4e8a"
+        },
+        {
+          "path": "references/opengame-brush-stroke-shader-style/references/method.md",
+          "sha256": "c3d603d2e23e41030ef7db186ed1859ab6e98aad70c8c01f29685b137c8e3981"
+        },
+        {
+          "path": "references/opengame-brush-stroke-shader-style/references/values.md",
+          "sha256": "bc62c8413f8ad9885be6433a3564040607907ee7109f47a403c1ae5748f6bb19"
+        },
+        {
+          "path": "references/opengame-capture/README.md",
+          "sha256": "f470fda0ae31bbdca74e24b62a95f8a5bb52ef08d84d0bda5949305af0ece25c"
+        },
+        {
+          "path": "references/opengame-capture/references/pipeline.md",
+          "sha256": "a61ee4ae67672bd921c6a85a5c91d31992cc54a9088c0cfdcd4693825b1edbcd"
+        },
+        {
+          "path": "references/opengame-capture/references/threejs.md",
+          "sha256": "0d30dd90c772a67093f6b3d97372f502ee5f4394334db2469152b3009b007c12"
+        },
+        {
+          "path": "references/opengame-characters/README.md",
+          "sha256": "fc5a7e732ef2daac986a0d41cc0e6e3379c8c3b3aac4a6657fe545cd4a1b5f0a"
+        },
+        {
+          "path": "references/opengame-characters/references/first-person-body.md",
+          "sha256": "9864196991ffaef43c65ed3982a8948a8f30aa32330df63e0d51f5218da70c51"
+        },
+        {
+          "path": "references/opengame-characters/references/integration.md",
+          "sha256": "e11d18459029e10427b7b252d79ddc493305b5726976169f838d6406b9a32898"
+        },
+        {
+          "path": "references/opengame-characters/references/player-og.md",
+          "sha256": "008146ee4704db17e5885ab671e7e6f6da984975be56b9af321e60a5f386274b"
+        },
+        {
+          "path": "references/opengame-cli/README.md",
+          "sha256": "fe067a8d00bccb139f125292b84bf39eb211cadd0b662d276dc798041f246053"
+        },
+        {
+          "path": "references/opengame-deploy/README.md",
+          "sha256": "bef5288b00011090b5145cd323a4d5ab5fd186cf28e2ecc2ade5bd14dddf967d"
+        },
+        {
+          "path": "references/opengame-deploy/references/json-events.md",
+          "sha256": "69de8818e18c6c284b9d03f0f664e607da6c81f88c4b7d48fbdfc223486c833f"
+        },
+        {
+          "path": "references/opengame-deploy/references/manifest.md",
+          "sha256": "967f552c13182d5a7e0e4659f4571494c69c5703524e788117994052b23fbbb7"
+        },
+        {
+          "path": "references/opengame-deploy/references/packaging.md",
+          "sha256": "a4057ff40d3857f28d8b8f2cced9a00892d4970ea2e2f16ef7056185c2f0f21e"
+        },
+        {
+          "path": "references/opengame-depth/README.md",
+          "sha256": "701e022a1519e5065adff08d78948e2c7dc6b579ab59f4acf5fd0f442237dbcb"
+        },
+        {
+          "path": "references/opengame-enemies/README.md",
+          "sha256": "263c9a98db59c4f436d7453397efaefe383d73c69cff660c51742b9b4e3b5650"
+        },
+        {
+          "path": "references/opengame-enemies/references/pacing-and-bots.md",
+          "sha256": "158c1b63ba85d59bb31895e6adfb0cf8df0a610b2bdbf0f852c2d585840caa51"
+        },
+        {
+          "path": "references/opengame-enemies/references/threejs.md",
+          "sha256": "3aa3c777f22a04158ca11ec2cfa8c98e685adac35f64d7708e01b9ea3c1e211e"
+        },
+        {
+          "path": "references/opengame-front-end/README.md",
+          "sha256": "1578b31dc524e831c9505ba75fee3a8056e946c5f91ae3458369499c44990202"
+        },
+        {
+          "path": "references/opengame-front-end/references/launch.md",
+          "sha256": "87326dc9a8e57665482c5ab9886fefe976c8214b942c8acec14d3071b84772e0"
+        },
+        {
+          "path": "references/opengame-front-end/references/menus.md",
+          "sha256": "c6ce2aea7eaba12605a96d315b2867cc717864cb9e3d0ff5bbe549499f504bb6"
+        },
+        {
+          "path": "references/opengame-game-feel/README.md",
+          "sha256": "692cc72756dd5cb9d483d1e923d50dea6e42cf1f9e57ac4ec3ddd19afdc0a7b2"
+        },
+        {
+          "path": "references/opengame-game-feel/helpers/spring.js",
+          "sha256": "f923f88d327bf292832a0bd5fbcb15d773e56e682dd74894e87c98cc6f8ee9b2"
+        },
+        {
+          "path": "references/opengame-game-feel/references/feel-numbers.md",
+          "sha256": "f9c7eff35ebc5e44cf0231578da495aa53b5b8de1527b8f79528d3bbfe87a092"
+        },
+        {
+          "path": "references/opengame-game-feel/references/killcam.md",
+          "sha256": "ca93fc9fd64b360224c081c6189342c7ece0a339d878a3ecb5ba8242c4cea641"
+        },
+        {
+          "path": "references/opengame-jam/README.md",
+          "sha256": "9ab3cf457dcfa2059c503e1112dd19c7895ed4fb5e77b8166ef6ab83a1e7a97d"
+        },
+        {
+          "path": "references/opengame-lighting/README.md",
+          "sha256": "1e8842ec8e3d417ea597115daf208cab52d1e78df94bf87298f30c3857fe7c1c"
+        },
+        {
+          "path": "references/opengame-lighting/helpers/light-pool.js",
+          "sha256": "06f4e72f32865f8d8bfbc3512c25549a5806f6cde99a35432049e7961302c6a8"
+        },
+        {
+          "path": "references/opengame-loading/README.md",
+          "sha256": "b668edbef61d6fb842544c3bea1da18e8d55dfb40a6739e7213d9be26e5dc6e3"
+        },
+        {
+          "path": "references/opengame-loading/helpers/loading-count.mjs",
+          "sha256": "a369663786abcea1b3ca5964fb4ece00ef02197b121239eeb5a9a7510ce6de2b"
+        },
+        {
+          "path": "references/opengame-loading/references/threejs.md",
+          "sha256": "c4d5bb54b7d0b47e07f7f800559f8210a519692ffa0a0a196cd27eaefadf20dc"
+        },
+        {
+          "path": "references/opengame-look/README.md",
+          "sha256": "1903079470c2b6335550737a28f4f7a542798771978b22dfd6075275d92f90c3"
+        },
+        {
+          "path": "references/opengame-look/references/matching-a-reference.md",
+          "sha256": "faab389789d33bf80f4a54afd7ee150cf2003c7e22699f5763b98d35d4a1f462"
+        },
+        {
+          "path": "references/opengame-look/references/painterly.md",
+          "sha256": "2ab942a84b99a70e4487aefdd014716921a2f65cd939da2da4834519141d8293"
+        },
+        {
+          "path": "references/opengame-look/references/post-and-lens.md",
+          "sha256": "1f4aaf5c0fc8d2081d2e8c7722985a4694dc46e07ce46886dad536066a2f3827"
+        },
+        {
+          "path": "references/opengame-maps/README.md",
+          "sha256": "93ca0260696058f85bcdc03bfa6d03e93841cffd2ee1d799a90cbc5294c10d54"
+        },
+        {
+          "path": "references/opengame-maps/references/map-spec.md",
+          "sha256": "c4e75dfa234c4ca64ae07fecfa2fb5b4cf0310bb1619ab3865a205048879f74c"
+        },
+        {
+          "path": "references/opengame-mobile/README.md",
+          "sha256": "abece1b8caedf87217136febd2405a1c2a52e034c1ff21bf5c0f238b3f0500d0"
+        },
+        {
+          "path": "references/opengame-montage-make/README.md",
+          "sha256": "6e61ec67ae11f3459f6b89a4f38eba70fa84918b27ae1bf83cfa0e8053df31d9"
+        },
+        {
+          "path": "references/opengame-montage-make/references/briefs.md",
+          "sha256": "752b70b47a1af5db4837c3c73ffe7fb10540cd627363b75162ed1722aaadc81a"
+        },
+        {
+          "path": "references/opengame-montage-make/references/day-one-questions.md",
+          "sha256": "39c0dcf8088b4072560b09f62042da5f3ac5141c56e52a847efe7accd30b173b"
+        },
+        {
+          "path": "references/opengame-montage-make/references/edge-cases.md",
+          "sha256": "e4d7726d96330a42b46e177ab71edebc910eebe376f974d4b67e41e128aa99f4"
+        },
+        {
+          "path": "references/opengame-montage-make/references/filmable.md",
+          "sha256": "bd0a93ae372c96486e5a558c2d86af61e0456212c8b1e2d62243ef00f0497c0c"
+        },
+        {
+          "path": "references/opengame-montage-make/references/finishing.md",
+          "sha256": "7b35f77f888dac7bc06e4c8d1e1d48e7326903f306883f6735f0e320f64eafa4"
+        },
+        {
+          "path": "references/opengame-montage-make/references/measure.md",
+          "sha256": "d6333abdee7205e2d79404562fce825ccef1622d5fd93be8be810ac6503b6216"
+        },
+        {
+          "path": "references/opengame-montage-make/references/montage-capture.md",
+          "sha256": "603bf9b08709e7b180df014c64e77d3e0cd17982ee2ac0dc0e30c15840df2e18"
+        },
+        {
+          "path": "references/opengame-montage-make/references/montage-gates.md",
+          "sha256": "0c1a77a9a39fc89ce9d2a3cc6126621503fcdf5685014ace4e51544091821f7f"
+        },
+        {
+          "path": "references/opengame-montage-make/references/montage-genres.md",
+          "sha256": "c89d9ec8d5dd197bcbe5bc52ecaeaf18db158598c04bc048a2f3d7a950ca1d63"
+        },
+        {
+          "path": "references/opengame-montage-make/references/montage-grammar.md",
+          "sha256": "963969ebd45bf91735c74bd5170bce39569d22ebd001ea3501e6d1472781a3b5"
+        },
+        {
+          "path": "references/opengame-montage-make/references/montage-ops.md",
+          "sha256": "e662acbd6f63638bc51af65fb0cab5a4680f02a47ead8b57a288b7a7a9676e54"
+        },
+        {
+          "path": "references/opengame-montage-make/references/og-snipers-record.md",
+          "sha256": "a3585510f2ed6f7f1e066c831ea6193e0bb5b47856a11dddad3b4753594c56a2"
+        },
+        {
+          "path": "references/opengame-montage-make/references/owner-eye.md",
+          "sha256": "482fa2c9365582eeb80e9f68c0d980a1dbea6c058bc556f75f1db17ead0c7532"
+        },
+        {
+          "path": "references/opengame-montage-make/references/reference-study.md",
+          "sha256": "f183a4558e33e28f26cd2d34d94ae47d514d9a1063ae7ad202fb05984ddad684"
+        },
+        {
+          "path": "references/opengame-montage-make/references/song.md",
+          "sha256": "8ff8c99c70ada47400eee3eb14df4e04cdd285c07567d507ddd3b328126c7868"
+        },
+        {
+          "path": "references/opengame-montage-plan/README.md",
+          "sha256": "575e074ca8741df2f6685accce10c726e6663e6528c79dd1c22dc230e5e78bc7"
+        },
+        {
+          "path": "references/opengame-montage-plan/references/briefs.md",
+          "sha256": "752b70b47a1af5db4837c3c73ffe7fb10540cd627363b75162ed1722aaadc81a"
+        },
+        {
+          "path": "references/opengame-montage-plan/references/day-one-questions.md",
+          "sha256": "39c0dcf8088b4072560b09f62042da5f3ac5141c56e52a847efe7accd30b173b"
+        },
+        {
+          "path": "references/opengame-montage-plan/references/filmable.md",
+          "sha256": "bd0a93ae372c96486e5a558c2d86af61e0456212c8b1e2d62243ef00f0497c0c"
+        },
+        {
+          "path": "references/opengame-montage-plan/references/measure.md",
+          "sha256": "d6333abdee7205e2d79404562fce825ccef1622d5fd93be8be810ac6503b6216"
+        },
+        {
+          "path": "references/opengame-montage-plan/references/montage-capture.md",
+          "sha256": "603bf9b08709e7b180df014c64e77d3e0cd17982ee2ac0dc0e30c15840df2e18"
+        },
+        {
+          "path": "references/opengame-montage-plan/references/montage-gates.md",
+          "sha256": "0c1a77a9a39fc89ce9d2a3cc6126621503fcdf5685014ace4e51544091821f7f"
+        },
+        {
+          "path": "references/opengame-montage-plan/references/montage-genres.md",
+          "sha256": "c89d9ec8d5dd197bcbe5bc52ecaeaf18db158598c04bc048a2f3d7a950ca1d63"
+        },
+        {
+          "path": "references/opengame-montage-plan/references/montage-grammar.md",
+          "sha256": "963969ebd45bf91735c74bd5170bce39569d22ebd001ea3501e6d1472781a3b5"
+        },
+        {
+          "path": "references/opengame-montage-plan/references/montage-ops.md",
+          "sha256": "e662acbd6f63638bc51af65fb0cab5a4680f02a47ead8b57a288b7a7a9676e54"
+        },
+        {
+          "path": "references/opengame-montage-plan/references/og-snipers-record.md",
+          "sha256": "a3585510f2ed6f7f1e066c831ea6193e0bb5b47856a11dddad3b4753594c56a2"
+        },
+        {
+          "path": "references/opengame-montage-plan/references/owner-eye.md",
+          "sha256": "482fa2c9365582eeb80e9f68c0d980a1dbea6c058bc556f75f1db17ead0c7532"
+        },
+        {
+          "path": "references/opengame-montage-plan/references/reference-study.md",
+          "sha256": "f183a4558e33e28f26cd2d34d94ae47d514d9a1063ae7ad202fb05984ddad684"
+        },
+        {
+          "path": "references/opengame-montage-plan/references/song.md",
+          "sha256": "8ff8c99c70ada47400eee3eb14df4e04cdd285c07567d507ddd3b328126c7868"
+        },
+        {
+          "path": "references/opengame-montage-review-and-improve/README.md",
+          "sha256": "58b5c03570dafc06172dcda3ec8954b89cddca74d916ce9e37ef51916bc1e849"
+        },
+        {
+          "path": "references/opengame-montage-review-and-improve/references/briefs.md",
+          "sha256": "752b70b47a1af5db4837c3c73ffe7fb10540cd627363b75162ed1722aaadc81a"
+        },
+        {
+          "path": "references/opengame-montage-review-and-improve/references/day-one-questions.md",
+          "sha256": "39c0dcf8088b4072560b09f62042da5f3ac5141c56e52a847efe7accd30b173b"
+        },
+        {
+          "path": "references/opengame-montage-review-and-improve/references/filmable.md",
+          "sha256": "bd0a93ae372c96486e5a558c2d86af61e0456212c8b1e2d62243ef00f0497c0c"
+        },
+        {
+          "path": "references/opengame-montage-review-and-improve/references/finishing.md",
+          "sha256": "7b35f77f888dac7bc06e4c8d1e1d48e7326903f306883f6735f0e320f64eafa4"
+        },
+        {
+          "path": "references/opengame-montage-review-and-improve/references/measure.md",
+          "sha256": "d6333abdee7205e2d79404562fce825ccef1622d5fd93be8be810ac6503b6216"
+        },
+        {
+          "path": "references/opengame-montage-review-and-improve/references/montage-capture.md",
+          "sha256": "603bf9b08709e7b180df014c64e77d3e0cd17982ee2ac0dc0e30c15840df2e18"
+        },
+        {
+          "path": "references/opengame-montage-review-and-improve/references/montage-gates.md",
+          "sha256": "0c1a77a9a39fc89ce9d2a3cc6126621503fcdf5685014ace4e51544091821f7f"
+        },
+        {
+          "path": "references/opengame-montage-review-and-improve/references/montage-genres.md",
+          "sha256": "c89d9ec8d5dd197bcbe5bc52ecaeaf18db158598c04bc048a2f3d7a950ca1d63"
+        },
+        {
+          "path": "references/opengame-montage-review-and-improve/references/montage-grammar.md",
+          "sha256": "963969ebd45bf91735c74bd5170bce39569d22ebd001ea3501e6d1472781a3b5"
+        },
+        {
+          "path": "references/opengame-montage-review-and-improve/references/montage-ops.md",
+          "sha256": "e662acbd6f63638bc51af65fb0cab5a4680f02a47ead8b57a288b7a7a9676e54"
+        },
+        {
+          "path": "references/opengame-montage-review-and-improve/references/og-snipers-record.md",
+          "sha256": "a3585510f2ed6f7f1e066c831ea6193e0bb5b47856a11dddad3b4753594c56a2"
+        },
+        {
+          "path": "references/opengame-montage-review-and-improve/references/owner-eye.md",
+          "sha256": "482fa2c9365582eeb80e9f68c0d980a1dbea6c058bc556f75f1db17ead0c7532"
+        },
+        {
+          "path": "references/opengame-montage-review-and-improve/references/reference-study.md",
+          "sha256": "f183a4558e33e28f26cd2d34d94ae47d514d9a1063ae7ad202fb05984ddad684"
+        },
+        {
+          "path": "references/opengame-montage-review-and-improve/references/song.md",
+          "sha256": "8ff8c99c70ada47400eee3eb14df4e04cdd285c07567d507ddd3b328126c7868"
+        },
+        {
+          "path": "references/opengame-multiplayer/README.md",
+          "sha256": "7dd2f8364a6d4de7986b3c5de7e0ef717cd65cdcda2849c0d7a79b4164058459"
+        },
+        {
+          "path": "references/opengame-multiplayer/references/bot-lobbies.md",
+          "sha256": "dab22ed18a9a94c9e1a6cf82e7e93a3ba9c33982ae7fa30f3af6f3a254fe8673"
+        },
+        {
+          "path": "references/opengame-multiplayer/references/netcode.md",
+          "sha256": "369c5d3b3f71f431ef012614b8bce55ed5aefb5cc2c8c351d46dd9abf2b12a1a"
+        },
+        {
+          "path": "references/opengame-performance/README.md",
+          "sha256": "3c0fcbaa4054ff22a8ff22980c9191640f97b1097e010549b79f00ba9b0432e3"
+        },
+        {
+          "path": "references/opengame-performance/helpers/landing-pacer.mjs",
+          "sha256": "d9cc0ac7cb268eb81c97f4c279f7d0eb341bf4b2c4ce1d95e6dff0382b93e9a7"
+        },
+        {
+          "path": "references/opengame-performance/references/measuring.md",
+          "sha256": "9ae28e9094c00024e2d264c19c7991bbcd7038f6eea36ee381eed614781606f7"
+        },
+        {
+          "path": "references/opengame-performance/references/webgpu.md",
+          "sha256": "dd3d9d83f978ddff5a44854ded59630e434d9e5ff6cab74ead8fc260d0f44448"
+        },
+        {
+          "path": "references/opengame-production/README.md",
+          "sha256": "b625c42f9f42c7986e9176ab7dd840205f51f417d57b79be027e08bb84749970"
+        },
+        {
+          "path": "references/opengame-production/references/team.md",
+          "sha256": "7c55dc1825ff9ac2079e9412e3a4b6791458d89afce626739650c16c69f5cc13"
+        },
+        {
+          "path": "references/opengame-production/references/templates.md",
+          "sha256": "8e6c359663c63a612deeee4abc5c4cf5177d8e5e00ab0b229f114841f93ec711"
+        },
+        {
+          "path": "references/opengame-quality-bar/README.md",
+          "sha256": "4202f36a3114bcd326c35f757a374d1ae4e56a0c6b4d3e2d750d5e113fe18d73"
+        },
+        {
+          "path": "references/opengame-quality-bar/references/cheap-tells.md",
+          "sha256": "3dffc965c367a2c329ec2e32c72e3ea59d8afad5801e081d66ac015a950e5e39"
+        },
+        {
+          "path": "references/opengame-quality-bar/references/judges.md",
+          "sha256": "70e2707292d2c45f3d72db0fbbf5edf27573db0d33889ff5f9f92d210283b093"
+        },
+        {
+          "path": "references/opengame-quality-bar/references/review-prompt.md",
+          "sha256": "a1445e247d61b563648ee23ccdf4b24be4307039e7612b15b05abb5b06e96b3a"
+        },
+        {
+          "path": "references/opengame-rhythm/README.md",
+          "sha256": "b99e1482295964d3a34c1aef95e7b7f1f07a9900c66b7b7df4049a8b9924abdb"
+        },
+        {
+          "path": "references/opengame-rhythm/references/charting.md",
+          "sha256": "ed406d694b5d267731ffba74983efc69781aa5edee73ef3ec4e1659208bf3042"
+        },
+        {
+          "path": "references/opengame-rhythm/references/timing.md",
+          "sha256": "6abe502e7b463d778aabed0695743139af7d0c124fa48a1ec1b60883bb82e08b"
+        },
+        {
+          "path": "references/opengame-router/README.md",
+          "sha256": "cc27eae40b7e21874641fa5c87b36122c7fade5cffa71843e429e746ae0e8243"
+        },
+        {
+          "path": "references/opengame-router/references/process.md",
+          "sha256": "a6f05ed2280c37bad58480aede468ed1ca8202f78707e5aadc4089d821fa09ee"
+        },
+        {
+          "path": "references/opengame-scene-audit/README.md",
+          "sha256": "cd9e7ffe355151f294381d55a74d1037ff2d40e91142d8e790b7cbda5cd022b2"
+        },
+        {
+          "path": "references/opengame-scene-audit/helpers/scene-audit.js",
+          "sha256": "e0184e6c69c6d447455deef6ef28ac9f00bdaad323058839cfe86b2897463d2b"
+        },
+        {
+          "path": "references/opengame-sdk/README.md",
+          "sha256": "ca49936645bc55d3fcf9cdd100cf8865c684c7185509be1ccb0c579335d11b30"
+        },
+        {
+          "path": "references/opengame-sdk/references/engines.md",
+          "sha256": "02c762de5c61823dce798a607bb272bb16898104b3fc55708e6bdea9eccbabee"
+        },
+        {
+          "path": "references/opengame-sdk/references/frame.md",
+          "sha256": "292c1e4bb93acd397611162bd573ade3767d737cefa0e23fc5144b2f0a47a832"
+        },
+        {
+          "path": "references/opengame-sdk/references/identity.md",
+          "sha256": "8beb0e86134f7107657c8e475112db0dcbf99783ddffdbbd6597d715a36a632d"
+        },
+        {
+          "path": "references/opengame-sdk/references/leaderboards.md",
+          "sha256": "4439937932acd12fe0e8009fc6616621b0466e4292398005fe675c9a39b4f327"
+        },
+        {
+          "path": "references/opengame-sdk/references/radio.md",
+          "sha256": "ff8a2db8fe57b0ba0ba0c804419e5c13d7ebee187e268f26fa148c82fad00cd7"
+        },
+        {
+          "path": "references/opengame-stability/README.md",
+          "sha256": "b06a036a072ccbfc8c42d7f2f38e7331cc26eb934f5959bf66bb44f8f0145cea"
+        },
+        {
+          "path": "references/opengame-trailer-make/README.md",
+          "sha256": "2a8843d52ebabb6727b97cbac43bb52bb8589b3ba0367773bbf4d18dc2deb37f"
+        },
+        {
+          "path": "references/opengame-trailer-make/references/archetypes.md",
+          "sha256": "5bc0d50de29534c249749200fe4e5abbabad2df9d9dc19bca8803018632f2dd6"
+        },
+        {
+          "path": "references/opengame-trailer-make/references/briefs.md",
+          "sha256": "e062c4741eab1695a9cf3cca06a3986111b24fb9cf909261c9a78651334249ce"
+        },
+        {
+          "path": "references/opengame-trailer-make/references/core.md",
+          "sha256": "8f53296898a6afff498eb41edaae55c7305bff719799da35b632f8cc7916ffc0"
+        },
+        {
+          "path": "references/opengame-trailer-make/references/craft.md",
+          "sha256": "69c1a4743004845f14bb9ddf355136031724205bd2d49b8e06b4114eea5f24fa"
+        },
+        {
+          "path": "references/opengame-trailer-make/references/edge-cases.md",
+          "sha256": "e4d7726d96330a42b46e177ab71edebc910eebe376f974d4b67e41e128aa99f4"
+        },
+        {
+          "path": "references/opengame-trailer-make/references/filmable.md",
+          "sha256": "bd0a93ae372c96486e5a558c2d86af61e0456212c8b1e2d62243ef00f0497c0c"
+        },
+        {
+          "path": "references/opengame-trailer-make/references/finishing.md",
+          "sha256": "7b35f77f888dac7bc06e4c8d1e1d48e7326903f306883f6735f0e320f64eafa4"
+        },
+        {
+          "path": "references/opengame-trailer-make/references/gates.md",
+          "sha256": "d773a8b5e17243548f8ca5a9c00177fb0e738ee74c2ce3302966c01541f2b4bc"
+        },
+        {
+          "path": "references/opengame-trailer-make/references/measure.md",
+          "sha256": "d6333abdee7205e2d79404562fce825ccef1622d5fd93be8be810ac6503b6216"
+        },
+        {
+          "path": "references/opengame-trailer-make/references/music.md",
+          "sha256": "76df1e6bd77be573147bc76b8d196ab4cea57e0c0db891d400592bbfc8d03c40"
+        },
+        {
+          "path": "references/opengame-trailer-make/references/og-clash-record.md",
+          "sha256": "446817c6504c70eef833310c57f70782806c4420e132dac6178679192a7c7bba"
+        },
+        {
+          "path": "references/opengame-trailer-make/references/ops.md",
+          "sha256": "6723c147a41074a0db59f88969a1428143344b2a7e19719bb79d2cc3232590a6"
+        },
+        {
+          "path": "references/opengame-trailer-make/references/owner-eye.md",
+          "sha256": "482fa2c9365582eeb80e9f68c0d980a1dbea6c058bc556f75f1db17ead0c7532"
+        },
+        {
+          "path": "references/opengame-trailer-make/references/review.md",
+          "sha256": "ab96e53483c0c8b7ae7fe3dabb93d7733c78b86ca0b7d9b6e7702e7cc56e8d2d"
+        },
+        {
+          "path": "references/opengame-trailer-make/references/title.md",
+          "sha256": "5ba8fd8df6553be61cc14ff33fe7f016c5fb88b086937b06532af1d73cf828b9"
+        },
+        {
+          "path": "references/opengame-trailer-plan/README.md",
+          "sha256": "191a19616a8f4b282ead49fdc83e370d9b9d743a96419fa7bb8bcf2d93334330"
+        },
+        {
+          "path": "references/opengame-trailer-plan/references/archetypes.md",
+          "sha256": "5bc0d50de29534c249749200fe4e5abbabad2df9d9dc19bca8803018632f2dd6"
+        },
+        {
+          "path": "references/opengame-trailer-plan/references/briefs.md",
+          "sha256": "e062c4741eab1695a9cf3cca06a3986111b24fb9cf909261c9a78651334249ce"
+        },
+        {
+          "path": "references/opengame-trailer-plan/references/core.md",
+          "sha256": "8f53296898a6afff498eb41edaae55c7305bff719799da35b632f8cc7916ffc0"
+        },
+        {
+          "path": "references/opengame-trailer-plan/references/craft.md",
+          "sha256": "69c1a4743004845f14bb9ddf355136031724205bd2d49b8e06b4114eea5f24fa"
+        },
+        {
+          "path": "references/opengame-trailer-plan/references/edge-cases.md",
+          "sha256": "e4d7726d96330a42b46e177ab71edebc910eebe376f974d4b67e41e128aa99f4"
+        },
+        {
+          "path": "references/opengame-trailer-plan/references/filmable.md",
+          "sha256": "bd0a93ae372c96486e5a558c2d86af61e0456212c8b1e2d62243ef00f0497c0c"
+        },
+        {
+          "path": "references/opengame-trailer-plan/references/finishing.md",
+          "sha256": "7b35f77f888dac7bc06e4c8d1e1d48e7326903f306883f6735f0e320f64eafa4"
+        },
+        {
+          "path": "references/opengame-trailer-plan/references/gates.md",
+          "sha256": "d773a8b5e17243548f8ca5a9c00177fb0e738ee74c2ce3302966c01541f2b4bc"
+        },
+        {
+          "path": "references/opengame-trailer-plan/references/measure.md",
+          "sha256": "d6333abdee7205e2d79404562fce825ccef1622d5fd93be8be810ac6503b6216"
+        },
+        {
+          "path": "references/opengame-trailer-plan/references/music.md",
+          "sha256": "76df1e6bd77be573147bc76b8d196ab4cea57e0c0db891d400592bbfc8d03c40"
+        },
+        {
+          "path": "references/opengame-trailer-plan/references/og-clash-record.md",
+          "sha256": "446817c6504c70eef833310c57f70782806c4420e132dac6178679192a7c7bba"
+        },
+        {
+          "path": "references/opengame-trailer-plan/references/ops.md",
+          "sha256": "6723c147a41074a0db59f88969a1428143344b2a7e19719bb79d2cc3232590a6"
+        },
+        {
+          "path": "references/opengame-trailer-plan/references/owner-eye.md",
+          "sha256": "482fa2c9365582eeb80e9f68c0d980a1dbea6c058bc556f75f1db17ead0c7532"
+        },
+        {
+          "path": "references/opengame-trailer-plan/references/reference-set.md",
+          "sha256": "464be81f2b4052d8470408519871b1d69e4a5fb3faaab614dfe35c91a3698100"
+        },
+        {
+          "path": "references/opengame-trailer-plan/references/review.md",
+          "sha256": "ab96e53483c0c8b7ae7fe3dabb93d7733c78b86ca0b7d9b6e7702e7cc56e8d2d"
+        },
+        {
+          "path": "references/opengame-trailer-plan/references/title.md",
+          "sha256": "5ba8fd8df6553be61cc14ff33fe7f016c5fb88b086937b06532af1d73cf828b9"
+        },
+        {
+          "path": "references/opengame-trailer-review-and-improve/README.md",
+          "sha256": "4220dd117099a7070a24547f53a238485198a4edc75fd5fadb42e3d6cefe1206"
+        },
+        {
+          "path": "references/opengame-trailer-review-and-improve/references/archetypes.md",
+          "sha256": "5bc0d50de29534c249749200fe4e5abbabad2df9d9dc19bca8803018632f2dd6"
+        },
+        {
+          "path": "references/opengame-trailer-review-and-improve/references/briefs.md",
+          "sha256": "e062c4741eab1695a9cf3cca06a3986111b24fb9cf909261c9a78651334249ce"
+        },
+        {
+          "path": "references/opengame-trailer-review-and-improve/references/core.md",
+          "sha256": "8f53296898a6afff498eb41edaae55c7305bff719799da35b632f8cc7916ffc0"
+        },
+        {
+          "path": "references/opengame-trailer-review-and-improve/references/craft.md",
+          "sha256": "69c1a4743004845f14bb9ddf355136031724205bd2d49b8e06b4114eea5f24fa"
+        },
+        {
+          "path": "references/opengame-trailer-review-and-improve/references/edge-cases.md",
+          "sha256": "e4d7726d96330a42b46e177ab71edebc910eebe376f974d4b67e41e128aa99f4"
+        },
+        {
+          "path": "references/opengame-trailer-review-and-improve/references/filmable.md",
+          "sha256": "bd0a93ae372c96486e5a558c2d86af61e0456212c8b1e2d62243ef00f0497c0c"
+        },
+        {
+          "path": "references/opengame-trailer-review-and-improve/references/finishing.md",
+          "sha256": "7b35f77f888dac7bc06e4c8d1e1d48e7326903f306883f6735f0e320f64eafa4"
+        },
+        {
+          "path": "references/opengame-trailer-review-and-improve/references/gates.md",
+          "sha256": "d773a8b5e17243548f8ca5a9c00177fb0e738ee74c2ce3302966c01541f2b4bc"
+        },
+        {
+          "path": "references/opengame-trailer-review-and-improve/references/measure.md",
+          "sha256": "d6333abdee7205e2d79404562fce825ccef1622d5fd93be8be810ac6503b6216"
+        },
+        {
+          "path": "references/opengame-trailer-review-and-improve/references/music.md",
+          "sha256": "76df1e6bd77be573147bc76b8d196ab4cea57e0c0db891d400592bbfc8d03c40"
+        },
+        {
+          "path": "references/opengame-trailer-review-and-improve/references/og-clash-record.md",
+          "sha256": "446817c6504c70eef833310c57f70782806c4420e132dac6178679192a7c7bba"
+        },
+        {
+          "path": "references/opengame-trailer-review-and-improve/references/ops.md",
+          "sha256": "6723c147a41074a0db59f88969a1428143344b2a7e19719bb79d2cc3232590a6"
+        },
+        {
+          "path": "references/opengame-trailer-review-and-improve/references/owner-eye.md",
+          "sha256": "482fa2c9365582eeb80e9f68c0d980a1dbea6c058bc556f75f1db17ead0c7532"
+        },
+        {
+          "path": "references/opengame-trailer-review-and-improve/references/review.md",
+          "sha256": "ab96e53483c0c8b7ae7fe3dabb93d7733c78b86ca0b7d9b6e7702e7cc56e8d2d"
+        },
+        {
+          "path": "references/opengame-trailer-review-and-improve/references/title.md",
+          "sha256": "5ba8fd8df6553be61cc14ff33fe7f016c5fb88b086937b06532af1d73cf828b9"
+        },
+        {
+          "path": "references/opengame-verification/README.md",
+          "sha256": "4bf3df1dc82a91daa0b7083a44feab3a34270dc1a37dd6d5f18617101d4fb124"
+        },
+        {
+          "path": "references/opengame-verification/helpers/browser-evidence.mjs",
+          "sha256": "f3de911d9c6027f66ef4642047d53954ee8123bc4a19dc4955a1b68b8aa83eee"
+        },
+        {
+          "path": "references/opengame-weapons/README.md",
+          "sha256": "1f227dafd0e54cf9a72d3897820ed35843325b04e2db98f87cf1acf98051d29b"
+        },
+        {
+          "path": "references/opengame-weapons/references/handling-numbers.md",
+          "sha256": "f702675591e634b446b70c879fdadc599bec44d8551faa6de78d7c4cbd6a0341"
+        },
+        {
+          "path": "references/opengame-weapons/references/reloads-and-hands.md",
+          "sha256": "6a60769abf8ef4534bdfefb8a1cd2f93022c1592a4e4a1430935f47ba69ac823"
+        },
+        {
+          "path": "references/opengame-weapons/references/sights-and-scopes.md",
+          "sha256": "2a414c4387963dd9587523175f52a632df43bbfffa88a6408aef76d33b9008ec"
+        },
+        {
+          "path": "references/opengame-weapons/references/threejs.md",
+          "sha256": "ea536b17ef914079bdae2cfd30ffa26515ef8511fa862dc6ecf99d9f2ca231bd"
+        },
+        {
+          "path": "references/opengame-world-physics/README.md",
+          "sha256": "907f96db4719a05156cec4b734e6b10e7b1e9290fce930f63efcefa7d72ecb7f"
+        },
+        {
+          "path": "references/opengame-world-physics/references/measured-failures.md",
+          "sha256": "e3cbba13f31a92ae73bc33ccef413276b4c2d98039285d67e393223dc7d2b8e5"
+        }
+      ],
+      "digest": "14e12e5e9e9e7ab493893fe465adceef9ef09356f3eeb17349d94ddb34d15f9b"
+    }
+  ]
+}

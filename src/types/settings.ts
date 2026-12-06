@@ -1,3 +1,5 @@
+import type { WeaponId } from './weapons';
+
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
 export type FpsCap = 30 | 60 | 0; // 0 = unlimited / native VSync
@@ -12,6 +14,7 @@ export interface GameSettings {
   particles: boolean;
   resolutionScale: ResolutionScale;
   muted: boolean;
+  selectedWeapon: WeaponId;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -22,4 +25,5 @@ export const DEFAULT_SETTINGS: GameSettings = {
   particles: true,
   resolutionScale: 1,
   muted: false,
+  selectedWeapon: 'pistola_k9',
 };

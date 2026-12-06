@@ -35,6 +35,12 @@ export function loadSettings(): GameSettings {
           ? parsed.resolutionScale
           : defaults.resolutionScale,
       muted: typeof parsed.muted === 'boolean' ? parsed.muted : defaults.muted,
+      selectedWeapon:
+        parsed.selectedWeapon === 'pistola_k9' ||
+        parsed.selectedWeapon === 'escopeta_tatica' ||
+        parsed.selectedWeapon === 'rifle_assalto'
+          ? parsed.selectedWeapon
+          : defaults.selectedWeapon,
     };
   } catch {
     return defaults;

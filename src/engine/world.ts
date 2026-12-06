@@ -174,6 +174,19 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       amount: idx % 2 ? 14 : 40,
     });
 
+    // Tactical field weapon caches on opposite corners of key buildings
+    if (idx === 1 || idx === 3) {
+      const weaponId = idx === 1 ? 'escopeta_tatica' : 'rifle_assalto';
+      pickups.push({
+        id: nextPickupId++,
+        x: b.x + (idx % 2 ? -1 : 1) * (b.hw + 42),
+        y: b.y + (idx % 2 ? 1 : -1) * (b.hd + 42),
+        kind: 'weapon',
+        amount: 1,
+        weaponId,
+      });
+    }
+
     // Trash / rubble piles near buildings
     clutter.push({
       kind: idx % 2 === 0 ? 'rubble' : 'trash',

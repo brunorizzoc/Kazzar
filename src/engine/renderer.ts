@@ -2,9 +2,8 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { SSAOPass } from 'three/examples/jsm/postprocessing/SSAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { WEAPONS } from '../data/weapons';
 import type {
   BloodDecal,
   Bullet,
@@ -17,6 +16,7 @@ import type {
   WorldData,
 } from '../types/game';
 import { DEFAULT_SETTINGS, type GameSettings } from '../types/settings';
+import type { WeaponId } from '../types/weapons';
 import {
   buildCharacterRig,
   buildWorldScene,
@@ -64,43 +64,7 @@ const MAX_PARTICLES = 500;
 const MAX_BLOOD = 80;
 const WEATHER_COUNT = 900;
 
-const ColorGradeShader = {
-  uniforms: {
-    tDiffuse: { value: null },
-    uSaturation: { value: 1.02 },
-    uContrast: { value: 1.02 },
-    uVignette: { value: 0.12 },
-  },
-  vertexShader: /* glsl */ `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse;
-    uniform float uSaturation;
-    uniform float uContrast;
-    uniform float uVignette;
-    varying vec2 vUv;
 
-    void main() {
-      vec4 tex = texture2D(tDiffuse, vUv);
-      vec3 col = tex.rgb;
-
-      float lum = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(vec3(lum), col, uSaturation);
-      col = (col - 0.5) * uContrast + 0.5;
-
-      vec2 centered = vUv - 0.5;
-      float dist = dot(centered, centered) * 2.0;
-      col *= 1.0 - smoothstep(0.2, 1.2, dist) * uVignette;
-
-      gl_FragColor = vec4(max(col, 0.0), tex.a);
-    }
-  `,
-};
 
 
 
@@ -130,7 +94,6 @@ export class IsometricRenderer {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private composer: EffectComposer | null = null;
-  private ssaoPass: SSAOPass | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private envRenderTarget: THREE.WebGLRenderTarget;
   private texLib: TextureLibrary;
@@ -156,11 +119,15 @@ export class IsometricRenderer {
   private particlePool: THREE.InstancedMesh;
   private bloodPool: THREE.InstancedMesh;
 
-  // Dynamic ammo pickup cache
+  // Dynamic pickup templates
   private dynamicAmmoGeo: THREE.BoxGeometry;
   private dynamicAmmoMat: THREE.MeshStandardMaterial;
   private dynamicMedGeo: THREE.BoxGeometry;
   private dynamicMedMat: THREE.MeshStandardMaterial;
+  private dynamicWeaponCaseGeo: THREE.BoxGeometry;
+  private dynamicWeaponCaseMat: THREE.MeshStandardMaterial;
+  private dynamicWeaponAccentGeo: THREE.BoxGeometry;
+  private dynamicWeaponAccentMat: THREE.MeshStandardMaterial;
 
   // 3D atmospheric weather particles
   private weatherPoints: THREE.Points;
@@ -362,11 +329,21 @@ export class IsometricRenderer {
     this.bloodPool.frustumCulled = false;
     this.scene.add(this.bloodPool);
 
-    // Dynamic pickup templates (for enemy ammo drops mid-run)
+    // Dynamic pickup templates (for enemy ammo drops & field weapon crates)
     this.dynamicAmmoGeo = new THREE.BoxGeometry(0.62, 0.38, 0.42);
     this.dynamicAmmoMat = new THREE.MeshStandardMaterial({ color: 0x5c6d42, roughness: 0.72, metalness: 0.25, envMapIntensity: 0.4 });
     this.dynamicMedGeo = new THREE.BoxGeometry(0.56, 0.36, 0.56);
     this.dynamicMedMat = new THREE.MeshStandardMaterial({ color: 0x8e9288, roughness: 0.82, metalness: 0.05, envMapIntensity: 0.35 });
+    this.dynamicWeaponCaseGeo = new THREE.BoxGeometry(1.15, 0.32, 0.54);
+    this.dynamicWeaponCaseMat = new THREE.MeshStandardMaterial({ color: 0x262c28, roughness: 0.52, metalness: 0.58, envMapIntensity: 0.5 });
+    this.dynamicWeaponAccentGeo = new THREE.BoxGeometry(0.95, 0.08, 0.14);
+    this.dynamicWeaponAccentMat = new THREE.MeshStandardMaterial({
+      color: 0xe0bb4e,
+      emissive: 0xc2982c,
+      emissiveIntensity: 1.05,
+      roughness: 0.35,
+      metalness: 0.4,
+    });
 
     // 3D Precipitation / Dust Points
     this.weatherPositions = new Float32Array(WEATHER_COUNT * 3);
@@ -394,25 +371,16 @@ export class IsometricRenderer {
       const renderPass = new RenderPass(this.scene, this.camera);
       this.composer.addPass(renderPass);
 
-      this.ssaoPass = new SSAOPass(this.scene, this.camera, this.width, this.height, 24);
-      this.ssaoPass.kernelRadius = 0.72;
-      this.ssaoPass.minDistance = 0.0012;
-      this.ssaoPass.maxDistance = 0.085;
-      this.composer.addPass(this.ssaoPass);
-
       this.bloomPass = new UnrealBloomPass(
         new THREE.Vector2(this.width, this.height),
-        0.48,
-        0.65,
-        0.85,
+        0.32,
+        0.5,
+        0.88,
       );
       this.composer.addPass(this.bloomPass);
 
       const outputPass = new OutputPass();
       this.composer.addPass(outputPass);
-
-      const gradePass = new ShaderPass(ColorGradeShader);
-      this.composer.addPass(gradePass);
     }
 
     (
@@ -509,10 +477,7 @@ export class IsometricRenderer {
       this.composer.setPixelRatio(dpr);
       this.composer.setSize(this.width, this.height);
     }
-    if (this.ssaoPass) {
-      this.ssaoPass.enabled = settings.quality !== 'low';
-      this.ssaoPass.setSize(this.width, this.height);
-    }
+
     if (this.bloomPass) {
       this.bloomPass.enabled = settings.quality !== 'low';
     }
@@ -648,18 +613,26 @@ export class IsometricRenderer {
       let mesh = built.pickupMeshes.get(k.id);
       if (!mesh) {
         mesh = new THREE.Group();
-        const box = new THREE.Mesh(
-          k.kind === 'ammo' ? this.dynamicAmmoGeo : this.dynamicMedGeo,
-          k.kind === 'ammo' ? this.dynamicAmmoMat : this.dynamicMedMat,
-        );
-        box.castShadow = true;
-        mesh.add(box);
+        if (k.kind === 'weapon') {
+          const gunCase = new THREE.Mesh(this.dynamicWeaponCaseGeo, this.dynamicWeaponCaseMat);
+          gunCase.castShadow = true;
+          const stripe = new THREE.Mesh(this.dynamicWeaponAccentGeo, this.dynamicWeaponAccentMat);
+          stripe.position.y = 0.2;
+          mesh.add(gunCase, stripe);
+        } else {
+          const box = new THREE.Mesh(
+            k.kind === 'ammo' ? this.dynamicAmmoGeo : this.dynamicMedGeo,
+            k.kind === 'ammo' ? this.dynamicAmmoMat : this.dynamicMedMat,
+          );
+          box.castShadow = true;
+          mesh.add(box);
+        }
         mesh.position.set(k.x * WORLD_SCALE, 0.35, k.y * WORLD_SCALE);
         built.root.add(mesh);
         built.pickupMeshes.set(k.id, mesh);
       }
-      mesh.position.y = 0.34 + Math.sin(timeSec * 3.2 + k.id) * 0.08;
-      mesh.rotation.y = timeSec * 1.15 + k.id;
+      mesh.position.y = (k.kind === 'weapon' ? 0.42 : 0.34) + Math.sin(timeSec * 3.2 + k.id) * 0.08;
+      mesh.rotation.y = timeSec * (k.kind === 'weapon' ? 1.45 : 1.15) + k.id;
     }
 
     for (const [id, mesh] of built.pickupMeshes.entries()) {
@@ -855,15 +828,46 @@ export class IsometricRenderer {
         (player.crouching ? 0.42 : 0.64) +
         (player.moving && jumpY < 0.05 ? Math.abs(Math.sin(player.phase)) * 0.06 : 0);
 
+      const activeId: WeaponId =
+        player.inventory.weapons[player.inventory.activeWeaponIndex]?.defId ?? 'pistola_k9';
+      if (this.playerRig.weaponGroups && this.playerRig.activeWeaponId !== activeId) {
+        for (const [wid, grp] of Object.entries(this.playerRig.weaponGroups)) {
+          grp.visible = wid === activeId;
+        }
+        this.playerRig.activeWeaponId = activeId;
+        const wDef = WEAPONS[activeId];
+        if (this.playerRig.muzzleFlash) {
+          this.playerRig.muzzleFlash.position.x = wDef.muzzleOffsetX;
+        }
+        if (this.playerRig.muzzleLight) {
+          this.playerRig.muzzleLight.position.x = wDef.muzzleOffsetX + 0.06;
+        }
+      }
+
+      if (this.playerRig.weaponPivot) {
+        const kick = player.muzzleFlash > 0 ? (activeId === 'escopeta_tatica' ? 0.22 : 0.1) : 0;
+        const swapTilt =
+          player.swapTimer > 0 && player.swapDuration > 0
+            ? Math.sin((player.swapTimer / player.swapDuration) * Math.PI) * -0.55
+            : 0;
+        const reloadTilt =
+          player.reloadTimer > 0 && player.reloadDuration > 0
+            ? Math.sin((player.reloadTimer / player.reloadDuration) * Math.PI) * -0.45
+            : 0;
+        this.playerRig.weaponPivot.position.x = 0.34 - kick * 0.24;
+        this.playerRig.weaponPivot.rotation.z = kick + swapTilt + reloadTilt;
+      }
+
       const hasFlash = player.muzzleFlash > 0;
       if (this.playerRig.muzzleFlash) {
         this.playerRig.muzzleFlash.visible = hasFlash;
         if (hasFlash) {
-          this.playerRig.muzzleFlash.scale.setScalar(0.85 + Math.random() * 0.55);
+          const baseScale = activeId === 'escopeta_tatica' ? 1.35 : activeId === 'rifle_assalto' ? 1.05 : 0.85;
+          this.playerRig.muzzleFlash.scale.setScalar(baseScale + Math.random() * 0.42);
         }
       }
       if (this.playerRig.muzzleLight) {
-        this.playerRig.muzzleLight.intensity = hasFlash ? 7.5 : 0;
+        this.playerRig.muzzleLight.intensity = hasFlash ? (activeId === 'escopeta_tatica' ? 9.5 : 7.5) : 0;
       }
     }
 

@@ -1,6 +1,7 @@
 import type { EnemyInstance, EnemyKind } from './enemies';
 import type { InventoryState, LoadoutPreset } from './inventory';
 import type { GameSettings } from './settings';
+import type { WeaponId } from './weapons';
 
 export type GameState = 'INTRO' | 'MENU' | 'PLAYING' | 'PAUSED' | 'VICTORY' | 'GAMEOVER';
 
@@ -26,6 +27,8 @@ export interface PlayerState {
   fireCooldown: number;
   reloadTimer: number;
   reloadDuration: number;
+  swapTimer: number;
+  swapDuration: number;
   muzzleFlash: number;
   phase: number;
   moving: boolean;
@@ -79,6 +82,7 @@ export interface Bullet {
   life: number;
   maxLife: number;
   damage: number;
+  impulse?: number;
   fromEnemy: boolean;
   color: string;
 }
@@ -103,7 +107,7 @@ export interface BloodDecal {
   rot: number;
 }
 
-export type PickupKind = 'ammo' | 'medkit';
+export type PickupKind = 'ammo' | 'medkit' | 'weapon';
 
 export interface Pickup {
   id: number;
@@ -111,6 +115,7 @@ export interface Pickup {
   y: number;
   kind: PickupKind;
   amount: number;
+  weaponId?: WeaponId;
 }
 
 export type WeatherKind = 'normal' | 'drizzle' | 'heavy_rain' | 'snow';
@@ -406,11 +411,23 @@ export interface HudSnapshot {
   stamina: number;
   maxStamina: number;
   crouching: boolean;
+  weaponId: WeaponId;
   weaponName: string;
   ammoInMag: number;
   reserveAmmo: number;
   reloading: boolean;
   reloadProgress: number;
+  swapping: boolean;
+  weapons: Array<{
+    id: WeaponId;
+    shortName: string;
+    name: string;
+    ammoType: string;
+    ammoInMag: number;
+    reserveAmmo: number;
+    active: boolean;
+  }>;
+  selectedLoadoutWeapon: WeaponId;
   medkits: number;
   grenades: number;
   enemiesRemaining: number;

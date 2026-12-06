@@ -20,6 +20,8 @@ const ui = new GameUiController({
   onToggleMute: () => game.toggleMute(),
   onReturnToMenu: () => game.enterMenu(),
   onUpdateSettings: (partial) => game.updateSettings(partial),
+  onSelectWeapon: (weaponId) => game.setSelectedWeapon(weaponId),
+  onSelectWeaponSlot: (index) => game.selectWeaponSlotFromHud(index),
 });
 
 game = new KazzarGame(
@@ -34,6 +36,9 @@ game = new KazzarGame(
     } else {
       onAdvance();
     }
+  },
+  (message) => {
+    ui.showToast(message);
   },
 );
 

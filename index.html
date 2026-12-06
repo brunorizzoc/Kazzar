@@ -36,6 +36,7 @@
       <div class="hud-weapon">
         <span id="weapon-name">Pistola K-9</span>
         <div id="ammo" class="tabular">12 / 78</div>
+        <div id="weapon-slots" class="weapon-slots" aria-label="Slots de armas"></div>
       </div>
       <div class="hud-tactical">
         <span id="grenades-val" class="hud-tag tabular">Granadas: 3</span>
@@ -232,6 +233,10 @@
               <span>História</span>
               <span class="menu-meta">Capítulo 1</span>
             </button>
+            <button id="btn-menu-arsenal" class="menu-item menu-item--split" type="button">
+              <span>Arsenal / Armas</span>
+              <span id="menu-arsenal-badge" class="menu-meta">Pistola K-9</span>
+            </button>
             <button id="btn-menu-newmode" class="menu-item menu-item--disabled menu-item--split" type="button" aria-disabled="true" title="Modo em desenvolvimento — Em breve">
               <span>Novo Modo (em breve)</span>
               <span class="menu-meta">Bloqueado</span>
@@ -242,7 +247,48 @@
           </nav>
 
           <div class="controls-note controls-note--left">
-            WASD mover · Shift correr · Espaço pular · C agachar · F interagir · G granada · Q/E girar mapa · R recarregar · M som · ESC menu
+            WASD mover · Shift correr · Espaço pular · C agachar · F interagir · G granada · Q/E girar mapa · R recarregar · 1-3 trocar arma · M som · ESC menu
+          </div>
+        </div>
+
+        <!-- Arsenal / Weapon Selection View -->
+        <div id="menu-view-arsenal" class="menu-view" hidden>
+          <div class="subview-head">
+            <h2 class="subview-title">Arsenal</h2>
+            <span id="arsenal-mode-meta" class="menu-meta">Equipamento Inicial</span>
+          </div>
+
+          <div class="arsenal-workspace">
+            <div class="arsenal-left">
+              <p id="arsenal-lead" class="lead lead--left">
+                Escolha sua arma inicial. Todas as 3 armas ficam equipadas na partida — alterne pelas teclas [1], [2] e [3] ou pelos botões no HUD.
+              </p>
+              <div id="arsenal-list" class="arsenal-list" role="radiogroup" aria-label="Escolha de arma principal"></div>
+              <div class="subview-actions">
+                <button id="btn-arsenal-start" class="btn-primary" type="button">Iniciar História</button>
+                <button id="btn-arsenal-back" class="btn-secondary" type="button">Voltar</button>
+              </div>
+            </div>
+
+            <aside id="arsenal-showcase" class="arsenal-showcase" aria-label="Visualização 3D da arma selecionada">
+              <div class="arsenal-showcase__head">
+                <div class="arsenal-showcase__title-row">
+                  <span id="arsenal-preview-slot" class="arsenal-card__num">[1]</span>
+                  <strong id="arsenal-preview-name" class="arsenal-showcase__name">Pistola K-9</strong>
+                </div>
+                <span id="arsenal-preview-cal" class="arsenal-card__cal tabular">9MM</span>
+              </div>
+              <div class="arsenal-preview-stage">
+                <canvas id="arsenal-preview-canvas" aria-label="Modelo 3D rotativo da arma"></canvas>
+              </div>
+              <div class="arsenal-showcase__foot">
+                <div class="arsenal-showcase__meta">
+                  <span id="arsenal-preview-role" class="arsenal-showcase__role">Secundária Tática · 9mm</span>
+                  <span id="arsenal-preview-ammo" class="arsenal-showcase__ammo tabular">12 + 108 mun.</span>
+                </div>
+                <span class="arsenal-showcase__hint">Arraste para girar · 3D</span>
+              </div>
+            </aside>
           </div>
         </div>
 
@@ -255,6 +301,13 @@
           <p class="lead lead--left">
             Avance linearmente pelos setores infectados, preservando armas e suprimentos ao transpor a quarentena em direção à zona industrial.
           </p>
+          <div class="campaign-loadout-strip">
+            <div class="campaign-loadout-info">
+              <span class="campaign-loadout-label">Arma equipada</span>
+              <strong id="campaign-weapon-label" class="campaign-loadout-name">Pistola K-9</strong>
+            </div>
+            <button id="btn-campaign-arsenal" class="btn-secondary btn-compact" type="button">Trocar Arma</button>
+          </div>
           <div class="campaign-stages-list">
             <div class="campaign-stage-card">
               <div class="campaign-stage-tag">FASE 01</div>

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { ENEMY_DEFS } from '../data/enemies';
+import { WEAPONS } from '../data/weapons';
 import type { EnemyInstance } from '../types/enemies';
+import type { WeaponId } from '../types/weapons';
 import type {
   BarrelObstacle,
   BuildingObstacle,
@@ -59,6 +61,9 @@ export interface CharacterRig {
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
   torso: THREE.Group;
+  weaponPivot?: THREE.Group;
+  weaponGroups?: Record<WeaponId, THREE.Group>;
+  activeWeaponId?: WeaponId;
   muzzleFlash?: THREE.Mesh;
   muzzleLight?: THREE.PointLight;
   hitMaterials: THREE.MeshStandardMaterial[];
@@ -157,6 +162,111 @@ function createCorrugatedRoofGeometry(width: number, depth: number, thickness: n
   }
   geo.computeVertexNormals();
   return geo;
+}
+
+export function buildWeaponMesh(
+  weaponId: WeaponId,
+  scale = 1,
+  castShadow = true,
+): THREE.Group {
+  const s = scale;
+  const group = new THREE.Group();
+
+  const steelMat = new THREE.MeshStandardMaterial({
+    color: 0x3b4149,
+    roughness: 0.32,
+    metalness: 0.84,
+    envMapIntensity: 0.95,
+  });
+  const darkSteelMat = new THREE.MeshStandardMaterial({
+    color: 0x20242a,
+    roughness: 0.4,
+    metalness: 0.78,
+    envMapIntensity: 0.75,
+  });
+  const polymerMat = new THREE.MeshStandardMaterial({
+    color: 0x2a2d27,
+    roughness: 0.78,
+    metalness: 0.1,
+    envMapIntensity: 0.35,
+  });
+  const woodPumpMat = new THREE.MeshStandardMaterial({
+    color: 0x62432c,
+    roughness: 0.7,
+    metalness: 0.06,
+    envMapIntensity: 0.35,
+  });
+  const brassAccentMat = new THREE.MeshStandardMaterial({
+    color: 0xc8a44b,
+    roughness: 0.34,
+    metalness: 0.85,
+    envMapIntensity: 0.85,
+  });
+  const opticLensMat = new THREE.MeshStandardMaterial({
+    color: 0x326a78,
+    emissive: 0x348292,
+    emissiveIntensity: 0.65,
+    roughness: 0.16,
+    metalness: 0.55,
+  });
+
+  const addPart = (
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    x: number,
+    y: number,
+    z: number,
+    rx = 0,
+    ry = 0,
+    rz = 0,
+  ) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x * s, y * s, z * s);
+    m.rotation.set(rx, ry, rz);
+    m.castShadow = castShadow;
+    group.add(m);
+    return m;
+  };
+
+  if (weaponId === 'pistola_k9') {
+    // 1. Pistola K-9 (compact 9mm service pistol)
+    addPart(new THREE.BoxGeometry(0.11 * s, 0.165 * s, 0.056 * s), polymerMat, 0.04, -0.055, 0, 0, 0, 0.24);
+    addPart(new THREE.BoxGeometry(0.08 * s, 0.025 * s, 0.06 * s), brassAccentMat, 0.02, -0.132, 0, 0, 0, 0.24);
+    addPart(new THREE.BoxGeometry(0.31 * s, 0.072 * s, 0.062 * s), steelMat, 0.145, 0.032, 0);
+    addPart(new THREE.BoxGeometry(0.19 * s, 0.032 * s, 0.048 * s), darkSteelMat, 0.175, -0.014, 0);
+    addPart(new THREE.BoxGeometry(0.07 * s, 0.042 * s, 0.022 * s), darkSteelMat, 0.11, -0.04, 0);
+    addPart(new THREE.CylinderGeometry(0.018 * s, 0.018 * s, 0.065 * s, 10), darkSteelMat, 0.315, 0.032, 0, 0, 0, Math.PI / 2);
+    addPart(new THREE.BoxGeometry(0.025 * s, 0.022 * s, 0.02 * s), brassAccentMat, 0.27, 0.074, 0);
+    addPart(new THREE.BoxGeometry(0.022 * s, 0.02 * s, 0.038 * s), darkSteelMat, 0.01, 0.074, 0);
+  } else if (weaponId === 'escopeta_tatica') {
+    // 2. Escopeta M-4 (heavy pump tactical 12g shotgun)
+    addPart(new THREE.BoxGeometry(0.29 * s, 0.112 * s, 0.068 * s), polymerMat, -0.145, -0.016, 0, 0, 0, 0.08);
+    addPart(new THREE.BoxGeometry(0.03 * s, 0.125 * s, 0.072 * s), darkSteelMat, -0.285, -0.028, 0, 0, 0, 0.08);
+    addPart(new THREE.BoxGeometry(0.092 * s, 0.145 * s, 0.056 * s), polymerMat, 0.0, -0.055, 0, 0, 0, 0.25);
+    addPart(new THREE.BoxGeometry(0.27 * s, 0.106 * s, 0.084 * s), darkSteelMat, 0.11, 0.022, 0);
+    addPart(new THREE.BoxGeometry(0.08 * s, 0.045 * s, 0.088 * s), steelMat, 0.14, 0.036, 0);
+    addPart(new THREE.CylinderGeometry(0.026 * s, 0.026 * s, 0.57 * s, 12), steelMat, 0.495, 0.048, 0, 0, 0, Math.PI / 2);
+    addPart(new THREE.CylinderGeometry(0.021 * s, 0.021 * s, 0.47 * s, 10), darkSteelMat, 0.445, 0.004, 0, 0, 0, Math.PI / 2);
+    addPart(new THREE.BoxGeometry(0.22 * s, 0.068 * s, 0.08 * s), woodPumpMat, 0.4, 0.002, 0);
+    addPart(new THREE.BoxGeometry(0.05 * s, 0.028 * s, 0.036 * s), steelMat, 0.18, 0.082, 0);
+    addPart(new THREE.BoxGeometry(0.02 * s, 0.022 * s, 0.02 * s), brassAccentMat, 0.75, 0.078, 0);
+  } else {
+    // 3. Carabina VX (modular automatic 5.56 assault carbine)
+    addPart(new THREE.BoxGeometry(0.25 * s, 0.118 * s, 0.062 * s), polymerMat, -0.135, 0.002, 0);
+    addPart(new THREE.BoxGeometry(0.03 * s, 0.13 * s, 0.068 * s), darkSteelMat, -0.255, 0.0, 0);
+    addPart(new THREE.BoxGeometry(0.086 * s, 0.145 * s, 0.056 * s), polymerMat, 0.03, -0.06, 0, 0, 0, 0.24);
+    addPart(new THREE.BoxGeometry(0.275 * s, 0.112 * s, 0.08 * s), darkSteelMat, 0.1, 0.022, 0);
+    addPart(new THREE.BoxGeometry(0.32 * s, 0.018 * s, 0.048 * s), steelMat, 0.22, 0.082, 0);
+    addPart(new THREE.BoxGeometry(0.094 * s, 0.23 * s, 0.052 * s), darkSteelMat, 0.175, -0.11, 0, 0, 0, -0.17);
+    addPart(new THREE.BoxGeometry(0.29 * s, 0.086 * s, 0.076 * s), polymerMat, 0.365, 0.026, 0);
+    addPart(new THREE.CylinderGeometry(0.021 * s, 0.023 * s, 0.27 * s, 10), steelMat, 0.605, 0.028, 0, 0, 0, Math.PI / 2);
+    addPart(new THREE.CylinderGeometry(0.028 * s, 0.026 * s, 0.065 * s, 10), darkSteelMat, 0.755, 0.028, 0, 0, 0, Math.PI / 2);
+    addPart(new THREE.BoxGeometry(0.115 * s, 0.064 * s, 0.062 * s), darkSteelMat, 0.13, 0.114, 0);
+    addPart(new THREE.BoxGeometry(0.026 * s, 0.042 * s, 0.044 * s), opticLensMat, 0.185, 0.116, 0);
+    addPart(new THREE.BoxGeometry(0.026 * s, 0.042 * s, 0.044 * s), opticLensMat, 0.075, 0.116, 0);
+  }
+
+  return group;
 }
 
 export function buildCharacterRig(
@@ -317,6 +427,8 @@ export function buildCharacterRig(
   }
 
   // Arms & Weapon
+  let weaponPivot: THREE.Group | undefined;
+  let weaponGroups: Record<WeaponId, THREE.Group> | undefined;
   let muzzleFlash: THREE.Mesh | undefined;
   let muzzleLight: THREE.PointLight | undefined;
 
@@ -333,27 +445,42 @@ export function buildCharacterRig(
     armR.castShadow = true;
     torso.add(armR);
 
-    const gunMat = mkMat([40, 42, 44], 0.38, 0.72);
-    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.74 * s, 0.12 * s, 0.09 * s), gunMat);
-    gun.position.set(0.56 * s, 0.44 * s, 0.04 * s);
-    gun.castShadow = true;
-    torso.add(gun);
+    weaponPivot = new THREE.Group();
+    weaponPivot.position.set(0.34 * s, 0.43 * s, 0.04 * s);
+    torso.add(weaponPivot);
+
+    const pistolGroup = buildWeaponMesh('pistola_k9', s, true);
+    const shotgunGroup = buildWeaponMesh('escopeta_tatica', s, true);
+    const rifleGroup = buildWeaponMesh('rifle_assalto', s, true);
 
     if (opts.isPlayer) {
+      weaponGroups = {
+        pistola_k9: pistolGroup,
+        escopeta_tatica: shotgunGroup,
+        rifle_assalto: rifleGroup,
+      };
+      pistolGroup.visible = true;
+      shotgunGroup.visible = false;
+      rifleGroup.visible = false;
+      weaponPivot.add(pistolGroup, shotgunGroup, rifleGroup);
+
       const flashMat = new THREE.MeshBasicMaterial({
         color: 0xffe48a,
         transparent: true,
         opacity: 0.95,
       });
       muzzleFlash = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), flashMat);
-      muzzleFlash.scale.set(1.6, 0.9, 0.9);
-      muzzleFlash.position.set(1.06, 0.44, 0.04);
+      muzzleFlash.scale.set(1.55, 0.85, 0.85);
+      muzzleFlash.position.set(WEAPONS.pistola_k9.muzzleOffsetX, 0.45, 0.04);
       muzzleFlash.visible = false;
       torso.add(muzzleFlash);
 
       muzzleLight = new THREE.PointLight(0xffb84d, 0, 12, 2);
-      muzzleLight.position.set(1.1, 0.55, 0.04);
+      muzzleLight.position.set(WEAPONS.pistola_k9.muzzleOffsetX + 0.06, 0.55, 0.04);
       torso.add(muzzleLight);
+    } else {
+      // Armed enemies carry a visible carbine/rifle scaled to their body
+      weaponPivot.add(opts.isTank ? shotgunGroup : rifleGroup);
     }
   } else {
     // Outstretched infected arms
@@ -391,6 +518,9 @@ export function buildCharacterRig(
     leftLeg,
     rightLeg,
     torso,
+    weaponPivot,
+    weaponGroups,
+    activeWeaponId: opts.isPlayer ? 'pistola_k9' : undefined,
     muzzleFlash,
     muzzleLight,
     hitMaterials,

@@ -414,6 +414,7 @@ export class InputManager {
   }
 
   private handleKeyDown = (e: KeyboardEvent): void => {
+    this.callbacks.onPointerActivate?.();
     const k = e.key.toLowerCase();
     this.keys[k] = true;
 

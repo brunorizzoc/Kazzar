@@ -1,8 +1,11 @@
 import type { CampaignLoreScreen } from '../data/campaignLore';
+import { WEAPON_ORDER, WEAPONS } from '../data/weapons';
+import { WeaponShowcaseRenderer } from '../engine/weaponPreview';
 import type { HudSnapshot } from '../types/game';
 import type { FpsCap, GameSettings, GraphicsQuality, ResolutionScale } from '../types/settings';
+import type { WeaponId } from '../types/weapons';
 
-type MenuView = 'main' | 'campaign' | 'settings';
+type MenuView = 'main' | 'arsenal' | 'campaign' | 'settings';
 
 export interface UiHandlers {
   onSkipIntro: () => void;
@@ -12,6 +15,8 @@ export interface UiHandlers {
   onToggleMute: () => void;
   onReturnToMenu: () => void;
   onUpdateSettings: (partial: Partial<GameSettings>) => void;
+  onSelectWeapon: (weaponId: WeaponId) => void;
+  onSelectWeaponSlot: (index: number) => void;
 }
 
 export class GameUiController {
@@ -25,14 +30,31 @@ export class GameUiController {
   private fpsEl: HTMLElement;
 
   private menuMainView: HTMLElement;
+  private menuArsenalView: HTMLElement;
   private menuCampaignView: HTMLElement;
   private menuSettingsView: HTMLElement;
+
+  private arsenalListEl: HTMLElement;
+  private arsenalModeMetaEl: HTMLElement;
+  private arsenalLeadEl: HTMLElement;
+  private arsenalStartBtn: HTMLButtonElement;
+  private menuArsenalBadgeEl: HTMLElement;
+  private campaignWeaponLabelEl: HTMLElement;
+  private weaponCards = new Map<WeaponId, HTMLButtonElement>();
+  private weaponPreview: WeaponShowcaseRenderer;
+  private previewSlotEl: HTMLElement;
+  private previewNameEl: HTMLElement;
+  private previewCalEl: HTMLElement;
+  private previewRoleEl: HTMLElement;
+  private previewAmmoEl: HTMLElement;
 
   private hpBar: HTMLElement;
   private hpText: HTMLElement;
   private staBar: HTMLElement;
   private weaponText: HTMLElement;
   private ammoText: HTMLElement;
+  private weaponSlotsEl: HTMLElement;
+  private lastWeaponSlotsSig = '';
   private grenadesText: HTMLElement;
   private stanceText: HTMLElement;
   private promptEl: HTMLElement;
@@ -70,6 +92,8 @@ export class GameUiController {
   private touchCrouchBtn: HTMLButtonElement;
   private touchGrenadeBtn: HTMLButtonElement;
   private touchInteractBtn: HTMLButtonElement;
+  private touchWeaponBtn: HTMLButtonElement;
+  private onSelectWeaponSlot: (index: number) => void;
 
   // Boss Health Bar Elements
   private bossBarWrapEl: HTMLElement;
@@ -116,14 +140,31 @@ export class GameUiController {
     this.fpsEl = this.requireEl('fps-readout');
 
     this.menuMainView = this.requireEl('menu-view-main');
+    this.menuArsenalView = this.requireEl('menu-view-arsenal');
     this.menuCampaignView = this.requireEl('menu-view-campaign');
     this.menuSettingsView = this.requireEl('menu-view-settings');
+
+    this.arsenalListEl = this.requireEl('arsenal-list');
+    this.arsenalModeMetaEl = this.requireEl('arsenal-mode-meta');
+    this.arsenalLeadEl = this.requireEl('arsenal-lead');
+    this.arsenalStartBtn = this.requireEl('btn-arsenal-start') as HTMLButtonElement;
+    this.menuArsenalBadgeEl = this.requireEl('menu-arsenal-badge');
+    this.campaignWeaponLabelEl = this.requireEl('campaign-weapon-label');
+    this.previewSlotEl = this.requireEl('arsenal-preview-slot');
+    this.previewNameEl = this.requireEl('arsenal-preview-name');
+    this.previewCalEl = this.requireEl('arsenal-preview-cal');
+    this.previewRoleEl = this.requireEl('arsenal-preview-role');
+    this.previewAmmoEl = this.requireEl('arsenal-preview-ammo');
+    this.weaponPreview = new WeaponShowcaseRenderer(
+      this.requireEl('arsenal-preview-canvas') as HTMLCanvasElement,
+    );
 
     this.hpBar = this.requireEl('hp-fill');
     this.hpText = this.requireEl('hp-val');
     this.staBar = this.requireEl('sta-fill');
     this.weaponText = this.requireEl('weapon-name');
     this.ammoText = this.requireEl('ammo');
+    this.weaponSlotsEl = this.requireEl('weapon-slots');
     this.grenadesText = this.requireEl('grenades-val');
     this.stanceText = this.requireEl('stance-val');
     this.promptEl = this.requireEl('prompt');
@@ -161,6 +202,8 @@ export class GameUiController {
     this.touchCrouchBtn = this.requireEl('btn-touch-crouch') as HTMLButtonElement;
     this.touchGrenadeBtn = this.requireEl('btn-touch-grenade') as HTMLButtonElement;
     this.touchInteractBtn = this.requireEl('btn-touch-interact') as HTMLButtonElement;
+    this.touchWeaponBtn = this.requireEl('btn-touch-weapon') as HTMLButtonElement;
+    this.onSelectWeaponSlot = handlers.onSelectWeaponSlot;
 
     // Boss Bar
     this.bossBarWrapEl = this.requireEl('boss-bar-wrap');
@@ -199,9 +242,15 @@ export class GameUiController {
     this.menuPrimaryBtn.addEventListener('click', () => handlers.onPrimaryMenuAction());
     this.menuRestartBtn.addEventListener('click', () => handlers.onRestartRun());
     this.requireEl('btn-menu-campaign').addEventListener('click', () => this.setMenuView('campaign'));
+    this.requireEl('btn-menu-arsenal').addEventListener('click', () => this.setMenuView('arsenal'));
     this.requireEl('btn-menu-settings').addEventListener('click', () => this.setMenuView('settings'));
     this.requireEl('btn-campaign-back').addEventListener('click', () => this.setMenuView('main'));
+    this.requireEl('btn-arsenal-back').addEventListener('click', () => this.setMenuView('main'));
     this.requireEl('btn-settings-back').addEventListener('click', () => this.setMenuView('main'));
+    this.requireEl('btn-campaign-arsenal').addEventListener('click', () => this.setMenuView('arsenal'));
+    this.arsenalStartBtn.addEventListener('click', () => handlers.onPrimaryMenuAction());
+
+    this.buildArsenalCards(handlers.onSelectWeapon);
 
     // Campaign Start from Subview
     const campaignStartBtn = document.getElementById('btn-campaign-start');
@@ -236,12 +285,22 @@ export class GameUiController {
       }
     });
 
-    // Keyboard advance for Lore screen
+    // Keyboard advance for Lore screen & 1-3 quick selection in Arsenal
     window.addEventListener('keydown', (e) => {
       if (!this.loreScreenEl.hidden) {
         if (e.code === 'Space' || e.code === 'Enter') {
           e.preventDefault();
           this.triggerLoreAdvance();
+        }
+        return;
+      }
+      if (!this.leftMenuEl.hidden && !this.menuArsenalView.hidden) {
+        if (e.key === '1' || e.key === '2' || e.key === '3') {
+          const weaponId = WEAPON_ORDER[Number(e.key) - 1];
+          if (weaponId) {
+            e.preventDefault();
+            handlers.onSelectWeapon(weaponId);
+          }
         }
       }
     });
@@ -393,11 +452,99 @@ export class GameUiController {
     }
   }
 
+  private buildArsenalCards(onSelectWeapon: (id: WeaponId) => void): void {
+    this.arsenalListEl.innerHTML = '';
+    this.weaponCards.clear();
+
+    WEAPON_ORDER.forEach((id, index) => {
+      const def = WEAPONS[id];
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'arsenal-card';
+      card.dataset.weaponId = id;
+      card.setAttribute('role', 'radio');
+      card.setAttribute('aria-checked', 'false');
+
+      const extraNote = `${def.magSize} + ${def.defaultReserve} mun. · Tecla [${index + 1}]`;
+
+      card.innerHTML = `
+        <div class="arsenal-card__top">
+          <div class="arsenal-card__title-row">
+            <span class="arsenal-card__num">[${index + 1}]</span>
+            <strong class="arsenal-card__name"></strong>
+            <span class="arsenal-card__cal tabular"></span>
+          </div>
+          <span class="arsenal-card__badge">SELECIONAR</span>
+        </div>
+        <div class="arsenal-card__role"></div>
+        <p class="arsenal-card__desc"></p>
+        <div class="arsenal-stats">
+          <div class="arsenal-stat">
+            <span>Dano</span>
+            <div class="arsenal-stat-bar"><div style="width:${def.statsRating.damage}%"></div></div>
+          </div>
+          <div class="arsenal-stat">
+            <span>Cadência</span>
+            <div class="arsenal-stat-bar"><div style="width:${def.statsRating.fireRate}%"></div></div>
+          </div>
+          <div class="arsenal-stat">
+            <span>Alcance</span>
+            <div class="arsenal-stat-bar"><div style="width:${def.statsRating.range}%"></div></div>
+          </div>
+        </div>
+        <div class="arsenal-card__foot tabular"></div>
+      `;
+
+      card.querySelector('.arsenal-card__name')!.textContent = def.name;
+      card.querySelector('.arsenal-card__cal')!.textContent = def.ammoType.toUpperCase();
+      card.querySelector('.arsenal-card__role')!.textContent = def.roleLabel;
+      card.querySelector('.arsenal-card__desc')!.textContent = def.description;
+      card.querySelector('.arsenal-card__foot')!.textContent = extraNote;
+
+      card.addEventListener('click', () => {
+        onSelectWeapon(id);
+      });
+
+      this.arsenalListEl.appendChild(card);
+      this.weaponCards.set(id, card);
+    });
+  }
+
+  private syncArsenalCards(selectedId: WeaponId): void {
+    for (const [id, card] of this.weaponCards.entries()) {
+      const active = id === selectedId;
+      card.classList.toggle('is-selected', active);
+      card.setAttribute('aria-checked', String(active));
+      const badge = card.querySelector('.arsenal-card__badge');
+      if (badge) {
+        badge.textContent = active ? 'EQUIPADA' : 'SELECIONAR';
+      }
+    }
+    const def = WEAPONS[selectedId] ?? WEAPONS.pistola_k9;
+    const slotIdx = Math.max(0, WEAPON_ORDER.indexOf(def.id)) + 1;
+    this.menuArsenalBadgeEl.textContent = def.name;
+    this.campaignWeaponLabelEl.textContent = def.name;
+    this.previewSlotEl.textContent = `[${slotIdx}]`;
+    this.previewNameEl.textContent = def.name;
+    this.previewCalEl.textContent = def.ammoType.toUpperCase();
+    this.previewRoleEl.textContent = def.roleLabel;
+    this.previewAmmoEl.textContent = `${def.magSize} + ${def.defaultReserve} mun.`;
+    this.weaponPreview.setWeapon(def.id);
+  }
+
+  private syncPreviewVisibility(): void {
+    const show = !this.leftMenuEl.hidden && !this.menuArsenalView.hidden;
+    this.weaponPreview.setVisible(show);
+  }
+
   private setMenuView(view: MenuView): void {
     this.menuMainView.hidden = view !== 'main';
+    this.menuArsenalView.hidden = view !== 'arsenal';
     this.menuCampaignView.hidden = view !== 'campaign';
     this.menuSettingsView.hidden = view !== 'settings';
     this.leftMenuEl.classList.toggle('is-settings-open', view === 'settings');
+    this.leftMenuEl.classList.toggle('is-arsenal-open', view === 'arsenal');
+    this.syncPreviewVisibility();
   }
 
   private syncSettingsButtons(settings: GameSettings): void {
@@ -425,6 +572,7 @@ export class GameUiController {
     this.introEl.hidden = !isIntro;
     this.leftMenuEl.hidden = !isMenuOrPaused;
     this.endEl.hidden = !isEnd;
+    this.syncPreviewVisibility();
 
     this.hudEl.hidden = !isPlaying;
     this.objEl.hidden = !isPlaying;
@@ -453,16 +601,25 @@ export class GameUiController {
 
     if (isMenuOrPaused) {
       this.syncSettingsButtons(snap.settings);
+      this.syncArsenalCards(snap.selectedLoadoutWeapon);
       if (snap.state === 'PAUSED' && snap.hasActiveRun) {
         this.menuDesc.textContent =
           'Jogo pausado. Pressione ESC ou clique em Continuar para fechar o menu.';
         this.menuPrimaryBtn.textContent = 'Continuar';
         this.menuRestartBtn.hidden = false;
+        this.arsenalModeMetaEl.textContent = 'Trocar em Combate';
+        this.arsenalLeadEl.textContent =
+          'Selecione [1], [2] ou [3] para equipar imediatamente e clique em Continuar para retornar ao setor.';
+        this.arsenalStartBtn.textContent = 'Continuar';
       } else {
         this.menuDesc.textContent =
           'Elimine os infectados do setor e avance pela Campanha. Procure munição perto das construções.';
         this.menuPrimaryBtn.textContent = 'Iniciar História';
         this.menuRestartBtn.hidden = true;
+        this.arsenalModeMetaEl.textContent = 'Equipamento Inicial';
+        this.arsenalLeadEl.textContent =
+          'Escolha sua arma inicial. Todas as 3 armas ficam disponíveis durante a partida pelas teclas [1], [2] e [3] ou pelos botões no HUD.';
+        this.arsenalStartBtn.textContent = 'Iniciar História';
       }
     }
 
@@ -473,9 +630,34 @@ export class GameUiController {
       this.hpText.textContent = `${Math.ceil(snap.hp)} / ${snap.maxHp}`;
       this.staBar.style.width = `${staPct}%`;
       this.weaponText.textContent = snap.weaponName;
-      this.ammoText.textContent = snap.reloading
-        ? 'Recarregando…'
-        : `${snap.ammoInMag} / ${snap.reserveAmmo}`;
+      this.ammoText.textContent = snap.swapping
+        ? 'Trocando…'
+        : snap.reloading
+          ? 'Recarregando…'
+          : `${snap.ammoInMag} / ${snap.reserveAmmo}`;
+
+      const sig = snap.weapons
+        .map((w, i) => `${i}:${w.id}:${w.ammoInMag}:${w.reserveAmmo}:${w.active ? 1 : 0}`)
+        .join('|');
+      if (sig !== this.lastWeaponSlotsSig) {
+        this.lastWeaponSlotsSig = sig;
+        this.weaponSlotsEl.innerHTML = '';
+        snap.weapons.forEach((w, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `weapon-slot-pill${w.active ? ' is-active' : ''}`;
+          btn.title = `${w.name} [${idx + 1}]`;
+          btn.innerHTML = `<span class="weapon-slot-key">${idx + 1}</span><span>${w.shortName}</span><span class="weapon-slot-ammo tabular">${w.ammoInMag}</span>`;
+          btn.addEventListener('click', () => this.onSelectWeaponSlot(idx));
+          this.weaponSlotsEl.appendChild(btn);
+        });
+      }
+
+      const activeWeapon = snap.weapons.find((w) => w.active);
+      this.touchWeaponBtn.textContent =
+        snap.weapons.length > 1 && activeWeapon ? `Arma: ${activeWeapon.shortName}` : 'Arma';
+      this.touchWeaponBtn.disabled = snap.weapons.length <= 1;
+
       this.grenadesText.textContent = `Granadas: ${snap.grenades}`;
       this.stanceText.textContent = snap.crouching ? 'Agachado' : 'Em pé';
       this.stanceText.classList.toggle('is-crouching', snap.crouching);

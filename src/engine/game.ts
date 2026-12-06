@@ -1,6 +1,6 @@
 import { ENEMY_DEFS } from '../data/enemies';
 import { getLevelById } from '../data/levels';
-import { WEAPONS } from '../data/weapons';
+import { WEAPON_ORDER, WEAPONS } from '../data/weapons';
 import type {
   BloodDecal,
   Bullet,
@@ -14,7 +14,8 @@ import type {
   WorldData,
 } from '../types/game';
 import type { EnemyInstance, EnemyKind } from '../types/enemies';
-import type { WeaponInstance } from '../types/weapons';
+import type { Pickup } from '../types/game';
+import type { WeaponId, WeaponInstance } from '../types/weapons';
 import type { GameSettings } from '../types/settings';
 import { NavField, computeEnemySteering } from './ai';
 import { AudioEngine } from './audio';
@@ -90,6 +91,7 @@ export class KazzarGame {
     onAdvance: () => void,
     onSecondary?: () => void,
   ) => void;
+  private onNotify?: (message: string) => void;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -99,6 +101,7 @@ export class KazzarGame {
       onAdvance: () => void,
       onSecondary?: () => void,
     ) => void,
+    onNotify?: (message: string) => void,
   ) {
     this.settings = loadSettings();
     this.renderer = new IsometricRenderer(canvas);
@@ -107,6 +110,7 @@ export class KazzarGame {
     this.audio.setMuted(this.settings.muted);
     this.onSnapshot = onSnapshot;
     this.onShowLore = onShowLore;
+    this.onNotify = onNotify;
 
     this.level = getLevelById('sector_01');
     this.world = buildWorld(this.level);
@@ -142,7 +146,13 @@ export class KazzarGame {
 
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('orientationchange', this.handleOrientationChange);
+    window.addEventListener('pointerdown', this.handleFirstGestureUnlock, { once: true, passive: true });
+    window.addEventListener('keydown', this.handleFirstGestureUnlock, { once: true, passive: true });
   }
+
+  private handleFirstGestureUnlock = (): void => {
+    this.audio.unlock();
+  };
 
   public startLoop(): void {
     this.emitSnapshot();
@@ -158,7 +168,10 @@ export class KazzarGame {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('orientationchange', this.handleOrientationChange);
+    window.removeEventListener('pointerdown', this.handleFirstGestureUnlock);
+    window.removeEventListener('keydown', this.handleFirstGestureUnlock);
     this.input.destroy();
+    this.audio.destroy();
     this.renderer.destroy();
   }
 
@@ -263,6 +276,7 @@ export class KazzarGame {
     this.cameraAngle = 0;
     this.targetCameraAngle = 0;
     this.state = 'PLAYING';
+    this.audio.cancelReload();
     this.input.clearInputs();
     this.emitSnapshot();
   }
@@ -280,6 +294,35 @@ export class KazzarGame {
     this.audio.setMuted(this.settings.muted);
     this.renderer.resize(this.settings);
     this.emitSnapshot();
+  }
+
+  public setSelectedWeapon(weaponId: WeaponId): void {
+    this.audio.unlock();
+    this.audio.play('ui');
+    this.settings = { ...this.settings, selectedWeapon: weaponId };
+    saveSettings(this.settings);
+    const targetIdx = Math.max(0, WEAPON_ORDER.indexOf(weaponId));
+    if (!this.hasActiveRun) {
+      this.player.inventory.weapons = this.buildLoadoutWeapons(weaponId);
+      this.player.inventory.activeWeaponIndex = targetIdx;
+    } else {
+      const existingIdx = this.player.inventory.weapons.findIndex((w) => w.defId === weaponId);
+      if (existingIdx >= 0) {
+        this.player.inventory.activeWeaponIndex = existingIdx;
+      } else {
+        this.player.inventory.weapons = this.buildLoadoutWeapons(weaponId);
+        this.player.inventory.activeWeaponIndex = targetIdx;
+      }
+      this.player.reloadTimer = 0;
+      this.audio.cancelReload();
+      this.onNotify?.(`${WEAPONS[weaponId].name} equipada!`);
+    }
+    this.emitSnapshot();
+  }
+
+  public selectWeaponSlotFromHud(index: number): void {
+    this.audio.unlock();
+    this.selectWeaponSlot(index);
   }
 
   private handleEscape(): void {
@@ -324,12 +367,21 @@ export class KazzarGame {
     };
   }
 
+  private buildLoadoutWeapons(_primaryId: WeaponId): WeaponInstance[] {
+    return WEAPON_ORDER.map((id) => {
+      const def = WEAPONS[id];
+      return {
+        defId: def.id,
+        ammoInMag: def.magSize,
+        reserveAmmo: def.defaultReserve,
+      };
+    });
+  }
+
   private createPlayer(level: LevelConfig): PlayerState {
-    const weapons: WeaponInstance[] = level.loadout.startingWeapons.map((entry) => ({
-      defId: entry.id,
-      ammoInMag: WEAPONS[entry.id].magSize,
-      reserveAmmo: entry.reserveAmmo,
-    }));
+    const primaryId = this.settings?.selectedWeapon ?? level.loadout.startingWeapons[0]?.id ?? 'pistola_k9';
+    const weapons = this.buildLoadoutWeapons(primaryId);
+    const activeWeaponIndex = Math.max(0, WEAPON_ORDER.indexOf(primaryId));
 
     return {
       x: level.spawn.x,
@@ -348,6 +400,8 @@ export class KazzarGame {
       fireCooldown: 0,
       reloadTimer: 0,
       reloadDuration: 1.3,
+      swapTimer: 0,
+      swapDuration: 0.25,
       muzzleFlash: 0,
       phase: 0,
       moving: false,
@@ -355,7 +409,7 @@ export class KazzarGame {
       grenadeCooldown: 0,
       inventory: {
         weapons,
-        activeWeaponIndex: 0,
+        activeWeaponIndex,
         items:
           level.loadout.startingMedkits > 0
             ? [
@@ -387,7 +441,11 @@ export class KazzarGame {
     if (index < 0 || index >= this.player.inventory.weapons.length) return;
     if (index === this.player.inventory.activeWeaponIndex) return;
     this.player.inventory.activeWeaponIndex = index;
+    const nextDef = this.getActiveWeapon().def;
     this.player.reloadTimer = 0;
+    this.player.swapDuration = nextDef.swapTime;
+    this.player.swapTimer = nextDef.swapTime;
+    this.audio.cancelReload();
     this.audio.play('ui');
     this.emitSnapshot();
   }
@@ -405,6 +463,7 @@ export class KazzarGame {
 
   private reloadActiveWeapon(): void {
     if (this.state !== 'PLAYING') return;
+    if (this.player.swapTimer > 0) return;
     const { instance, def } = this.getActiveWeapon();
     if (
       this.player.reloadTimer <= 0 &&
@@ -413,7 +472,7 @@ export class KazzarGame {
     ) {
       this.player.reloadDuration = def.reloadTime;
       this.player.reloadTimer = def.reloadTime;
-      this.audio.play('reload');
+      this.audio.scheduleReload(def.id, def.reloadTime);
       this.emitSnapshot();
     }
   }
@@ -446,7 +505,7 @@ export class KazzarGame {
       p.jumpVz = 245;
       p.crouching = false;
       p.stamina = Math.max(0, p.stamina - 8);
-      this.audio.play('step');
+      this.audio.play('jump');
     }
   }
 
@@ -481,33 +540,68 @@ export class KazzarGame {
       fuse: 1.55,
       bounces: 0,
     });
-    this.audio.play('step');
+    this.audio.play('grenade');
     this.emitSnapshot();
+  }
+
+  private tryCollectPickup(k: Pickup): boolean {
+    const p = this.player;
+    const { instance: weaponInst, def: weaponDef } = this.getActiveWeapon();
+
+    if (k.kind === 'weapon' && k.weaponId) {
+      const def = WEAPONS[k.weaponId];
+      const existingIndex = p.inventory.weapons.findIndex((w) => w.defId === k.weaponId);
+      if (existingIndex >= 0) {
+        p.inventory.weapons[existingIndex].reserveAmmo += def.ammoPickupGain * 2;
+        this.stats.ammoBoxesCollected++;
+        this.audio.play('pick');
+        this.onNotify?.(`Munição extra para ${def.name} (+${def.ammoPickupGain * 2})`);
+      } else {
+        p.inventory.weapons.push({
+          defId: def.id,
+          ammoInMag: def.magSize,
+          reserveAmmo: def.defaultReserve,
+        });
+        const newIdx = p.inventory.weapons.length - 1;
+        this.selectWeaponSlot(newIdx);
+        this.audio.play('pick');
+        this.onNotify?.(`Arma equipada: ${def.name} [${newIdx + 1}]`);
+      }
+      this.spawnBurst(k.x, k.y, 18, 8, '#e0bb4e');
+      return true;
+    }
+
+    if (k.kind === 'ammo') {
+      const gained = weaponDef.ammoPickupGain;
+      weaponInst.reserveAmmo += gained;
+      this.stats.ammoBoxesCollected++;
+      this.audio.play('pick');
+      this.onNotify?.(`+${gained} munição (${weaponDef.shortName})`);
+      return true;
+    }
+
+    if (p.hp < p.maxHp) {
+      const before = p.hp;
+      p.hp = Math.min(p.maxHp, p.hp + k.amount);
+      this.stats.healthRestored += p.hp - before;
+      this.stats.medkitsCollected++;
+      if (p.hp >= 35) this.inLowHpState = false;
+      this.audio.play('pick_med');
+      return true;
+    }
+    return false;
   }
 
   private handleInteract(): void {
     if (this.state !== 'PLAYING') return;
     const p = this.player;
-    const { instance: weaponInst } = this.getActiveWeapon();
+    const { instance: weaponInst, def: weaponDef } = this.getActiveWeapon();
 
     // 1. Collect nearby pickup immediately
     let collected = false;
     this.world.pickups = this.world.pickups.filter((k) => {
       if (collected || Math.hypot(k.x - p.x, k.y - p.y) >= 54) return true;
-      if (k.kind === 'ammo') {
-        weaponInst.reserveAmmo += k.amount;
-        this.stats.ammoBoxesCollected++;
-        this.audio.play('pick');
-        collected = true;
-        return false;
-      }
-      if (p.hp < p.maxHp) {
-        const before = p.hp;
-        p.hp = Math.min(p.maxHp, p.hp + k.amount);
-        this.stats.healthRestored += p.hp - before;
-        this.stats.medkitsCollected++;
-        if (p.hp >= 35) this.inLowHpState = false;
-        this.audio.play('pick');
+      if (this.tryCollectPickup(k)) {
         collected = true;
         return false;
       }
@@ -526,14 +620,17 @@ export class KazzarGame {
         const roll = Math.random();
         if (roll < 0.4) {
           p.grenades++;
-        } else if (roll < 0.75) {
-          weaponInst.reserveAmmo += 10;
+          this.onNotify?.('+1 Granada encontrada');
+        } else if (roll < 0.78) {
+          weaponInst.reserveAmmo += weaponDef.ammoPickupGain;
           this.stats.ammoBoxesCollected++;
+          this.onNotify?.(`+${weaponDef.ammoPickupGain} munição (${weaponDef.shortName})`);
         } else {
           const before = p.hp;
           p.hp = Math.min(p.maxHp, p.hp + 20);
           this.stats.healthRestored += p.hp - before;
           if (p.hp >= 35) this.inLowHpState = false;
+          this.onNotify?.('+20 Vida recuperada');
         }
         this.spawnBurst(o.x, o.y, 18, 6, '#e0bb4e');
         this.audio.play('pick');
@@ -636,6 +733,28 @@ export class KazzarGame {
       b.roofAlpha += (targetAlpha - b.roofAlpha) * Math.min(1, dt * 10);
     }
 
+    // Update listener orientation & environmental ambience beds
+    this.audio.updateListener(this.player.x, this.player.y, this.cameraAngle);
+    let nearFireMeters = 999;
+    for (const f of this.world.fires) {
+      const dm = Math.hypot(f.x - this.player.x, f.y - this.player.y) / 20;
+      if (dm < nearFireMeters) nearFireMeters = dm;
+    }
+    let unseenEnemyMeters = 999;
+    if (this.state === 'PLAYING') {
+      for (const e of this.world.enemies) {
+        if (e.hp <= 0) continue;
+        const dm = Math.hypot(e.x - this.player.x, e.y - this.player.y) / 20;
+        if (dm < unseenEnemyMeters) unseenEnemyMeters = dm;
+      }
+    }
+    this.audio.updateAmbience({
+      weather: this.world.weather,
+      paused: this.state !== 'PLAYING',
+      nearFireMeters,
+      unseenEnemyMeters,
+    });
+
     this.renderer.render({
       state: this.state,
       world: this.world,
@@ -684,12 +803,16 @@ export class KazzarGame {
     p.grenadeCooldown = Math.max(0, p.grenadeCooldown - dt);
     const move = this.input.getMoveVector();
 
+    const prevJumpZ = p.jumpZ;
     if (p.jumpZ > 0 || p.jumpVz !== 0) {
       p.jumpZ += p.jumpVz * dt;
       p.jumpVz -= 620 * dt;
       if (p.jumpZ <= 0) {
         p.jumpZ = 0;
         p.jumpVz = 0;
+        if (prevJumpZ > 2) {
+          this.audio.play('land');
+        }
       }
     }
 
@@ -903,6 +1026,7 @@ export class KazzarGame {
 
     p.fireCooldown -= dt;
     p.muzzleFlash -= dt;
+    p.swapTimer = Math.max(0, p.swapTimer - dt);
 
     const { instance: weaponInst, def: weaponDef } = this.getActiveWeapon();
     if (p.reloadTimer > 0) {
@@ -915,13 +1039,13 @@ export class KazzarGame {
       }
     }
 
-    if (this.input.isFiring() && p.fireCooldown <= 0 && p.reloadTimer <= 0) {
+    if (this.input.isFiring() && p.fireCooldown <= 0 && p.reloadTimer <= 0 && p.swapTimer <= 0) {
       if (weaponInst.ammoInMag > 0) {
         weaponInst.ammoInMag--;
         p.fireCooldown = weaponDef.fireInterval;
-        p.muzzleFlash = 0.065;
-        this.shake = 3.2;
-        this.audio.play('shot');
+        p.muzzleFlash = 0.048;
+        this.shake = Math.max(this.shake, weaponDef.recoilKick);
+        this.audio.playShot(weaponDef.id);
         this.stats.shotsFired++;
 
         const spreadFactor = p.crouching ? 0.65 : 1.0;
@@ -935,6 +1059,7 @@ export class KazzarGame {
             life: weaponDef.bulletLife,
             maxLife: weaponDef.bulletLife,
             damage: weaponDef.damage,
+            impulse: weaponDef.hitImpulse,
             fromEnemy: false,
             color: weaponDef.color,
           });
@@ -1067,7 +1192,9 @@ export class KazzarGame {
         if (isPointBlocked(b.x, b.y, this.world.obstacles)) {
           b.life = 0;
           this.spawnBurst(b.x, b.y, 16, 4, '#c9c2a0');
-          this.audio.play('tink');
+          this.audio.play('tink', {
+            spatial: { x: b.x, y: b.y, family: 'impact' },
+          });
           break;
         }
         for (const e of this.world.enemies) {
@@ -1075,8 +1202,9 @@ export class KazzarGame {
             e.hp -= b.damage;
             e.hitFlash = 0.11;
             e.alerted = true;
-            e.x += b.vx * 0.01;
-            e.y += b.vy * 0.01;
+            const imp = (b.impulse ?? 0.01) * (e.isBoss ? 0.25 : 1.0);
+            e.x += b.vx * imp;
+            e.y += b.vy * imp;
             b.life = 0;
             this.stats.hitsLanded++;
             this.stats.damageDealt += b.damage;
@@ -1085,7 +1213,7 @@ export class KazzarGame {
             if (e.hp <= 0) {
               this.handleEnemyKilled(e.x, e.y, e.r, e.kind);
             } else {
-              this.audio.play('hit');
+              this.audio.playConfirm('hit');
             }
             break;
           }
@@ -1097,8 +1225,9 @@ export class KazzarGame {
               f.hitFlash = 0.12;
               f.alerted = true;
               if (!f.hostile) f.fleeTimer = 2.8;
-              f.x += b.vx * 0.008;
-              f.y += b.vy * 0.008;
+              const imp = (b.impulse ?? 0.008) * 0.8;
+              f.x += b.vx * imp;
+              f.y += b.vy * imp;
               b.life = 0;
               this.stats.hitsLanded++;
               this.stats.damageDealt += b.damage;
@@ -1107,7 +1236,7 @@ export class KazzarGame {
               if (f.hp <= 0) {
                 this.handleFaunaKilled(f.x, f.y, f.r);
               } else {
-                this.audio.play('hit');
+                this.audio.playConfirm('hit');
               }
               break;
             }
@@ -1139,7 +1268,7 @@ export class KazzarGame {
         g.vx *= -0.45;
         g.vy *= -0.45;
         g.bounces++;
-        this.audio.play('tink');
+        this.audio.play('tink', { spatial: { x: g.x, y: g.y, family: 'impact' } });
       } else {
         g.x = nextX;
         g.y = nextY;
@@ -1154,7 +1283,7 @@ export class KazzarGame {
           g.vx *= 0.68;
           g.vy *= 0.68;
           g.bounces++;
-          this.audio.play('tink');
+          this.audio.play('tink', { spatial: { x: g.x, y: g.y, family: 'impact' } });
         } else {
           g.vz = 0;
           g.vx *= 0.85;
@@ -1175,7 +1304,7 @@ export class KazzarGame {
       if (Math.hypot(bx - br.x, by - br.y) <= br.r + 3) {
         br.hp -= chipDmg;
         this.spawnBurst(bx, by, 14, 5, '#e6c268');
-        this.audio.play('tink');
+        this.audio.play('tink', { spatial: { x: bx, y: by, family: 'impact' } });
         if (br.hp <= 0) {
           br.destroyed = true;
           this.navField.rebuildWalkability(this.world);
@@ -1194,7 +1323,7 @@ export class KazzarGame {
       if (Math.abs(bx - v.x) <= v.hw + 2 && Math.abs(by - v.y) <= v.hd + 2) {
         v.hp -= chipDmg;
         this.spawnBurst(bx, by, 16, 5, '#ffd076');
-        this.audio.play('tink');
+        this.audio.play('tink', { spatial: { x: bx, y: by, family: 'impact' } });
         if (v.hp <= 0) {
           v.destroyed = true;
           this.triggerExplosion(v.x, v.y, 175, 110);
@@ -1208,7 +1337,9 @@ export class KazzarGame {
 
   private triggerExplosion(x: number, y: number, radius: number, damage: number): void {
     this.stats.explosionsTriggered++;
-    this.audio.play('explosion');
+    this.audio.play('explosion', {
+      spatial: { x, y, family: 'explosion' },
+    });
     this.shake = Math.max(this.shake, 13);
     this.spawnBurst(x, y, 16, 26, '#ff9830');
     this.spawnBurst(x, y, 22, 16, '#df4b24');
@@ -1293,7 +1424,15 @@ export class KazzarGame {
     });
     if (this.blood.length > 70) this.blood.shift();
     this.spawnBurst(ex, ey, 20, 14, '#8a2a22');
-    this.audio.play('die');
+    this.audio.playConfirm('kill');
+    this.audio.play('die', {
+      spatial: {
+        x: ex,
+        y: ey,
+        family: kind === 'boss_alfa' ? 'boss' : 'enemy',
+        occluded: !this.hasLineOfSightToTarget(ex, ey),
+      },
+    });
     if (Math.random() < 0.4) {
       this.world.pickups.push({
         id: this.nextPickupId++,
@@ -1366,7 +1505,9 @@ export class KazzarGame {
     this.world.enemies.push(boss);
     this.activeBoss = boss;
     this.shake = 0.55;
-    this.audio.play('growl');
+    this.audio.play('boss_roar', {
+      spatial: { x: bossSpawnX, y: bossSpawnY, family: 'boss' },
+    });
     this.emitSnapshot();
   }
 
@@ -1381,7 +1522,10 @@ export class KazzarGame {
     });
     if (this.blood.length > 70) this.blood.shift();
     this.spawnBurst(fx, fy, 16, 12, '#8a2a22');
-    this.audio.play('die');
+    this.audio.playConfirm('kill');
+    this.audio.play('die', {
+      spatial: { x: fx, y: fy, family: 'enemy' },
+    });
   }
 
   private updateEnemies(dt: number): void {
@@ -1402,7 +1546,14 @@ export class KazzarGame {
         this.growlTimer <= 0,
         () => {
           this.growlTimer = 0.6;
-          this.audio.play('growl');
+          this.audio.play(e.isBoss ? 'boss_roar' : 'growl', {
+            spatial: {
+              x: e.x,
+              y: e.y,
+              family: e.isBoss ? 'boss' : 'enemy',
+              occluded: !e.losClear,
+            },
+          });
         },
       );
 
@@ -1410,7 +1561,18 @@ export class KazzarGame {
       e.y += Math.sin(steering.moveAngle) * steering.speed * dt;
       e.ang = steering.aimAngle;
       e.moving = steering.speed > 0;
+      const prevStep = Math.floor(e.phase / Math.PI);
       e.phase += dt * (steering.speed / 9);
+      if (e.moving && dist < 340 && Math.floor(e.phase / Math.PI) !== prevStep) {
+        this.audio.play('step', {
+          spatial: {
+            x: e.x,
+            y: e.y,
+            family: 'step',
+            occluded: !e.losClear,
+          },
+        });
+      }
 
       if (steering.shouldFire) {
         e.fireCooldown -= dt;
@@ -1430,7 +1592,14 @@ export class KazzarGame {
             fromEnemy: true,
             color: '#ff6a4a',
           });
-          this.audio.play('efire');
+          this.audio.play('efire', {
+            spatial: {
+              x: e.x,
+              y: e.y,
+              family: e.isBoss ? 'boss' : 'enemy',
+              occluded: !e.losClear,
+            },
+          });
         }
       }
 
@@ -1485,7 +1654,9 @@ export class KazzarGame {
           f.alerted = true;
           if (this.growlTimer <= 0) {
             this.growlTimer = 0.6;
-            this.audio.play('growl');
+            this.audio.play('growl', {
+              spatial: { x: f.x, y: f.y, family: 'enemy' },
+            });
           }
         }
 
@@ -1498,7 +1669,9 @@ export class KazzarGame {
           if (dist < p.r + f.r + 6 && f.attackCooldown <= 0) {
             f.attackCooldown = f.kind === 'leao' ? 0.95 : 0.8;
             this.damagePlayer(f.kind === 'leao' ? 16 : 12, 7, 0.32);
-            this.audio.play('growl');
+            this.audio.play('growl', {
+              spatial: { x: f.x, y: f.y, family: 'enemy' },
+            });
           }
         } else {
           f.wanderTimer -= dt;
@@ -1608,23 +1781,9 @@ export class KazzarGame {
 
   private updatePickups(): void {
     const p = this.player;
-    const { instance: weaponInst } = this.getActiveWeapon();
     this.world.pickups = this.world.pickups.filter((k) => {
       if (Math.hypot(k.x - p.x, k.y - p.y) >= 28) return true;
-      if (k.kind === 'ammo') {
-        weaponInst.reserveAmmo += k.amount;
-        this.stats.ammoBoxesCollected++;
-        this.audio.play('pick');
-        return false;
-      }
-      if (p.hp >= p.maxHp) return true;
-      const before = p.hp;
-      p.hp = Math.min(p.maxHp, p.hp + k.amount);
-      this.stats.healthRestored += p.hp - before;
-      this.stats.medkitsCollected++;
-      if (p.hp >= 35) this.inLowHpState = false;
-      this.audio.play('pick');
-      return false;
+      return !this.tryCollectPickup(k);
     });
   }
 
@@ -1643,7 +1802,11 @@ export class KazzarGame {
     if (!prompt) {
       for (const k of this.world.pickups) {
         if (Math.hypot(k.x - p.x, k.y - p.y) < 54) {
-          prompt = k.kind === 'ammo' ? '[F] Coletar munição' : '[F] Usar kit médico';
+          if (k.kind === 'weapon' && k.weaponId) {
+            prompt = `[F] Equipar ${WEAPONS[k.weaponId].name}`;
+          } else {
+            prompt = k.kind === 'ammo' ? '[F] Coletar munição' : '[F] Usar kit médico';
+          }
           break;
         }
       }
@@ -1710,6 +1873,7 @@ export class KazzarGame {
   private finishRun(victory: boolean): void {
     this.state = victory ? 'VICTORY' : 'GAMEOVER';
     this.hasActiveRun = false;
+    this.audio.cancelReload();
     this.input.clearInputs();
     this.audio.play(victory ? 'win' : 'lose');
     this.emitSnapshot();
@@ -1767,6 +1931,7 @@ export class KazzarGame {
       stamina: this.player.stamina,
       maxStamina: this.player.maxStamina,
       crouching: this.player.crouching,
+      weaponId: weaponDef.id,
       weaponName: weaponDef.name,
       ammoInMag: weaponInst.ammoInMag,
       reserveAmmo: weaponInst.reserveAmmo,
@@ -1775,6 +1940,20 @@ export class KazzarGame {
         this.player.reloadTimer > 0
           ? 1 - this.player.reloadTimer / this.player.reloadDuration
           : 0,
+      swapping: this.player.swapTimer > 0,
+      weapons: this.player.inventory.weapons.map((w, idx) => {
+        const d = WEAPONS[w.defId];
+        return {
+          id: w.defId,
+          shortName: d.shortName,
+          name: d.name,
+          ammoType: d.ammoType,
+          ammoInMag: w.ammoInMag,
+          reserveAmmo: w.reserveAmmo,
+          active: idx === this.player.inventory.activeWeaponIndex,
+        };
+      }),
+      selectedLoadoutWeapon: this.settings.selectedWeapon,
       medkits,
       grenades: this.player.grenades,
       enemiesRemaining: this.world.enemies.length,

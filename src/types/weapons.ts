@@ -6,10 +6,16 @@ export interface WeaponDef {
   id: WeaponId;
   name: string;
   shortName: string;
+  roleLabel: string;
+  description: string;
   ammoType: AmmoType;
   magSize: number;
+  defaultReserve: number;
+  sidearmReserve: number;
+  ammoPickupGain: number;
   fireInterval: number;
   reloadTime: number;
+  swapTime: number;
   bulletSpeed: number;
   bulletLife: number;
   damage: number;
@@ -17,8 +23,16 @@ export interface WeaponDef {
   pellets: number;
   noiseRadius: number;
   muzzleLength: number;
+  muzzleOffsetX: number;
+  recoilKick: number;
+  hitImpulse: number;
   color: string;
   automatic: boolean;
+  statsRating: {
+    damage: number;
+    fireRate: number;
+    range: number;
+  };
 }
 
 export interface WeaponInstance {
