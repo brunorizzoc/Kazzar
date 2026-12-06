@@ -202,7 +202,7 @@ export class IsometricRenderer {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.38;
+    this.renderer.toneMappingExposure = 1.52;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = this.isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
@@ -406,9 +406,9 @@ export class IsometricRenderer {
 
       this.bloomPass = new UnrealBloomPass(
         new THREE.Vector2(this.width, this.height),
-        0.26,
-        0.42,
-        1.22,
+        0.48,
+        0.65,
+        0.85,
       );
       this.composer.addPass(this.bloomPass);
 
