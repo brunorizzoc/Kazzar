@@ -23,6 +23,7 @@ export interface UiHandlers {
   onUpdateSettings: (partial: Partial<GameSettings>) => void;
   onSelectWeapon: (weaponId: WeaponId) => void;
   onSelectWeaponSlot: (index: number) => void;
+  onTogglePerspective: () => void;
 }
 
 export class GameUiController {
@@ -85,6 +86,8 @@ export class GameUiController {
   private menuRestartBtn: HTMLButtonElement;
   private hudMenuBtn: HTMLButtonElement;
   private hudMuteBtn: HTMLButtonElement;
+  private hudPerspectiveBtn: HTMLButtonElement;
+  private fpsCrosshairEl: HTMLElement;
 
   private endTitle: HTMLElement;
   private endDesc: HTMLElement;
@@ -205,6 +208,8 @@ export class GameUiController {
     this.menuRestartBtn = this.requireEl('btn-menu-restart') as HTMLButtonElement;
     this.hudMenuBtn = this.requireEl('btn-hud-menu') as HTMLButtonElement;
     this.hudMuteBtn = this.requireEl('btn-hud-mute') as HTMLButtonElement;
+    this.hudPerspectiveBtn = this.requireEl('btn-hud-perspective') as HTMLButtonElement;
+    this.fpsCrosshairEl = this.requireEl('fps-crosshair');
 
     this.endTitle = this.requireEl('end-title');
     this.endDesc = this.requireEl('end-desc');
@@ -340,6 +345,10 @@ export class GameUiController {
 
     this.hudMenuBtn.addEventListener('click', () => handlers.onTogglePauseMenu());
     this.hudMuteBtn.addEventListener('click', () => handlers.onToggleMute());
+    this.hudPerspectiveBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      handlers.onTogglePerspective();
+    });
 
     this.endReplayBtn.addEventListener('click', () => handlers.onRestartRun());
     this.endMenuBtn.addEventListener('click', () => handlers.onReturnToMenu());
@@ -753,6 +762,14 @@ export class GameUiController {
     this.helpEl.hidden = !isPlaying;
     this.hudMenuBtn.hidden = !isPlaying;
     this.hudMuteBtn.hidden = !isPlaying;
+    this.hudPerspectiveBtn.hidden = !isPlaying;
+    if (isPlaying) {
+      this.hudPerspectiveBtn.textContent = snap.firstPerson ? 'Câm: 1ª Pessoa [0]' : 'Câm: 3ª Pessoa [0]';
+      this.hudPerspectiveBtn.classList.toggle('is-active', Boolean(snap.firstPerson));
+      this.fpsCrosshairEl.hidden = !snap.firstPerson;
+    } else {
+      this.fpsCrosshairEl.hidden = true;
+    }
     this.mobileControlsEl.hidden = !isPlaying;
 
     // Dedicated Boss Health Bar Update

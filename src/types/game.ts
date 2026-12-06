@@ -475,6 +475,7 @@ export interface HudSnapshot {
   boss?: { name: string; hp: number; maxHp: number } | null;
   campaignNotice?: string | null;
   stageIndex?: number;
+  firstPerson?: boolean;
   campaign: CampaignProgressSnapshot;
 }
 

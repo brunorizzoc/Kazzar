@@ -68,6 +68,7 @@ export class KazzarGame {
   private killStreakCount = 0;
   private killStreakTimer = 0;
   private inLowHpState = false;
+  private firstPersonPitch = 0;
 
   private cameraX = 0;
   private cameraY = 0;
@@ -149,6 +150,7 @@ export class KazzarGame {
       onPointerActivate: () => this.audio.unlock(),
       onZoom: (deltaY) => this.adjustZoom(deltaY),
       onJump: () => this.triggerJump(),
+      onTogglePerspective: () => this.togglePerspective(),
       onToggleCrouch: () => this.toggleCrouch(),
       onInteract: () => this.handleInteract(),
       onGrenade: () => this.throwGrenade(),
@@ -703,7 +705,11 @@ export class KazzarGame {
     let targetX = p.x + Math.cos(p.ang) * 240;
     let targetY = p.y + Math.sin(p.ang) * 240;
 
-    if (this.input.isTouchAimMode()) {
+    if (this.renderer.firstPerson) {
+      const dist = Math.max(120, Math.min(480, 260 + this.firstPersonPitch * 280));
+      targetX = p.x + Math.cos(p.ang) * dist;
+      targetY = p.y + Math.sin(p.ang) * dist;
+    } else if (this.input.isTouchAimMode()) {
       if (this.aimPreview.targetX !== undefined && this.aimPreview.targetY !== undefined) {
         targetX = this.aimPreview.targetX;
         targetY = this.aimPreview.targetY;
@@ -990,6 +996,7 @@ export class KazzarGame {
       zoom: this.zoom,
       settings: this.settings,
       aimPreview: this.aimPreview,
+      firstPersonPitch: this.firstPersonPitch,
     });
 
     if (this.state === 'PLAYING') {
@@ -1037,13 +1044,24 @@ export class KazzarGame {
     p.moving = false;
     let moveWorldAng: number | null = null;
     if (move.x !== 0 || move.y !== 0) {
-      const baseCamAng = Math.PI / 4 + this.cameraAngle;
-      const fwdX = -Math.cos(baseCamAng);
-      const fwdY = -Math.sin(baseCamAng);
-      const rightX = Math.sin(baseCamAng);
-      const rightY = -Math.cos(baseCamAng);
-      const wx = move.x * rightX + -move.y * fwdX;
-      const wy = move.x * rightY + -move.y * fwdY;
+      let wx: number;
+      let wy: number;
+      if (this.renderer.firstPerson) {
+        const fwdX = Math.cos(p.ang);
+        const fwdY = Math.sin(p.ang);
+        const rightX = -Math.sin(p.ang);
+        const rightY = Math.cos(p.ang);
+        wx = move.x * rightX + -move.y * fwdX;
+        wy = move.x * rightY + -move.y * fwdY;
+      } else {
+        const baseCamAng = Math.PI / 4 + this.cameraAngle;
+        const fwdX = -Math.cos(baseCamAng);
+        const fwdY = -Math.sin(baseCamAng);
+        const rightX = Math.sin(baseCamAng);
+        const rightY = -Math.cos(baseCamAng);
+        wx = move.x * rightX + -move.y * fwdX;
+        wy = move.x * rightY + -move.y * fwdY;
+      }
       const len = Math.hypot(wx, wy);
       moveWorldAng = Math.atan2(wy, wx);
       const canSprint = move.sprinting && p.stamina > 0 && !p.tired && !p.crouching;
@@ -1146,13 +1164,38 @@ export class KazzarGame {
       this.zoom,
       0,
       this.cameraAngle,
+      p,
+      this.firstPersonPitch,
     );
 
     const touchAim = this.input.getAimInput();
     this.aimPreview = { active: false, length: 0 };
     this.touchAimHoldTimer = Math.max(0, this.touchAimHoldTimer - dt);
 
-    if (this.input.isTouchAimMode() || touchAim.active || touchAim.down) {
+    if (this.renderer.firstPerson) {
+      const delta = this.input.consumeMouseDelta();
+      if (Math.abs(delta.dx) > 0 || Math.abs(delta.dy) > 0) {
+        p.ang += delta.dx * 0.0034;
+        this.firstPersonPitch = Math.max(-0.65, Math.min(0.65, this.firstPersonPitch - delta.dy * 0.003));
+      }
+
+      if (this.input.keys['arrowleft']) p.ang -= 2.6 * dt;
+      if (this.input.keys['arrowright']) p.ang += 2.6 * dt;
+      if (this.input.keys['arrowup']) this.firstPersonPitch = Math.min(0.65, this.firstPersonPitch + 1.8 * dt);
+      if (this.input.keys['arrowdown']) this.firstPersonPitch = Math.max(-0.65, this.firstPersonPitch - 1.8 * dt);
+
+      if (touchAim.active && touchAim.dragging) {
+        p.ang += touchAim.x * dt * 3.4;
+        this.firstPersonPitch = Math.max(-0.65, Math.min(0.65, this.firstPersonPitch - touchAim.y * dt * 2.2));
+      }
+
+      this.aimPreview = {
+        active: true,
+        length: 460,
+        targetX: p.x + Math.cos(p.ang) * 460,
+        targetY: p.y + Math.sin(p.ang) * 460,
+      };
+    } else if (this.input.isTouchAimMode() || touchAim.active || touchAim.down) {
       if (touchAim.dragging) {
         const fwdX = -Math.cos(baseCamAng);
         const fwdY = -Math.sin(baseCamAng);
@@ -1233,6 +1276,7 @@ export class KazzarGame {
         p.ang = this.lerpAngle(p.ang, moveWorldAng, Math.min(1, dt * 12));
       }
     } else {
+      this.input.consumeMouseDelta();
       const aim = this.renderer.screenToWorldAim(
         this.input.mouse.x,
         this.input.mouse.y,
@@ -2247,6 +2291,7 @@ export class KazzarGame {
       boss: bossInfo,
       campaignNotice,
       stageIndex: this.level.stageIndex,
+      firstPerson: this.renderer.firstPerson,
       campaign: (() => {
         const savedLevel = getLevelById(this.campaignSave.currentLevelId);
         return {
@@ -2267,7 +2312,12 @@ export class KazzarGame {
 
   public togglePerspective(): void {
     this.renderer.firstPerson = !this.renderer.firstPerson;
+    this.input.consumeMouseDelta();
     this.audio.play('ui');
-    this.onNotify?.(this.renderer.firstPerson ? 'Modo 1ª Pessoa Ativado (Tecla 0)' : 'Modo 3ª Pessoa (Isométrico)');
+    const msg = this.renderer.firstPerson
+      ? 'Modo 1ª Pessoa Ativado (Tecla 0)'
+      : 'Modo 3ª Pessoa - Isométrico (Tecla 0)';
+    this.onNotify?.(msg);
+    this.emitSnapshot();
   }
 }

@@ -28,6 +28,12 @@ export class InputManager {
   public readonly keys: Record<string, boolean> = {};
   public readonly mouse = { x: 0, y: 0, down: false };
 
+  public mouseDeltaX = 0;
+  public mouseDeltaY = 0;
+  private lastClientX = 0;
+  private lastClientY = 0;
+  private hasLastClientPos = false;
+
   private canvas: HTMLCanvasElement;
   private callbacks: InputCallbacks;
 
@@ -79,9 +85,20 @@ export class InputManager {
       this.keys[k] = false;
     }
     this.mouse.down = false;
+    this.mouseDeltaX = 0;
+    this.mouseDeltaY = 0;
+    this.hasLastClientPos = false;
     this.resetMoveStick();
     this.resetAimStick();
     this.resetFireBtn();
+  }
+
+  public consumeMouseDelta(): { dx: number; dy: number } {
+    const dx = this.mouseDeltaX;
+    const dy = this.mouseDeltaY;
+    this.mouseDeltaX = 0;
+    this.mouseDeltaY = 0;
+    return { dx, dy };
   }
 
   public getMoveVector(): { x: number; y: number; sprinting: boolean } {
@@ -200,6 +217,7 @@ export class InputManager {
     wireBtn('btn-touch-grenade', () => this.callbacks.onGrenade?.());
     wireBtn('btn-touch-reload', () => this.callbacks.onReload());
     wireBtn('btn-touch-weapon', () => this.callbacks.onWeaponCycle?.());
+    wireBtn('btn-touch-perspective', () => this.callbacks.onTogglePerspective?.());
     wireBtn('btn-touch-rot-left', () => this.callbacks.onRotateMap?.(-1));
     wireBtn('btn-touch-rot-right', () => this.callbacks.onRotateMap?.(1));
   }
@@ -445,7 +463,8 @@ export class InputManager {
       this.callbacks.onConfirm();
     } else if (k === '1' || k === '2' || k === '3') {
       this.callbacks.onWeaponSlot?.(Number(k) - 1);
-    } else if (k === '0') {
+    } else if (k === '0' || e.code === 'Digit0' || e.code === 'Numpad0') {
+      e.preventDefault();
       this.callbacks.onTogglePerspective?.();
     }
   };
@@ -463,6 +482,17 @@ export class InputManager {
     this.lastInputWasTouch = false;
     this.mouse.x = e.clientX;
     this.mouse.y = e.clientY;
+
+    if (e.movementX !== undefined && (e.movementX !== 0 || e.movementY !== 0)) {
+      this.mouseDeltaX += e.movementX;
+      this.mouseDeltaY += e.movementY;
+    } else if (this.hasLastClientPos) {
+      this.mouseDeltaX += e.clientX - this.lastClientX;
+      this.mouseDeltaY += e.clientY - this.lastClientY;
+    }
+    this.lastClientX = e.clientX;
+    this.lastClientY = e.clientY;
+    this.hasLastClientPos = true;
   };
 
   private handleMouseDown = (e: MouseEvent): void => {

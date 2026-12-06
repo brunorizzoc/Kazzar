@@ -27,6 +27,7 @@ const ui = new GameUiController({
   onUpdateSettings: (partial) => game.updateSettings(partial),
   onSelectWeapon: (weaponId) => game.setSelectedWeapon(weaponId),
   onSelectWeaponSlot: (index) => game.selectWeaponSlotFromHud(index),
+  onTogglePerspective: () => game.togglePerspective(),
 });
 
 game = new KazzarGame(

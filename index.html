@@ -64,13 +64,23 @@
     <div id="toast-feedback" class="toast-feedback" role="status" aria-live="polite" hidden></div>
 
     <div class="hud-actions">
+      <button id="btn-hud-perspective" class="btn-hud" type="button" hidden>Câm: 3ª Pessoa [0]</button>
       <button id="btn-hud-mute" class="btn-hud" type="button" hidden>Som: On</button>
       <button id="btn-hud-menu" class="btn-hud" type="button" hidden>Menu (ESC)</button>
     </div>
 
+    <!-- First Person Crosshair -->
+    <div id="fps-crosshair" class="fps-crosshair" hidden aria-hidden="true">
+      <div class="fps-crosshair-dot"></div>
+      <div class="fps-crosshair-bar fps-crosshair-bar--top"></div>
+      <div class="fps-crosshair-bar fps-crosshair-bar--bottom"></div>
+      <div class="fps-crosshair-bar fps-crosshair-bar--left"></div>
+      <div class="fps-crosshair-bar fps-crosshair-bar--right"></div>
+    </div>
+
     <div id="prog" hidden><div id="pf"></div></div>
     <div id="fps-readout" class="fps-readout tabular" hidden>60 FPS</div>
-    <div id="help" hidden>WASD mover · Shift correr · Espaço pular · C agachar · F interagir · G granada · Q/E girar câmera · R recarregar · ESC menu</div>
+    <div id="help" hidden>WASD mover · Shift correr · Espaço pular · C agachar · F interagir · G granada · Q/E girar câmera · R recarregar · 0 Visão 1ª/3ª Pessoa · ESC menu</div>
 
 
     <!-- Mobile Touch Controls (Left: Movement Joystick · Right: Aim/Fire & Action Buttons) -->
@@ -87,6 +97,7 @@
         <div class="touch-right-top">
           <div class="touch-actions-grid">
             <div class="touch-actions-row">
+              <button id="btn-touch-perspective" class="touch-btn touch-btn--sm" type="button" aria-label="Alternar Câmera 1ª/3ª pessoa">Câm 0</button>
               <button id="btn-touch-rot-left" class="touch-btn touch-btn--sm" type="button" aria-label="Girar câmera para esquerda">↶</button>
               <button id="btn-touch-rot-right" class="touch-btn touch-btn--sm" type="button" aria-label="Girar câmera para direita">↷</button>
               <button id="btn-touch-weapon" class="touch-btn" type="button">Arma</button>

@@ -56,6 +56,7 @@ export interface RenderFrameParams {
   zoom: number;
   settings: GameSettings;
   aimPreview?: AimPreviewState;
+  firstPersonPitch?: number;
 }
 
 const MAX_BULLETS = 180;
@@ -492,6 +493,8 @@ export class IsometricRenderer {
     zoom: number,
     shake = 0,
     cameraAngle = 0,
+    playerState?: PlayerState,
+    firstPersonPitch = 0,
   ): void {
     const sx = shake > 0.01 ? (Math.random() - 0.5) * shake * WORLD_SCALE * 1.4 : 0;
     const sz = shake > 0.01 ? (Math.random() - 0.5) * shake * WORLD_SCALE * 1.4 : 0;
@@ -499,15 +502,35 @@ export class IsometricRenderer {
     const tz = cameraY * WORLD_SCALE + sz;
 
     if (this.firstPerson) {
-      // First person view: camera directly at player head height looking along aiming direction
-      this.camera.position.set(tx, 1.8 * WORLD_SCALE, tz);
-      // Look forward along camera angle / player view
-      const lookDist = 12 * WORLD_SCALE;
-      const baseAngle = Math.PI / 4 + cameraAngle;
-      const lookX = tx + Math.cos(baseAngle) * lookDist;
-      const lookZ = tz + Math.sin(baseAngle) * lookDist;
-      this.camera.lookAt(lookX, 1.7 * WORLD_SCALE, lookZ);
+      if (this.camera.fov !== 75 || this.camera.near !== 0.08) {
+        this.camera.fov = 75;
+        this.camera.near = 0.08;
+        this.camera.far = 220;
+        this.camera.updateProjectionMatrix();
+      }
+
+      const pAng = playerState ? playerState.ang : 0;
+      const jumpY = playerState ? (playerState.jumpZ ?? 0) * WORLD_SCALE : 0;
+      const eyeHeight = (playerState && playerState.crouching ? 0.95 : 1.62) + jumpY;
+
+      this.camera.position.set(tx, eyeHeight, tz);
+
+      const lookDist = 20;
+      const cosPitch = Math.cos(firstPersonPitch);
+      const sinPitch = Math.sin(firstPersonPitch);
+      const lookX = tx + Math.cos(pAng) * cosPitch * lookDist;
+      const lookY = eyeHeight + sinPitch * lookDist;
+      const lookZ = tz + Math.sin(pAng) * cosPitch * lookDist;
+
+      this.camera.lookAt(lookX, lookY, lookZ);
     } else {
+      if (this.camera.fov !== 26 || this.camera.near !== 6.0) {
+        this.camera.fov = 26;
+        this.camera.near = 6.0;
+        this.camera.far = 220;
+        this.camera.updateProjectionMatrix();
+      }
+
       const baseAngle = Math.PI / 4 + cameraAngle;
       const radius = Math.hypot(31, 31);
       const camOffX = Math.cos(baseAngle) * radius;
@@ -695,7 +718,7 @@ export class IsometricRenderer {
 
     const built = this.ensureWorldBuilt(world);
     this.applyAtmosphere(world.weather, world.config.layoutType);
-    this.updateCamera(cameraX, cameraY, zoom, shake, cameraAngle);
+    this.updateCamera(cameraX, cameraY, zoom, shake, cameraAngle, player, params.firstPersonPitch ?? 0);
     updateOcclusionFade(player.x, player.y);
 
     // 1. Building roof transparency cutaway when entering interiors
@@ -832,8 +855,8 @@ export class IsometricRenderer {
     syncFaunaRigs(built, world.fauna, this.camera.quaternion, timeSec);
 
     const showPlayer = state !== 'INTRO';
-    this.playerRig.root.visible = showPlayer;
-    if (showPlayer) {
+    this.playerRig.root.visible = showPlayer && !this.firstPerson;
+    if (this.playerRig.root.visible) {
       const jumpY = (player.jumpZ ?? 0) * WORLD_SCALE;
       const crouchFactor = player.crouching ? 0.72 : 1.0;
       this.playerRig.root.position.set(player.x * WORLD_SCALE, jumpY, player.y * WORLD_SCALE);

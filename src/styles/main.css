@@ -1008,6 +1008,74 @@ button:focus-visible {
   background: rgba(28, 34, 22, 0.9);
 }
 
+.btn-hud.is-active {
+  background: rgba(224, 187, 78, 0.22);
+  border-color: rgba(224, 187, 78, 0.65);
+  color: var(--am);
+}
+
+.fps-crosshair {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 26px;
+  height: 26px;
+  pointer-events: none;
+  z-index: 90;
+}
+
+.fps-crosshair-dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  transform: translate(-50%, -50%);
+  background: rgba(224, 187, 78, 0.95);
+  border-radius: 50%;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.85);
+}
+
+.fps-crosshair-bar {
+  position: absolute;
+  background: rgba(240, 245, 235, 0.85);
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.85);
+  border-radius: 1px;
+}
+
+.fps-crosshair-bar--top {
+  top: 0;
+  left: 50%;
+  width: 2px;
+  height: 7px;
+  transform: translateX(-50%);
+}
+
+.fps-crosshair-bar--bottom {
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  height: 7px;
+  transform: translateX(-50%);
+}
+
+.fps-crosshair-bar--left {
+  left: 0;
+  top: 50%;
+  width: 7px;
+  height: 2px;
+  transform: translateY(-50%);
+}
+
+.fps-crosshair-bar--right {
+  right: 0;
+  top: 50%;
+  width: 7px;
+  height: 2px;
+  transform: translateY(-50%);
+}
+
 .controls-note {
   margin-top: 4px;
   padding-top: 12px;
