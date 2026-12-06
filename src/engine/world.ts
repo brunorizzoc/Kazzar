@@ -53,32 +53,148 @@ function distToSegment(
   return Math.hypot(px - (ax + b * vx), py - (ay + b * vy));
 }
 
+interface LayoutCorridors {
+  roadY: number;
+  roadHalfW: number;
+  streamY: number;
+  streamHalfW: number;
+  railX: number;
+  railHalfW: number;
+  bridges: BridgeRect[];
+  reservedLandmarks: Array<[number, number, number]>;
+}
+
+function buildLayoutCorridors(config: LevelConfig): LayoutCorridors {
+  const layout = config.layoutType ?? 'perimeter';
+
+  if (layout === 'industrial') {
+    // Sector 02: Wide southern urban avenue + central freight railway yard (NO river)
+    const roadY = 1760;
+    const roadHalfW = 68;
+    const railX = 1300;
+    const railHalfW = 54;
+    return {
+      roadY,
+      roadHalfW,
+      streamY: -9999,
+      streamHalfW: 0,
+      railX,
+      railHalfW,
+      bridges: [],
+      reservedLandmarks: [
+        [railX, 680, 125],
+        [railX, 1080, 125],
+        [railX, 1460, 125],
+        [railX, 2060, 125],
+        [680, 560, 140],
+        [1960, 660, 140],
+        [640, 1220, 140],
+        [1960, 1340, 140],
+        [720, 2140, 140],
+        [1880, 2140, 140],
+        [railX - 150, 1420, 90],
+      ],
+    };
+  }
+
+  if (layout === 'hydro_plant') {
+    // Sector 03: Northern dam service road + HUGE wide frozen hydro canal bisected by 4 dam bridges (NO rail)
+    const roadY = 520;
+    const roadHalfW = 54;
+    const streamY = 1400;
+    const streamHalfW = 112;
+    const bridges: BridgeRect[] = [
+      { x: 480, y: streamY, hw: 68, hd: 148, kind: 'road' },
+      { x: 1080, y: streamY, hw: 76, hd: 148, kind: 'road' },
+      { x: 1680, y: streamY, hw: 76, hd: 148, kind: 'road' },
+      { x: 2280, y: streamY, hw: 68, hd: 148, kind: 'road' },
+    ];
+    return {
+      roadY,
+      roadHalfW,
+      streamY,
+      streamHalfW,
+      railX: -9999,
+      railHalfW: 0,
+      bridges,
+      reservedLandmarks: [
+        [660, 1140, 95],
+        [1420, 1140, 95],
+        [2120, 1140, 95],
+        [1380, 1680, 95],
+        [820, 760, 140],
+        [1960, 760, 140],
+        [620, 2020, 140],
+        [1320, 2120, 140],
+        [2140, 2060, 140],
+        [980, 1680, 95],
+        [1820, 1680, 95],
+      ],
+    };
+  }
+
+  // Default / Sector 01 ('perimeter'): Rural quarantine country road + southern creek + farms & cornfields (NO rail)
+  const roadY = 740;
+  const roadHalfW = 52;
+  const streamY = 1720;
+  const streamHalfW = 36;
+  const bridges: BridgeRect[] = [
+    { x: 680, y: streamY, hw: 58, hd: 64, kind: 'road' },
+    { x: 1720, y: streamY, hw: 54, hd: 64, kind: 'road' },
+  ];
+  return {
+    roadY,
+    roadHalfW,
+    streamY,
+    streamHalfW,
+    railX: -9999,
+    railHalfW: 0,
+    bridges,
+    reservedLandmarks: [
+      [1120, 1080, 145],
+      [1680, 1180, 145],
+      [620, 1220, 135],
+      [1760, 520, 135],
+      [1240, 480, 115],
+      [960, 1420, 95],
+      [560, 2040, 125],
+      [1420, 2040, 125],
+    ],
+  };
+}
+
 export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): WorldData {
   const R = createRng(config.seed);
   const range = (min: number, max: number) => min + R() * (max - min);
   const ww = config.worldSize;
   const tileSize = config.tileSize;
   const gridCount = Math.floor(ww / tileSize);
-  const weather = weatherOverride ?? pickRandomWeather();
+  const layout = config.layoutType ?? 'perimeter';
+  const weather = weatherOverride ?? config.weather ?? pickRandomWeather();
 
-  // Sector corridors: asphalt street, creek with bridges, and railway line
-  const roadY = 980;
-  const roadHalfW = 58;
-  const streamY = 1420;
-  const streamHalfW = 46;
-  const railX = 1600;
-  const railHalfW = 36;
-
-  const bridges: BridgeRect[] = [
-    { x: 760, y: streamY, hw: 58, hd: 74, kind: 'road' },
-    { x: railX, y: streamY, hw: 44, hd: 74, kind: 'rail' },
-    { x: 2040, y: streamY, hw: 38, hd: 70, kind: 'road' },
-  ];
+  const {
+    roadY,
+    roadHalfW,
+    streamY,
+    streamHalfW,
+    railX,
+    railHalfW,
+    bridges,
+    reservedLandmarks,
+  } = buildLayoutCorridors(config);
 
   const onCorridor = (x: number, y: number, margin: number) =>
-    Math.abs(y - roadY) < roadHalfW + margin ||
-    Math.abs(y - streamY) < streamHalfW + margin + 12 ||
-    Math.abs(x - railX) < railHalfW + margin;
+    (roadHalfW > 0 && Math.abs(y - roadY) < roadHalfW + margin) ||
+    (streamHalfW > 0 && Math.abs(y - streamY) < streamHalfW + margin + 18) ||
+    (railHalfW > 0 && Math.abs(x - railX) < railHalfW + margin);
+
+  const onBridgeApproach = (x: number, y: number, margin: number) =>
+    bridges.some(
+      (br) => Math.abs(x - br.x) < br.hw + margin && Math.abs(y - br.y) < br.hd + margin + 65,
+    );
+
+  const onLandmark = (x: number, y: number, margin: number) =>
+    reservedLandmarks.some(([lx, ly, lr]) => Math.hypot(x - lx, y - ly) < lr + margin);
 
   const farFromEndpoints = (x: number, y: number, minDist: number) =>
     Math.hypot(x - config.spawn.x, y - config.spawn.y) > minDist &&
@@ -97,31 +213,60 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
   let nextVehicleId = 1;
   let nextBarrelId = 1;
 
-  // Varied buildings: cabin, brick, shelter
-  const styles: BuildingStyle[] = ['cabin', 'brick', 'shelter'];
-  const wallPalettes: Record<BuildingStyle, [number, number, number]> = {
-    cabin: [134, 106, 76],
-    brick: [148, 136, 122],
-    shelter: [112, 118, 104],
-  };
-  const roofPalettes: Record<BuildingStyle, [number, number, number]> = {
-    cabin: [108, 66, 52],
-    brick: [76, 70, 66],
-    shelter: [118, 124, 122],
-  };
+  // Biome-specific procedural buildings
+  const styles: BuildingStyle[] =
+    layout === 'perimeter'
+      ? ['cabin', 'cabin', 'shelter']
+      : layout === 'industrial'
+        ? ['brick', 'brick', 'shelter']
+        : ['brick', 'shelter'];
 
-  const targetBuildings = Math.max(config.buildingCount, 6);
-  for (let n = 0; n < 700 && buildings.length < targetBuildings; n++) {
-    const x = range(280, ww - 280);
-    const y = range(280, ww - 280);
+  const wallPalettes: Record<BuildingStyle, [number, number, number]> =
+    layout === 'hydro_plant'
+      ? {
+          cabin: [108, 122, 134],
+          brick: [94, 108, 122],
+          shelter: [84, 98, 112],
+        }
+      : layout === 'industrial'
+        ? {
+            cabin: [112, 98, 86],
+            brick: [124, 116, 108],
+            shelter: [92, 98, 92],
+          }
+        : {
+            cabin: [138, 108, 76],
+            brick: [148, 136, 122],
+            shelter: [114, 120, 102],
+          };
+
+  const roofPalettes: Record<BuildingStyle, [number, number, number]> =
+    layout === 'hydro_plant'
+      ? {
+          cabin: [176, 188, 198],
+          brick: [158, 172, 184],
+          shelter: [164, 176, 186],
+        }
+      : {
+          cabin: [108, 66, 52],
+          brick: [76, 70, 66],
+          shelter: [118, 124, 122],
+        };
+
+  const targetBuildings = Math.max(config.buildingCount, 4);
+  for (let n = 0; n < 850 && buildings.length < targetBuildings; n++) {
+    const x = range(260, ww - 260);
+    const y = range(260, ww - 260);
     if (
-      farFromEndpoints(x, y, 360) &&
+      farFromEndpoints(x, y, 340) &&
       !onCorridor(x, y, 115) &&
-      buildings.every((b) => Math.hypot(b.x - x, b.y - y) > 430)
+      !onBridgeApproach(x, y, 90) &&
+      !onLandmark(x, y, 75) &&
+      buildings.every((b) => Math.hypot(b.x - x, b.y - y) > 420)
     ) {
       const idx = buildings.length;
       const style = styles[idx % styles.length];
-      const hw = style === 'shelter' ? range(58, 72) : range(68, 90);
+      const hw = style === 'shelter' ? range(58, 72) : range(68, 92);
       const hd = style === 'shelter' ? range(48, 60) : range(54, 72);
       buildings.push({
         type: 'building',
@@ -130,7 +275,7 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
         y,
         hw,
         hd,
-        h: style === 'shelter' ? 54 : range(64, 82),
+        h: style === 'shelter' ? 54 : range(64, 84),
         doorX: x + hw * 0.25,
         doorHalfW: 22,
         wallThickness: 8,
@@ -165,7 +310,6 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       kind: idx % 2 ? 'medkit' : 'ammo',
       amount: idx % 2 ? 40 : 14,
     });
-    // Indoor supply reward inside every building
     pickups.push({
       id: nextPickupId++,
       x: b.x - b.hw * 0.35,
@@ -174,7 +318,6 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       amount: idx % 2 ? 14 : 40,
     });
 
-    // Tactical field weapon caches on opposite corners of key buildings
     if (idx === 1 || idx === 3) {
       const weaponId = idx === 1 ? 'escopeta_tatica' : 'rifle_assalto';
       pickups.push({
@@ -187,7 +330,6 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       });
     }
 
-    // Trash / rubble piles near buildings
     clutter.push({
       kind: idx % 2 === 0 ? 'rubble' : 'trash',
       x: b.x + (idx % 2 ? -1 : 1) * (b.hw + range(24, 52)),
@@ -198,19 +340,34 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     });
   });
 
-  // Industrial Silos near the railway yard
-  const siloSpots: Array<[number, number, number]> = [
-    [railX - 105, 680, 28],
-    [railX - 105, 760, 28],
-    [railX + 96, 1740, 30],
-  ];
-  if (config.layoutType === 'industrial') {
-    siloSpots.push(
-      [railX + 115, 620, 32],
-      [railX - 120, 1850, 30],
-      [railX + 110, 1920, 28],
-    );
-  }
+  // Biome-specific Silos / Turbine Towers
+  const siloSpots: Array<[number, number, number]> =
+    layout === 'perimeter'
+      ? [
+          [1840, 1210, 26],
+          [1920, 1210, 26],
+        ]
+      : layout === 'industrial'
+        ? [
+            [railX - 135, 580, 32],
+            [railX - 135, 670, 32],
+            [railX + 135, 860, 32],
+            [railX - 135, 1980, 32],
+            [railX + 135, 2060, 30],
+            [railX + 135, 2150, 30],
+          ]
+        : [
+            // Hydro dam turbine condensers flanking north & south banks
+            [620, 1215, 32],
+            [860, 1215, 32],
+            [1840, 1215, 32],
+            [2080, 1215, 32],
+            [620, 1595, 34],
+            [860, 1595, 34],
+            [1840, 1595, 34],
+            [2080, 1595, 34],
+          ];
+
   for (const [sx, sy, sr] of siloSpots) {
     if (buildings.some((b) => Math.hypot(b.x - sx, b.y - sy) < b.hw + sr + 30)) continue;
     const silo: SiloObstacle = {
@@ -219,13 +376,13 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       y: sy,
       r: sr,
       h: 118,
-      color: [134, 140, 142],
+      color: layout === 'hydro_plant' ? [136, 152, 168] : [134, 140, 142],
       seed: R() * 1000,
     };
     obstacles.push(silo);
   }
 
-  // Destructible Vehicles along the street & near yards (including Jeep & Tank)
+  // Biome-specific Vehicles & Military Blockades
   const vehicleSpecs: Array<{
     x: number;
     y: number;
@@ -233,21 +390,36 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     alongX: boolean;
     dir: number;
     color: [number, number, number];
-  }> = [
-    { x: 460, y: roadY - 22, variant: 'sedan', alongX: true, dir: 1, color: [116, 124, 114] },
-    { x: 960, y: roadY + 22, variant: 'tank', alongX: true, dir: -1, color: [88, 98, 78] },
-    { x: 1320, y: roadY - 20, variant: 'jeep', alongX: true, dir: 1, color: [112, 122, 92] },
-    { x: 1920, y: roadY + 18, variant: 'sedan', alongX: true, dir: -1, color: [96, 112, 126] },
-    { x: 760, y: 1210, variant: 'van', alongX: false, dir: 1, color: [118, 126, 98] },
-    { x: 1760, y: 1760, variant: 'truck', alongX: true, dir: 1, color: [122, 82, 68] },
-  ];
-  if (config.layoutType === 'industrial') {
-    vehicleSpecs.push(
-      { x: railX - 110, y: 1220, variant: 'tank', alongX: false, dir: 1, color: [82, 94, 76] },
-      { x: 1420, y: 1620, variant: 'tank', alongX: true, dir: -1, color: [78, 88, 72] },
-      { x: 1120, y: 820, variant: 'jeep', alongX: true, dir: 1, color: [108, 116, 88] },
-    );
-  }
+  }> =
+    layout === 'perimeter'
+      ? [
+          { x: 520, y: roadY - 18, variant: 'sedan', alongX: true, dir: 1, color: [116, 124, 114] },
+          { x: 1020, y: roadY + 20, variant: 'jeep', alongX: true, dir: -1, color: [112, 122, 92] },
+          { x: 1580, y: roadY - 18, variant: 'van', alongX: true, dir: 1, color: [118, 126, 98] },
+          { x: 680, y: streamY - 135, variant: 'tank', alongX: false, dir: 1, color: [88, 98, 78] },
+          { x: 1720, y: streamY + 135, variant: 'truck', alongX: false, dir: -1, color: [122, 82, 68] },
+        ]
+      : layout === 'industrial'
+        ? [
+            { x: 580, y: roadY - 24, variant: 'truck', alongX: true, dir: 1, color: [108, 76, 62] },
+            { x: 960, y: roadY + 24, variant: 'tank', alongX: true, dir: -1, color: [76, 86, 68] },
+            { x: 1620, y: roadY - 24, variant: 'tank', alongX: true, dir: 1, color: [78, 88, 72] },
+            { x: 2040, y: roadY + 20, variant: 'van', alongX: true, dir: -1, color: [102, 110, 96] },
+            { x: railX - 150, y: 1220, variant: 'tank', alongX: false, dir: 1, color: [82, 94, 76] },
+            { x: railX + 165, y: 1120, variant: 'jeep', alongX: false, dir: -1, color: [108, 116, 88] },
+            { x: 940, y: 920, variant: 'jeep', alongX: true, dir: 1, color: [98, 108, 86] },
+            { x: 1840, y: 820, variant: 'truck', alongX: false, dir: 1, color: [94, 88, 82] },
+          ]
+        : [
+            // Hydro dam: armored checkpoints guarding bridgeheads & dam service road
+            { x: 740, y: roadY - 18, variant: 'jeep', alongX: true, dir: 1, color: [92, 108, 118] },
+            { x: 1460, y: roadY + 20, variant: 'truck', alongX: true, dir: -1, color: [84, 96, 108] },
+            { x: 2060, y: roadY - 18, variant: 'sedan', alongX: true, dir: 1, color: [110, 122, 132] },
+            { x: 480, y: 1185, variant: 'tank', alongX: false, dir: 1, color: [72, 86, 98] },
+            { x: 1080, y: 1625, variant: 'tank', alongX: false, dir: -1, color: [68, 80, 92] },
+            { x: 1680, y: 1185, variant: 'jeep', alongX: false, dir: 1, color: [94, 108, 114] },
+            { x: 2280, y: 1625, variant: 'tank', alongX: false, dir: -1, color: [74, 86, 96] },
+          ];
 
   for (const spec of vehicleSpecs) {
     if (buildings.some((b) => Math.abs(spec.x - b.x) < b.hw + 45 && Math.abs(spec.y - b.y) < b.hd + 45)) {
@@ -286,26 +458,44 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     obstacles.push(v);
   }
 
-  // Explosive red barrels & industrial drums
-  const barrelSpots: Array<[number, number, boolean]> = [
-    [515, roadY - 18, true],
-    [910, roadY + 26, true],
-    [1385, roadY - 26, false],
-    [1865, roadY + 20, true],
-    [railX - 64, 718, true],
-    [railX + 62, 1742, false],
-    [710, 1245, true],
-    [1720, 1795, true],
-  ];
-  if (config.layoutType === 'industrial') {
-    barrelSpots.push(
-      [railX - 55, 940, true],
-      [railX + 55, 1140, true],
-      [railX - 60, 1620, true],
-      [1450, 1580, true],
-      [1160, 840, false],
-    );
-  }
+  // Biome-specific Explosive Barrels
+  const barrelSpots: Array<[number, number, boolean]> =
+    layout === 'perimeter'
+      ? [
+          [570, roadY - 22, true],
+          [1065, roadY + 26, true],
+          [1640, roadY - 22, false],
+          [735, streamY - 125, true],
+          [1675, streamY + 125, true],
+          [1180, 1260, true],
+        ]
+      : layout === 'industrial'
+        ? [
+            [635, roadY - 22, true],
+            [1015, roadY + 28, true],
+            [1560, roadY - 24, true],
+            [railX - 88, 860, true],
+            [railX + 88, 1020, true],
+            [railX - 88, 1340, true],
+            [railX + 88, 1620, true],
+            [990, 940, true],
+            [1800, 860, false],
+            [1540, 1180, true],
+          ]
+        : [
+            [795, roadY - 22, true],
+            [1520, roadY + 24, true],
+            [430, 1215, true],
+            [530, 1585, true],
+            [1020, 1215, true],
+            [1140, 1585, true],
+            [1620, 1215, true],
+            [1740, 1585, true],
+            [2220, 1215, true],
+            [2340, 1585, true],
+            [1540, 1920, true],
+            [1840, 1940, true],
+          ];
 
   for (const [bx, by, explosive] of barrelSpots) {
     if (buildings.some((b) => Math.abs(bx - b.x) < b.hw + 20 && Math.abs(by - b.y) < b.hd + 20)) {
@@ -327,48 +517,82 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     obstacles.push(barrel);
   }
 
-  // Streetlights / Utility Poles along the street and bridges
-  for (let px = 220; px <= ww - 220; px += 340) {
-    if (Math.abs(px - railX) < 60) continue;
+  // Streetlights / Utility Poles along each map's road & bridges
+  if (roadHalfW > 0) {
+    for (let px = 220; px <= ww - 220; px += 340) {
+      if (railHalfW > 0 && Math.abs(px - railX) < 75) continue;
+      obstacles.push({
+        type: 'pole',
+        x: px,
+        y: roadY - roadHalfW - 14,
+        r: 5,
+        h: 92,
+        hasLight: true,
+        facingRight: true,
+      });
+    }
+  }
+  for (const br of bridges) {
     obstacles.push({
       type: 'pole',
-      x: px,
-      y: roadY - roadHalfW - 14,
+      x: br.x - br.hw - 12,
+      y: br.y - br.hd - 14,
       r: 5,
-      h: 92,
+      h: 88,
       hasLight: true,
       facingRight: true,
     });
   }
-  obstacles.push(
-    { type: 'pole', x: 700, y: streamY - 78, r: 5, h: 88, hasLight: true, facingRight: true },
-    { type: 'pole', x: 820, y: streamY + 78, r: 5, h: 88, hasLight: true, facingRight: false },
-  );
 
-  // Fires (burning wreckage / campfires)
-  fires.push(
-    { x: 425, y: roadY - 40, z: 4, radius: 18, seed: 12 },
-    { x: 1355, y: roadY + 26, z: 4, radius: 16, seed: 47 },
-    { x: 1810, y: 1790, z: 4, radius: 20, seed: 89 },
-    { x: 350, y: 340, z: 4, radius: 14, seed: 131 },
-  );
+  // Biome-specific Fires
+  if (layout === 'perimeter') {
+    fires.push(
+      { x: 420, y: 420, z: 4, radius: 15, seed: 12 },
+      { x: 1360, y: roadY + 34, z: 4, radius: 17, seed: 47 },
+      { x: 1760, y: 1860, z: 4, radius: 18, seed: 89 },
+    );
+  } else if (layout === 'industrial') {
+    fires.push(
+      { x: 460, y: roadY - 46, z: 4, radius: 18, seed: 12 },
+      { x: railX - 115, y: 1380, z: 4, radius: 20, seed: 47 },
+      { x: 1720, y: roadY + 42, z: 4, radius: 18, seed: 89 },
+      { x: 1120, y: 740, z: 4, radius: 16, seed: 131 },
+    );
+  } else {
+    fires.push(
+      { x: 400, y: 420, z: 4, radius: 16, seed: 12 },
+      { x: 1005, y: 1185, z: 4, radius: 18, seed: 47 },
+      { x: 1755, y: 1185, z: 4, radius: 18, seed: 89 },
+      { x: 1155, y: 1615, z: 4, radius: 19, seed: 131 },
+      { x: 1920, y: 1880, z: 4, radius: 20, seed: 177 },
+    );
+  }
 
-  // Roadside & center-map wooden ranch fences registered directly as obstacles (exact 1:1 collider)
-  const panelSpanUnits = 52; // 2.6m at WORLD_SCALE = 0.05
-  const fenceSpecs: Array<{
-    x: number;
-    y: number;
-    panels: number;
-    rot: number;
-  }> = [
-    { x: 450, y: roadY - roadHalfW - 24, panels: 5, rot: 0 },
-    { x: 1196, y: roadY + roadHalfW + 24, panels: 6, rot: 0 },
-    { x: 1970, y: roadY - roadHalfW - 24, panels: 5, rot: 0 },
-    { x: 140, y: 610, panels: 7, rot: Math.PI / 2 },
-    { x: ww - 140, y: 1810, panels: 7, rot: Math.PI / 2 },
-  ];
+  // Biome-specific wooden fences
+  const panelSpanUnits = 52;
+  const fenceSpecs: Array<{ x: number; y: number; panels: number; rot: number }> =
+    layout === 'perimeter'
+      ? [
+          { x: 440, y: roadY - roadHalfW - 22, panels: 5, rot: 0 },
+          { x: 1320, y: roadY + roadHalfW + 22, panels: 6, rot: 0 },
+          { x: 1920, y: roadY - roadHalfW - 22, panels: 5, rot: 0 },
+          { x: 420, y: 1200, panels: 6, rot: Math.PI / 2 },
+          { x: 1980, y: 1460, panels: 6, rot: Math.PI / 2 },
+        ]
+      : layout === 'industrial'
+        ? [
+            { x: 460, y: roadY - roadHalfW - 24, panels: 5, rot: 0 },
+            { x: 1960, y: roadY - roadHalfW - 24, panels: 5, rot: 0 },
+            { x: railX - 110, y: 500, panels: 5, rot: Math.PI / 2 },
+          ]
+        : [
+            { x: 460, y: roadY - roadHalfW - 24, panels: 5, rot: 0 },
+            { x: 1820, y: roadY + roadHalfW + 24, panels: 6, rot: 0 },
+            { x: 2420, y: roadY - roadHalfW - 24, panels: 5, rot: 0 },
+          ];
+
   for (const fs of fenceSpecs) {
-    const hw = (fs.panels * panelSpanUnits) * 0.5;
+    const hw = fs.panels * panelSpanUnits * 0.5;
     const hd = 4;
     const cos = Math.abs(Math.cos(fs.rot));
     const sin = Math.abs(Math.sin(fs.rot));
@@ -396,13 +620,20 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     obstacles.push(fence);
   }
 
-  // Rubble, scrap piles, trash & tires scattered around + fallen logs (troncogrande & troncos)
-  const clutterKinds: ClutterKind[] = ['rubble', 'trash', 'tires'];
-  for (let n = 0, c = 0; n < 260 && c < 36; n++) {
+  // Biome-specific Clutter & Fallen Logs
+  const clutterKinds: ClutterKind[] =
+    layout === 'perimeter'
+      ? ['trash', 'rubble', 'tires']
+      : layout === 'industrial'
+        ? ['rubble', 'tires', 'trash', 'rubble']
+        : ['rubble', 'trash', 'tires'];
+
+  const clutterTarget = layout === 'industrial' ? 46 : 32;
+  for (let n = 0, c = 0; n < 300 && c < clutterTarget; n++) {
     const x = range(90, ww - 90);
     const y = range(90, ww - 90);
     if (
-      Math.abs(y - streamY) < streamHalfW + 24 ||
+      (streamHalfW > 0 && Math.abs(y - streamY) < streamHalfW + 24) ||
       buildings.some((b) => Math.abs(x - b.x) < b.hw + 20 && Math.abs(y - b.y) < b.hd + 20)
     ) {
       continue;
@@ -418,12 +649,14 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     });
   }
 
-  for (let n = 0, c = 0; n < 220 && c < 10; n++) {
+  const logTarget = layout === 'hydro_plant' ? 16 : layout === 'perimeter' ? 12 : 4;
+  for (let n = 0, c = 0; n < 260 && c < logTarget; n++) {
     const x = range(110, ww - 110);
     const y = range(110, ww - 110);
     if (
       !farFromEndpoints(x, y, 220) ||
       onCorridor(x, y, 42) ||
+      onLandmark(x, y, 55) ||
       buildings.some((b) => Math.abs(x - b.x) < b.hw + 44 && Math.abs(y - b.y) < b.hd + 44) ||
       obstacles.some((o) => Math.hypot(x - o.x, y - o.y) < 55)
     ) {
@@ -440,12 +673,13 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     });
   }
 
-  // Water puddles (more prominent in drizzle / heavy rain)
-  for (let n = 0, c = 0; n < 240 && c < 28; n++) {
+  // Water / Ice puddles
+  const puddleTarget = layout === 'industrial' ? 38 : layout === 'hydro_plant' ? 24 : 18;
+  for (let n = 0, c = 0; n < 260 && c < puddleTarget; n++) {
     const x = range(100, ww - 100);
     const y = range(100, ww - 100);
     if (
-      Math.abs(y - streamY) < streamHalfW + 30 ||
+      (streamHalfW > 0 && Math.abs(y - streamY) < streamHalfW + 30) ||
       buildings.some((b) => Math.abs(x - b.x) < b.hw + 16 && Math.abs(y - b.y) < b.hd + 16)
     ) {
       continue;
@@ -461,15 +695,17 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     });
   }
 
-  // Trees
-  for (let n = 0, c = 0; n < 900 && c < config.treeCount; n++) {
+  // Trees (biome-controlled density and clear of landmarks)
+  for (let n = 0, c = 0; n < 950 && c < config.treeCount; n++) {
     const x = range(45, ww - 45);
     const y = range(45, ww - 45);
     if (
       farFromEndpoints(x, y, 220) &&
-      !onCorridor(x, y, 36) &&
+      !onCorridor(x, y, 38) &&
+      !onBridgeApproach(x, y, 50) &&
+      !onLandmark(x, y, 42) &&
       buildings.every((b) => Math.abs(x - b.x) > b.hw + 36 || Math.abs(y - b.y) > b.hd + 36) &&
-      obstacles.every((o) => Math.hypot(x - o.x, y - o.y) > 42)
+      obstacles.every((o) => Math.hypot(x - o.x, y - o.y) > 44)
     ) {
       c++;
       obstacles.push({
@@ -484,14 +720,16 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     }
   }
 
-  // Varied Rock formations (boulder, slate, cluster)
+  // Varied Rock formations (heavy glacial clusters in hydro_plant)
   const rockVariants: RockVariant[] = ['boulder', 'slate', 'cluster'];
-  for (let n = 0, c = 0; n < 500 && c < config.rockCount; n++) {
+  for (let n = 0, c = 0; n < 550 && c < config.rockCount; n++) {
     const x = range(45, ww - 45);
     const y = range(45, ww - 45);
     if (
       farFromEndpoints(x, y, 190) &&
-      !onCorridor(x, y, 24) &&
+      !onCorridor(x, y, 28) &&
+      !onBridgeApproach(x, y, 42) &&
+      !onLandmark(x, y, 36) &&
       buildings.every((b) => Math.abs(x - b.x) > b.hw + 32 || Math.abs(y - b.y) > b.hd + 32)
     ) {
       c++;
@@ -500,7 +738,7 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
         variant: rockVariants[c % rockVariants.length],
         x,
         y,
-        r: range(14, 28),
+        r: layout === 'hydro_plant' ? range(18, 34) : range(14, 28),
         rot: range(0, Math.PI * 2),
         tone: range(0.82, 1.18),
         seed: R() * 1000,
@@ -508,22 +746,20 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     }
   }
 
-  // Terrain tiles with soft trail & dirt gradients
+  // Terrain tiles with trail & dirt weights
   const tiles: GroundTile[] = [];
+  const mainBridge = bridges[0];
   for (let i = 0; i < gridCount * gridCount; i++) {
     const x = (i % gridCount) * tileSize + tileSize * 0.5;
     const y = Math.floor(i / gridCount) * tileSize + tileSize * 0.5;
     const dSpawn = Math.hypot(x - config.spawn.x, y - config.spawn.y);
     const dExt = Math.hypot(x - config.extraction.x, y - config.extraction.y);
-    const dPath = distToSegment(
-      x,
-      y,
-      config.spawn.x,
-      config.spawn.y,
-      760,
-      streamY,
-    );
-    const dPath2 = distToSegment(x, y, 760, streamY, config.extraction.x, config.extraction.y);
+    const dPath = mainBridge
+      ? distToSegment(x, y, config.spawn.x, config.spawn.y, mainBridge.x, mainBridge.y)
+      : distToSegment(x, y, config.spawn.x, config.spawn.y, config.extraction.x, config.extraction.y);
+    const dPath2 = mainBridge
+      ? distToSegment(x, y, mainBridge.x, mainBridge.y, config.extraction.x, config.extraction.y)
+      : 9999;
     const nearBuilding = buildings.some(
       (b) => Math.abs(x - b.x) < b.hw + 85 && Math.abs(y - b.y) < b.hd + 85,
     );
@@ -534,7 +770,9 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     if (dPath < 95) dirtWeight = Math.max(dirtWeight, (1 - dPath / 95) * 0.55);
     if (dPath2 < 95) dirtWeight = Math.max(dirtWeight, (1 - dPath2 / 95) * 0.52);
     if (nearBuilding) dirtWeight = Math.max(dirtWeight, 0.55);
-    if (Math.abs(x - railX) < railHalfW + 30) dirtWeight = Math.max(dirtWeight, 0.72);
+    if (railHalfW > 0 && Math.abs(x - railX) < railHalfW + 30) {
+      dirtWeight = Math.max(dirtWeight, 0.72);
+    }
     if (R() > 0.91) dirtWeight = Math.max(dirtWeight, range(0.4, 0.85));
 
     tiles.push({
@@ -558,13 +796,15 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
   };
 
   const enemies: EnemyInstance[] = [];
-  for (let n = 0; n < 700 && enemies.length < config.enemyCount; n++) {
+  for (let n = 0; n < 850 && enemies.length < config.enemyCount; n++) {
     const x = rnd(120, ww - 120);
     const y = rnd(120, ww - 120);
     if (
-      Math.hypot(x - config.spawn.x, y - config.spawn.y) < 580 ||
+      Math.hypot(x - config.spawn.x, y - config.spawn.y) < 520 ||
       Math.hypot(x - config.extraction.x, y - config.extraction.y) < 240 ||
-      Math.abs(y - streamY) < streamHalfW + 34 ||
+      (streamHalfW > 0 && Math.abs(y - streamY) < streamHalfW + 38) ||
+      (railHalfW > 0 && Math.abs(x - railX) < railHalfW + 34) ||
+      onLandmark(x, y, 52) ||
       fires.some((f) => Math.hypot(x - f.x, y - f.y) < f.radius + 32) ||
       enemies.some((e) => Math.hypot(x - e.x, y - e.y) < 68)
     ) {
@@ -589,13 +829,14 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
 
     const kind = pickKind();
     const def = ENEMY_DEFS[kind];
-    const isMutated = config.layoutType === 'industrial';
-    const hp = isMutated ? Math.round(def.maxHp * 1.8) : def.maxHp;
-    const speed = isMutated
-      ? rnd(def.speedRange[0] * 1.15, def.speedRange[1] * 1.15)
-      : rnd(def.speedRange[0], def.speedRange[1]);
-    const sc = isMutated ? def.scale * 1.14 : def.scale;
-    const r = isMutated ? Math.round(def.radius * 1.12) : def.radius;
+    const hpMult = config.enemyHpMult ?? (layout === 'industrial' ? 1.8 : 1);
+    const speedMult = config.enemySpeedMult ?? (layout === 'industrial' ? 1.15 : 1);
+    const scaleMult = config.enemyScaleMult ?? (layout === 'industrial' ? 1.14 : 1);
+    const isMutated = hpMult > 1.05;
+    const hp = Math.round(def.maxHp * hpMult);
+    const speed = rnd(def.speedRange[0] * speedMult, def.speedRange[1] * speedMult);
+    const sc = def.scale * scaleMult;
+    const r = Math.round(def.radius * (1 + (scaleMult - 1) * 0.85));
 
     enemies.push({
       id: enemies.length + 1,
@@ -607,7 +848,9 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       hp,
       maxHp: hp,
       speed,
-      detectRadius: isMutated ? def.detectRadius * 1.15 : def.detectRadius,
+      detectRadius: isMutated
+        ? def.detectRadius * Math.min(1.3, 1 + (speedMult - 1))
+        : def.detectRadius,
       alerted: false,
       hasGrowled: false,
       attackCooldown: 0,
@@ -632,37 +875,37 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       losClear: false,
       isMutated,
     });
-
   }
 
-  // Random Wildlife / Fauna (5 animals per round; lobo & leao attack the player)
+  // Biome-flavored Fauna pool (5 animals per round)
   const faunaPool: Array<{
     kind: FaunaKind;
     hp: number;
     r: number;
     speed: number;
     hostile: boolean;
-  }> = [
-    { kind: 'dog', hp: 2, r: 11, speed: 68, hostile: false },
-    { kind: 'vaca', hp: 6, r: 17, speed: 46, hostile: false },
-    { kind: 'burro', hp: 4, r: 15, speed: 56, hostile: false },
-    { kind: 'cavalo', hp: 5, r: 17, speed: 78, hostile: false },
-    { kind: 'veado', hp: 3, r: 14, speed: 84, hostile: false },
-    { kind: 'lobo', hp: 4, r: 14, speed: 146, hostile: true },
-    { kind: 'leao', hp: 6, r: 16, speed: 140, hostile: true },
-    { kind: 'iena', hp: 3, r: 13, speed: 74, hostile: false },
-    { kind: 'raposa', hp: 2, r: 11, speed: 78, hostile: false },
-  ];
-
-  const reservedGlbPropSpots: Array<[number, number, number]> = [
-    [1080, streamY - streamHalfW - 95, 62],
-    [520, streamY + streamHalfW + 95, 62],
-    [1840, 1250, 56],
-    [610, 1640, 56],
-    [560, 740, 56],
-    [1240, 1230, 56],
-    [1880, 690, 56],
-  ];
+  }> =
+    layout === 'perimeter'
+      ? [
+          { kind: 'vaca', hp: 6, r: 17, speed: 46, hostile: false },
+          { kind: 'cavalo', hp: 5, r: 17, speed: 78, hostile: false },
+          { kind: 'burro', hp: 4, r: 15, speed: 56, hostile: false },
+          { kind: 'veado', hp: 3, r: 14, speed: 84, hostile: false },
+          { kind: 'dog', hp: 2, r: 11, speed: 68, hostile: false },
+        ]
+      : layout === 'industrial'
+        ? [
+            { kind: 'dog', hp: 2, r: 11, speed: 74, hostile: false },
+            { kind: 'iena', hp: 3, r: 13, speed: 84, hostile: false },
+            { kind: 'lobo', hp: 4, r: 14, speed: 146, hostile: true },
+            { kind: 'raposa', hp: 2, r: 11, speed: 78, hostile: false },
+          ]
+        : [
+            { kind: 'lobo', hp: 5, r: 14, speed: 150, hostile: true },
+            { kind: 'leao', hp: 6, r: 16, speed: 142, hostile: true },
+            { kind: 'veado', hp: 3, r: 14, speed: 86, hostile: false },
+            { kind: 'raposa', hp: 2, r: 11, speed: 80, hostile: false },
+          ];
 
   const isCommonGroundSpotClearForFauna = (
     x: number,
@@ -675,42 +918,34 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     if (x < wallMargin || x > ww - wallMargin || y < wallMargin || y > ww - wallMargin) {
       return false;
     }
-    // Keep clear of spawn and extraction pad
     if (
       Math.hypot(x - config.spawn.x, y - config.spawn.y) < 320 ||
       Math.hypot(x - config.extraction.x, y - config.extraction.y) < config.extractionRadius + r + 70
     ) {
       return false;
     }
-    // Common ground only: exclude asphalt road + curbs, creek water/banks, and railway ballast/tracks
     if (
-      Math.abs(y - roadY) < roadHalfW + r + 24 ||
-      Math.abs(y - streamY) < streamHalfW + r + 42 ||
-      Math.abs(x - railX) < railHalfW + r + 24
+      (roadHalfW > 0 && Math.abs(y - roadY) < roadHalfW + r + 24) ||
+      (streamHalfW > 0 && Math.abs(y - streamY) < streamHalfW + r + 42) ||
+      (railHalfW > 0 && Math.abs(x - railX) < railHalfW + r + 24)
     ) {
       return false;
     }
-    // Exclude puddles
-    if (
-      puddles.some((pd) => Math.hypot(x - pd.x, y - pd.y) < Math.max(pd.rx, pd.ry) + r + 14)
-    ) {
+    if (puddles.some((pd) => Math.hypot(x - pd.x, y - pd.y) < Math.max(pd.rx, pd.ry) + r + 14)) {
       return false;
     }
-    // Exclude fires (fogueira), clutter (troncos, rubble, tires), pickups, and enemies
     if (
       fires.some((f) => Math.hypot(x - f.x, y - f.y) < f.radius + r + 32) ||
       clutter.some((cl) => Math.hypot(x - cl.x, y - cl.y) < cl.r + r + 28) ||
       pickups.some((pk) => Math.hypot(x - pk.x, y - pk.y) < r + 32) ||
       enemies.some((e) => Math.hypot(x - e.x, y - e.y) < e.r + r + 52) ||
-      reservedGlbPropSpots.some(([px, py, pr]) => Math.hypot(x - px, y - py) < pr + r)
+      onLandmark(x, y, r + 24)
     ) {
       return false;
     }
-    // Exclude other animals already spawned
     if (existingFauna.some((f) => Math.hypot(x - f.x, y - f.y) < f.r + r + minFaunaGap)) {
       return false;
     }
-    // Exclude all world obstacles (buildings + porches, crates, vehicles, fences, silos, trees, rocks, poles, barrels)
     const blocked = obstacles.some((o) => {
       if (o.type === 'building') {
         return Math.abs(x - o.x) < o.hw + r + 38 && Math.abs(y - o.y) < o.hd + r + 48;
@@ -788,7 +1023,8 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
 
   // Screen-space weather particles (rain / snow)
   const weatherDrops: WeatherDrop[] = [];
-  const dropCount = weather === 'heavy_rain' ? 220 : weather === 'snow' ? 160 : weather === 'drizzle' ? 95 : 0;
+  const dropCount =
+    weather === 'heavy_rain' ? 220 : weather === 'snow' ? 160 : weather === 'drizzle' ? 95 : 0;
   for (let i = 0; i < dropCount; i++) {
     weatherDrops.push({
       x: R(),

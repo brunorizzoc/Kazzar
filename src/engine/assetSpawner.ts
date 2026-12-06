@@ -283,9 +283,12 @@ export async function spawnAsset(
       occludableAssets.push({ group, wx, wz, materials });
     }
 
-    // Exceção de passagem: milharal, calcada e fogueira não bloqueiam movimento
+    // Exceção de passagem: milharal, tomateiro, calcada e fogueira não bloqueiam movimento
     const isPassThrough =
-      baseKey === 'milharal' || baseKey === 'calcada' || baseKey === 'fogueira';
+      baseKey === 'milharal' ||
+      baseKey === 'tomateiro' ||
+      baseKey === 'calcada' ||
+      baseKey === 'fogueira';
 
     if (obstacles && opts.solid !== false && !isPassThrough) {
       const center = new THREE.Vector3();

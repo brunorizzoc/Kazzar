@@ -541,9 +541,10 @@ export function buildWorldScene(
   const root = new THREE.Group();
   const S = WORLD_SCALE;
   const ww = world.config.worldSize;
-  const worldMeters = ww * S; // 120m
-  const extentMeters = 260; // extends well beyond playable sector into fog
-  const isSnow = world.weather === 'snow';
+  const worldMeters = ww * S; // 120m - 140m+
+  const extentMeters = Math.max(260, worldMeters + 120); // extends well beyond playable sector into fog
+  const layout = world.config.layoutType ?? 'perimeter';
+  const isSnow = world.weather === 'snow' || layout === 'hydro_plant';
   const isWet = world.weather === 'drizzle' || world.weather === 'heavy_rain';
 
   const disposables: Array<{ dispose: () => void }> = [];
@@ -559,15 +560,16 @@ export function buildWorldScene(
   const terrainGeo = track(new THREE.PlaneGeometry(extentMeters, extentMeters, 110, 110));
   terrainGeo.rotateX(-Math.PI / 2);
 
+  const hasStream = world.streamHalfW > 0;
   const streamZ = world.streamY * S;
   const streamHalfZM = world.streamHalfW * S;
   const posAttr = terrainGeo.attributes.position;
   for (let i = 0; i < posAttr.count; i++) {
     const vx = posAttr.getX(i) + worldMeters * 0.5;
     const vz = posAttr.getZ(i) + worldMeters * 0.5;
-    const distStream = Math.abs(vz - streamZ);
+    const distStream = hasStream ? Math.abs(vz - streamZ) : 9999;
     let vy = 0;
-    if (distStream < streamHalfZM + 1.2) {
+    if (hasStream && distStream < streamHalfZM + 1.2) {
       const t = Math.max(0, 1 - distStream / (streamHalfZM + 1.2));
       vy = -0.38 * (t * t);
     } else {
@@ -720,26 +722,28 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     };
   };
 
-  const waterGeo = track(new THREE.PlaneGeometry(extentMeters, streamHalfZM * 2.05, 64, 16));
-  waterGeo.rotateX(-Math.PI / 2);
-  const waterMat = track(
-    new THREE.MeshStandardMaterial({
-      color: isSnow ? 0x3b4d54 : 0x243638,
-      roughness: 0.72,
-      metalness: 0.08,
-      normalMap: libs.waterNormal,
-      normalScale: new THREE.Vector2(0.95, 0.95),
-      roughnessMap: libs.waterRoughness,
-      envMapIntensity: 0.54,
-      transparent: true,
-      opacity: 0.94,
-    }),
-  );
-  applyOutdoorWaterShader(waterMat, false);
-  const waterMesh = new THREE.Mesh(waterGeo, waterMat);
-  waterMesh.position.set(worldMeters * 0.5, -0.09, streamZ);
-  waterMesh.receiveShadow = true;
-  root.add(waterMesh);
+  if (hasStream) {
+    const waterGeo = track(new THREE.PlaneGeometry(extentMeters, streamHalfZM * 2.05, 64, 16));
+    waterGeo.rotateX(-Math.PI / 2);
+    const waterMat = track(
+      new THREE.MeshStandardMaterial({
+        color: isSnow ? 0x3b4d54 : 0x243638,
+        roughness: 0.72,
+        metalness: 0.08,
+        normalMap: libs.waterNormal,
+        normalScale: new THREE.Vector2(0.95, 0.95),
+        roughnessMap: libs.waterRoughness,
+        envMapIntensity: 0.54,
+        transparent: true,
+        opacity: 0.94,
+      }),
+    );
+    applyOutdoorWaterShader(waterMat, false);
+    const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+    waterMesh.position.set(worldMeters * 0.5, -0.09, streamZ);
+    waterMesh.receiveShadow = true;
+    root.add(waterMesh);
+  }
 
   // 3. Muddy Rain Puddles (roughness variation, edge transparency fade & raindrop micro-ripples)
   const puddleMat = track(
@@ -771,34 +775,8 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     root.add(m);
   }
 
-  // 4. Cracked Asphalt Street + Curbs + Faded Center Markings
-  const roadZ = world.roadY * S;
-  const roadW = world.roadHalfW * 2 * S;
-  const asphaltColor = isSnow ? 0x9aa4ac : isWet ? 0x848c8e : 0xb2b4ae;
-  libs.asphalt.map.repeat.set(16, 1.5);
-  libs.asphalt.bumpMap.repeat.set(16, 1.5);
-  libs.asphalt.roughnessMap.repeat.set(16, 1.5);
-  const asphaltMat = track(
-    new THREE.MeshStandardMaterial({
-      color: asphaltColor,
-      map: libs.asphalt.map,
-      bumpMap: libs.asphalt.bumpMap,
-      bumpScale: 0.08,
-      roughnessMap: libs.asphalt.roughnessMap,
-      roughness: isWet ? 0.48 : 0.9,
-      metalness: 0.04,
-      envMapIntensity: isWet ? 0.85 : 0.4,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-    }),
-  );
-  const roadGeo = track(new THREE.PlaneGeometry(extentMeters, roadW));
-  roadGeo.rotateX(-Math.PI / 2);
-  const roadMesh = new THREE.Mesh(roadGeo, asphaltMat);
-  roadMesh.position.set(worldMeters * 0.5, 0.022, roadZ);
-  roadMesh.receiveShadow = true;
-  root.add(roadMesh);
-
+  // 4. Shared Structural Materials + Cracked Asphalt Street + Curbs + Markings
+  const dummy = new THREE.Object3D();
   const concreteMat = track(
     new THREE.MeshStandardMaterial({
       color: isSnow ? 0x9aa2a6 : 0x8a877e,
@@ -810,48 +788,6 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       metalness: 0.04,
     }),
   );
-  const curbGeo = track(new THREE.BoxGeometry(extentMeters, 0.14, 0.34));
-  for (const side of [-1, 1]) {
-    const curb = new THREE.Mesh(curbGeo, concreteMat);
-    curb.position.set(worldMeters * 0.5, 0.05, roadZ + side * (roadW * 0.5 + 0.17));
-    curb.castShadow = true;
-    curb.receiveShadow = true;
-    root.add(curb);
-  }
-
-  const stripeGeo = track(new THREE.BoxGeometry(1.7, 0.015, 0.14));
-  const stripeMat = track(new THREE.MeshStandardMaterial({ color: 0xb69642, roughness: 0.88 }));
-  const stripeCount = Math.floor(worldMeters / 4);
-  const stripes = new THREE.InstancedMesh(stripeGeo, stripeMat, stripeCount);
-  const dummy = new THREE.Object3D();
-  for (let i = 0; i < stripeCount; i++) {
-    dummy.position.set(2 + i * 4, 0.032, roadZ);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    stripes.setMatrixAt(i, dummy.matrix);
-  }
-  stripes.receiveShadow = true;
-  stripes.computeBoundingSphere();
-  root.add(stripes);
-
-  // 5. Railway Line (gravel ballast + instanced wood sleepers + twin steel rails)
-  const railX = world.railX * S;
-  const ballastGeo = track(new THREE.BoxGeometry(world.railHalfW * 2 * S, 0.09, worldMeters));
-  const ballastMat = track(
-    new THREE.MeshStandardMaterial({
-      color: isSnow ? 0x7e8284 : 0x5c574e,
-      map: libs.groundDetail.map,
-      bumpMap: libs.groundDetail.bumpMap,
-      bumpScale: 0.09,
-      roughness: 0.95,
-    }),
-  );
-  const ballast = new THREE.Mesh(ballastGeo, ballastMat);
-  ballast.position.set(railX, 0.02, worldMeters * 0.5);
-  ballast.receiveShadow = true;
-  root.add(ballast);
-
   const woodMat = track(
     new THREE.MeshStandardMaterial({
       color: 0x8e7254,
@@ -863,23 +799,6 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       metalness: 0.04,
     }),
   );
-  const sleeperGeo = track(new THREE.BoxGeometry(2.1, 0.1, 0.34));
-  const sleeperCount = Math.floor(worldMeters / 1.1);
-  const sleepers = new THREE.InstancedMesh(sleeperGeo, woodMat, sleeperCount);
-  for (let i = 0; i < sleeperCount; i++) {
-    const sz = 0.6 + i * 1.1;
-    const onStream = Math.abs(sz - streamZ) < streamHalfZM + 0.6;
-    dummy.position.set(railX, onStream ? 0.19 : 0.08, sz);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    sleepers.setMatrixAt(i, dummy.matrix);
-  }
-  sleepers.castShadow = true;
-  sleepers.receiveShadow = true;
-  sleepers.computeBoundingSphere();
-  root.add(sleepers);
-
   const steelMat = track(
     new THREE.MeshStandardMaterial({
       color: 0x8b9296,
@@ -889,12 +808,105 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       metalness: 0.78,
     }),
   );
-  const railGeo = track(new THREE.BoxGeometry(0.11, 0.14, extentMeters));
-  for (const off of [-0.66, 0.66]) {
-    const rail = new THREE.Mesh(railGeo, steelMat);
-    rail.position.set(railX + off, 0.16, worldMeters * 0.5);
-    rail.castShadow = true;
-    root.add(rail);
+
+  const hasRoad = world.roadHalfW > 0;
+  const roadZ = world.roadY * S;
+  const roadW = world.roadHalfW * 2 * S;
+  if (hasRoad) {
+    const asphaltColor = isSnow ? 0x9aa4ac : isWet ? 0x848c8e : 0xb2b4ae;
+    libs.asphalt.map.repeat.set(16, 1.5);
+    libs.asphalt.bumpMap.repeat.set(16, 1.5);
+    libs.asphalt.roughnessMap.repeat.set(16, 1.5);
+    const asphaltMat = track(
+      new THREE.MeshStandardMaterial({
+        color: asphaltColor,
+        map: libs.asphalt.map,
+        bumpMap: libs.asphalt.bumpMap,
+        bumpScale: 0.08,
+        roughnessMap: libs.asphalt.roughnessMap,
+        roughness: isWet ? 0.48 : 0.9,
+        metalness: 0.04,
+        envMapIntensity: isWet ? 0.85 : 0.4,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
+    );
+    const roadGeo = track(new THREE.PlaneGeometry(extentMeters, roadW));
+    roadGeo.rotateX(-Math.PI / 2);
+    const roadMesh = new THREE.Mesh(roadGeo, asphaltMat);
+    roadMesh.position.set(worldMeters * 0.5, 0.022, roadZ);
+    roadMesh.receiveShadow = true;
+    root.add(roadMesh);
+
+    const curbGeo = track(new THREE.BoxGeometry(extentMeters, 0.14, 0.34));
+    for (const side of [-1, 1]) {
+      const curb = new THREE.Mesh(curbGeo, concreteMat);
+      curb.position.set(worldMeters * 0.5, 0.05, roadZ + side * (roadW * 0.5 + 0.17));
+      curb.castShadow = true;
+      curb.receiveShadow = true;
+      root.add(curb);
+    }
+
+    const stripeGeo = track(new THREE.BoxGeometry(1.7, 0.015, 0.14));
+    const stripeMat = track(new THREE.MeshStandardMaterial({ color: 0xb69642, roughness: 0.88 }));
+    const stripeCount = Math.floor(worldMeters / 4);
+    const stripes = new THREE.InstancedMesh(stripeGeo, stripeMat, stripeCount);
+    for (let i = 0; i < stripeCount; i++) {
+      dummy.position.set(2 + i * 4, 0.032, roadZ);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      stripes.setMatrixAt(i, dummy.matrix);
+    }
+    stripes.receiveShadow = true;
+    stripes.computeBoundingSphere();
+    root.add(stripes);
+  }
+
+  // 5. Railway Line (gravel ballast + instanced wood sleepers + twin steel rails)
+  const hasRail = world.railHalfW > 0;
+  const railX = world.railX * S;
+  const railHalfXM = world.railHalfW * S;
+  if (hasRail) {
+    const ballastGeo = track(new THREE.BoxGeometry(world.railHalfW * 2 * S, 0.09, worldMeters));
+    const ballastMat = track(
+      new THREE.MeshStandardMaterial({
+        color: isSnow ? 0x7e8284 : 0x5c574e,
+        map: libs.groundDetail.map,
+        bumpMap: libs.groundDetail.bumpMap,
+        bumpScale: 0.09,
+        roughness: 0.95,
+      }),
+    );
+    const ballast = new THREE.Mesh(ballastGeo, ballastMat);
+    ballast.position.set(railX, 0.02, worldMeters * 0.5);
+    ballast.receiveShadow = true;
+    root.add(ballast);
+
+    const sleeperGeo = track(new THREE.BoxGeometry(2.1, 0.1, 0.34));
+    const sleeperCount = Math.floor(worldMeters / 1.1);
+    const sleepers = new THREE.InstancedMesh(sleeperGeo, woodMat, sleeperCount);
+    for (let i = 0; i < sleeperCount; i++) {
+      const sz = 0.6 + i * 1.1;
+      const onStream = hasStream && Math.abs(sz - streamZ) < streamHalfZM + 0.6;
+      dummy.position.set(railX, onStream ? 0.19 : 0.08, sz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      sleepers.setMatrixAt(i, dummy.matrix);
+    }
+    sleepers.castShadow = true;
+    sleepers.receiveShadow = true;
+    sleepers.computeBoundingSphere();
+    root.add(sleepers);
+
+    const railGeo = track(new THREE.BoxGeometry(0.11, 0.14, extentMeters));
+    for (const off of [-0.66, 0.66]) {
+      const rail = new THREE.Mesh(railGeo, steelMat);
+      rail.position.set(railX + off, 0.16, worldMeters * 0.5);
+      rail.castShadow = true;
+      root.add(rail);
+    }
   }
 
   // 6. Bridges over the Creek
@@ -1162,7 +1174,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     buildings.push({ data: b, roofGroup, roofMaterials, frontMaterials });
   }
 
-  // 8. GLB Catalog Trees (Blended across all 9 variations: arvore 1..3, arvoremorta 1..4, coqueiro 1..2)
+  // 8. Biome-appropriate GLB Trees (zero tropical palm trees on snow/industrial yards)
   const trees: TreeRig[] = [];
   let treeIdx = 0;
   for (const o of world.obstacles) {
@@ -1173,10 +1185,21 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     root.add(tGroup);
 
     const mixSeed = treeIdx++ + Math.floor(t.seed);
+    const treeCategory =
+      layout === 'industrial'
+        ? 'arvoremorta'
+        : layout === 'hydro_plant'
+          ? treeIdx % 3 === 0
+            ? 'arvore'
+            : 'arvoremorta'
+          : treeIdx % 6 === 0
+            ? 'arvoremorta'
+            : 'arvore';
+
     spawnAsset(
       tGroup,
       null,
-      'arvore_mista',
+      treeCategory,
       { x: 0, y: 0, z: 0 },
       {
         scale: t.scale,
@@ -1635,7 +1658,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     root.add(cg);
   }
 
-  // Extra GLB Props (caixadagua near creek, cerca.glb, street signs, carrocas, floating bote)
+  // Extra Biome-Exclusive GLB Landmarks & Props
   const isPropSpotClear = (px: number, py: number, margin: number): boolean => {
     if (
       Math.hypot(px - world.config.spawn.x, py - world.config.spawn.y) < 160 ||
@@ -1651,141 +1674,239 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       const or = 'r' in o ? o.r : Math.max(o.hw, o.hd);
       if (Math.hypot(px - o.x, py - o.y) < or + margin) return false;
     }
+    for (const e of world.enemies) {
+      if (Math.hypot(px - e.x, py - e.y) < e.r + margin + 20) return false;
+    }
     for (const f of world.fauna) {
       if (Math.hypot(px - f.x, py - f.y) < f.r + margin + 24) return false;
     }
     return true;
   };
 
-  // Water tank near creek (caixadagua.glb)
-  const waterTankSpots = [
-    { x: 1080, y: world.streamY - world.streamHalfW - 95, rot: 0.2 },
-    { x: 520, y: world.streamY + world.streamHalfW + 95, rot: -0.3 },
-  ];
-  for (const wt of waterTankSpots) {
-    if (isPropSpotClear(wt.x, wt.y, 44)) {
-      spawnAsset(root, world.obstacles, 'caixadagua', { x: wt.x, y: wt.y }, { rot: wt.rot });
-      break;
-    }
-  }
-
-  // Extra GLB wooden fences (cerca.glb) alongside procedural fences
-  const extraGlbFences = [
-    { x: 650, y: world.roadY - world.roadHalfW - 26, rot: 0 },
-    { x: 1475, y: world.roadY + world.roadHalfW + 26, rot: 0 },
-    { x: 1840, y: 1250, rot: Math.PI / 2 },
-    { x: 610, y: 1640, rot: 0.25 },
-  ];
-  for (const ef of extraGlbFences) {
-    if (isPropSpotClear(ef.x, ef.y, 34)) {
-      spawnAsset(root, world.obstacles, 'cerca', { x: ef.x, y: ef.y }, { rot: ef.rot });
-    }
-  }
-
-  // Street signs on the road edges (placaatencao.glb & placapare.glb)
-  const signSpots: Array<{ kind: string; x: number; y: number; rot: number }> = [
-    { kind: 'placapare', x: world.railX - 62, y: world.roadY + world.roadHalfW + 14, rot: Math.PI / 2 },
-    { kind: 'placapare', x: world.railX + 62, y: world.roadY - world.roadHalfW - 14, rot: -Math.PI / 2 },
-    { kind: 'placaatencao', x: 705, y: world.roadY + world.roadHalfW + 14, rot: 0 },
-    { kind: 'placaatencao', x: 1120, y: world.roadY - world.roadHalfW - 14, rot: Math.PI },
-  ];
-  for (const sg of signSpots) {
-    if (isPropSpotClear(sg.x, sg.y, 18)) {
-      spawnAsset(root, world.obstacles, sg.kind, { x: sg.x, y: sg.y }, { rot: sg.rot });
-    }
-  }
-
-  // Wooden carts (carroca1/2.glb)
-  const cartSpots = [
-    { x: 560, y: 740, rot: 0.65, seed: 0 },
-    { x: 1240, y: 1230, rot: -0.4, seed: 1 },
-    { x: 1880, y: 690, rot: 1.05, seed: 2 },
-  ];
-  for (const cs of cartSpots) {
-    if (isPropSpotClear(cs.x, cs.y, 36)) {
-      spawnAsset(root, world.obstacles, 'carroca', { x: cs.x, y: cs.y }, { rot: cs.rot, seed: cs.seed });
-    }
-  }
-
-  // Floating boat (bote.glb) bobbing in the creek water
   const floatingProps: FloatingProp[] = [];
-  spawnAsset(
-    root,
-    null,
-    'bote',
-    { x: 1140, y: world.streamY, z: -0.14 },
-    { rot: 0.38 },
-  ).then((res) => {
-    if (res) {
-      floatingProps.push({
-        group: res.group,
-        baseY: res.group.position.y,
-        seed: 1.7,
-      });
-    }
-  });
 
-  // Sector 02: Industrial Complex & Railway Freight Yard specific GLB Assets
-  if (world.config.layoutType === 'industrial') {
-    // Railway train composition on tracks (locomotiva + wagons)
-    spawnAsset(
-      root,
-      world.obstacles,
-      'locomotiva',
-      { x: world.railX, y: 780 },
-      { rot: Math.PI / 2 },
-    );
-    spawnAsset(
-      root,
-      world.obstacles,
-      'vagao',
-      { x: world.railX, y: 1080 },
-      { rot: Math.PI / 2, seed: 1 },
-    );
-    spawnAsset(
-      root,
-      world.obstacles,
-      'vagao',
-      { x: world.railX, y: 1780 },
-      { rot: Math.PI / 2, seed: 3 },
-    );
-
-    // Industrial rail and crossing semaphores
-    const semaphores = [
-      { x: world.railX - 58, y: world.roadY + world.roadHalfW + 18, rot: 0 },
-      { x: world.railX + 58, y: world.roadY - world.roadHalfW - 18, rot: Math.PI },
-      { x: world.railX - 58, y: 1240, rot: Math.PI / 2 },
+  if (layout === 'perimeter') {
+    // Sector 01 — Rural Quarantine & Farmlands (barns, windmill, well, cornfields, tomato patches, wooden carts, creek rowboat)
+    const ruralStructures: Array<{ kind: string; x: number; y: number; rot: number; seed?: number }> = [
+      { kind: 'celeiro', x: 1120, y: 1080, rot: 0 },
+      { kind: 'celeirofechado', x: 1680, y: 1180, rot: Math.PI / 2 },
+      { kind: 'casafechada', x: 620, y: 1220, rot: -0.2 },
+      { kind: 'casafechada', x: 1760, y: 520, rot: Math.PI },
+      { kind: 'moinho', x: 1240, y: 480, rot: 0.35 },
+      { kind: 'poco', x: 960, y: 1420, rot: 0.15 },
     ];
-    for (const sm of semaphores) {
-      if (isPropSpotClear(sm.x, sm.y, 16)) {
-        spawnAsset(root, world.obstacles, 'semaforo', { x: sm.x, y: sm.y }, { rot: sm.rot });
+    for (const rs of ruralStructures) {
+      spawnAsset(root, world.obstacles, rs.kind, { x: rs.x, y: rs.y }, { rot: rs.rot, seed: rs.seed });
+    }
+
+    // Pass-through cornfields (milharal1-5) & tomato garden rows (tomateiro)
+    const cornCenters = [
+      { cx: 560, cy: 2040 },
+      { cx: 1420, cy: 2040 },
+      { cx: 1260, cy: 910 },
+    ];
+    cornCenters.forEach((cc, cIdx) => {
+      for (let gx = -1; gx <= 1; gx++) {
+        for (let gy = -1; gy <= 1; gy++) {
+          spawnAsset(
+            root,
+            null,
+            'milharal',
+            { x: cc.cx + gx * 46, y: cc.cy + gy * 46 },
+            { rot: (gx + gy + cIdx) * 0.6, seed: cIdx * 11 + gx * 3 + gy },
+          );
+        }
+      }
+    });
+
+    const tomatoPatches = [
+      { x: 890, y: 1400 },
+      { x: 930, y: 1460 },
+      { x: 1180, y: 1180 },
+      { x: 1230, y: 1220 },
+    ];
+    tomatoPatches.forEach((tp, idx) => {
+      spawnAsset(root, null, 'tomateiro', tp, { rot: idx * 0.8 });
+    });
+
+    const ruralProps: Array<{ kind: string; x: number; y: number; rot: number; margin: number; seed?: number }> = [
+      { kind: 'carroca', x: 560, y: 660, rot: 0.65, margin: 36, seed: 0 },
+      { kind: 'carroca', x: 1190, y: 1200, rot: -0.4, margin: 36, seed: 1 },
+      { kind: 'carroca', x: 1860, y: 670, rot: 1.05, margin: 36, seed: 2 },
+      { kind: 'bike', x: 670, y: 1265, rot: 0.9, margin: 22 },
+      { kind: 'bike', x: 1710, y: 565, rot: -0.6, margin: 22 },
+      { kind: 'banco', x: 900, y: 1370, rot: 0.2, margin: 20, seed: 0 },
+      { kind: 'banco', x: 1240, y: 540, rot: 1.4, margin: 20, seed: 1 },
+      { kind: 'bau', x: 1065, y: 1125, rot: 0.1, margin: 20, seed: 0 },
+      { kind: 'bau', x: 1625, y: 1215, rot: -0.3, margin: 20, seed: 1 },
+      { kind: 'cerca', x: 640, y: world.roadY - world.roadHalfW - 26, rot: 0, margin: 30 },
+      { kind: 'cerca', x: 1480, y: world.roadY + world.roadHalfW + 26, rot: 0, margin: 30 },
+      { kind: 'cerca', x: 610, y: 1640, rot: 0.25, margin: 30 },
+      { kind: 'placaatencao', x: 740, y: world.roadY + world.roadHalfW + 14, rot: 0, margin: 18 },
+      { kind: 'placapare', x: 1660, y: world.roadY - world.roadHalfW - 14, rot: Math.PI, margin: 18 },
+    ];
+    for (const rp of ruralProps) {
+      if (isPropSpotClear(rp.x, rp.y, rp.margin)) {
+        spawnAsset(root, world.obstacles, rp.kind, { x: rp.x, y: rp.y }, { rot: rp.rot, seed: rp.seed });
       }
     }
 
-    // Industrial elevated water tank & factory buildings
-    if (isPropSpotClear(world.railX - 140, 1540, 48)) {
+    if (hasStream) {
       spawnAsset(
         root,
-        world.obstacles,
-        'caixadagua',
-        { x: world.railX - 140, y: 1540 },
-        { rot: 0.4 },
-      );
+        null,
+        'bote',
+        { x: 1180, y: world.streamY, z: -0.14 },
+        { rot: 0.38 },
+      ).then((res) => {
+        if (res) {
+          floatingProps.push({
+            group: res.group,
+            baseY: res.group.position.y,
+            seed: 1.7,
+          });
+        }
+      });
     }
-    const industrialBuildings = [
-      { x: 740, y: 580, rot: 0, seed: 1 },
-      { x: 1980, y: 720, rot: Math.PI / 2, seed: 2 },
-      { x: 620, y: 1820, rot: -Math.PI / 2, seed: 3 },
+  } else if (layout === 'industrial') {
+    // Sector 02 — Industrial Complex & Central Freight Yard (locomotive + train cars, urban blocks, sidewalks, semaphores, water tower)
+    const trainFormation: Array<{ kind: string; y: number; seed?: number }> = [
+      { kind: 'locomotiva', y: 680 },
+      { kind: 'vagao', y: 890, seed: 0 },
+      { kind: 'vagao', y: 1090, seed: 1 },
+      { kind: 'trem', y: 1460 },
+      { kind: 'vagao', y: 1990, seed: 2 },
+      { kind: 'vagao', y: 2190, seed: 4 },
     ];
-    for (const ib of industrialBuildings) {
-      if (isPropSpotClear(ib.x, ib.y, 72)) {
+    for (const tc of trainFormation) {
+      spawnAsset(root, world.obstacles, tc.kind, { x: world.railX, y: tc.y }, { rot: Math.PI / 2, seed: tc.seed });
+    }
+
+    const industrialBlocks = [
+      { x: 680, y: 560, rot: 0, seed: 0 },
+      { x: 1960, y: 660, rot: Math.PI / 2, seed: 1 },
+      { x: 640, y: 1220, rot: -Math.PI / 2, seed: 2 },
+      { x: 1960, y: 1340, rot: Math.PI, seed: 3 },
+      { x: 720, y: 2140, rot: 0, seed: 1 },
+      { x: 1880, y: 2140, rot: Math.PI / 2, seed: 2 },
+    ];
+    for (const ib of industrialBlocks) {
+      spawnAsset(root, world.obstacles, 'prediofechado', { x: ib.x, y: ib.y }, { rot: ib.rot, seed: ib.seed });
+    }
+
+    spawnAsset(root, world.obstacles, 'caixadagua', { x: world.railX - 150, y: 1420 }, { rot: 0.4 });
+
+    // Sidewalks lining the wide southern industrial avenue (pass-through)
+    const sidewalkXs = [440, 680, 920, 1520, 1760, 2000, 2240];
+    sidewalkXs.forEach((sx, idx) => {
+      spawnAsset(
+        root,
+        null,
+        'calcada',
+        { x: sx, y: world.roadY - world.roadHalfW - 22 },
+        { rot: 0, seed: idx },
+      );
+      spawnAsset(
+        root,
+        null,
+        'calcada',
+        { x: sx, y: world.roadY + world.roadHalfW + 22 },
+        { rot: Math.PI, seed: idx + 1 },
+      );
+    });
+
+    const industrialProps: Array<{ kind: string; x: number; y: number; rot: number; margin: number; seed?: number }> = [
+      { kind: 'semaforo', x: world.railX - 64, y: world.roadY + world.roadHalfW + 18, rot: 0, margin: 16 },
+      { kind: 'semaforo', x: world.railX + 64, y: world.roadY - world.roadHalfW - 18, rot: Math.PI, margin: 16 },
+      { kind: 'semaforo', x: 760, y: world.roadY + world.roadHalfW + 18, rot: 0, margin: 16 },
+      { kind: 'semaforo', x: 1880, y: world.roadY - world.roadHalfW - 18, rot: Math.PI, margin: 16 },
+      { kind: 'placapare', x: world.railX - 88, y: world.roadY - world.roadHalfW - 14, rot: -Math.PI / 2, margin: 16 },
+      { kind: 'placapare', x: world.railX + 88, y: world.roadY + world.roadHalfW + 14, rot: Math.PI / 2, margin: 16 },
+      { kind: 'placaatencao', x: 1120, y: world.roadY + world.roadHalfW + 14, rot: 0, margin: 16 },
+      { kind: 'placaatencao', x: 1500, y: world.roadY - world.roadHalfW - 14, rot: Math.PI, margin: 16 },
+      { kind: 'bau', x: 640, y: 1140, rot: 0.2, margin: 20, seed: 0 },
+      { kind: 'bau', x: 1920, y: 1260, rot: -0.4, margin: 20, seed: 1 },
+      { kind: 'banco', x: 720, y: world.roadY - world.roadHalfW - 26, rot: 0, margin: 18, seed: 0 },
+      { kind: 'banco', x: 1820, y: world.roadY + world.roadHalfW + 26, rot: Math.PI, margin: 18, seed: 1 },
+      { kind: 'cerca', x: world.railX + 110, y: 640, rot: Math.PI / 2, margin: 30 },
+    ];
+    for (const ip of industrialProps) {
+      if (isPropSpotClear(ip.x, ip.y, ip.margin)) {
+        spawnAsset(root, world.obstacles, ip.kind, { x: ip.x, y: ip.y }, { rot: ip.rot, seed: ip.seed });
+      }
+    }
+  } else if (layout === 'hydro_plant') {
+    // Sector 03 — Hydroelectric Plant & Frozen Dam (surge towers, turbine halls, guardhouses, 4 canal vessels + lifeboats)
+    const hydroTowers = [
+      { x: 660, y: 1140, rot: 0.25 },
+      { x: 1420, y: 1140, rot: -0.4 },
+      { x: 2120, y: 1140, rot: 0.7 },
+      { x: 1380, y: 1680, rot: 0.1 },
+    ];
+    for (const ht of hydroTowers) {
+      spawnAsset(root, world.obstacles, 'caixadagua', { x: ht.x, y: ht.y }, { rot: ht.rot });
+    }
+
+    const turbineHalls = [
+      { x: 820, y: 760, rot: 0, seed: 0 },
+      { x: 1960, y: 760, rot: Math.PI / 2, seed: 1 },
+      { x: 620, y: 2020, rot: -Math.PI / 2, seed: 2 },
+      { x: 1320, y: 2120, rot: Math.PI, seed: 3 },
+      { x: 2140, y: 2060, rot: 0, seed: 1 },
+    ];
+    for (const th of turbineHalls) {
+      spawnAsset(root, world.obstacles, 'prediofechado', { x: th.x, y: th.y }, { rot: th.rot, seed: th.seed });
+    }
+
+    spawnAsset(root, world.obstacles, 'casafechada', { x: 980, y: 1680 }, { rot: Math.PI / 2 });
+    spawnAsset(root, world.obstacles, 'casafechada', { x: 1820, y: 1680 }, { rot: -Math.PI / 2 });
+
+    const hydroProps: Array<{ kind: string; x: number; y: number; rot: number; margin: number; seed?: number }> = [
+      { kind: 'poco', x: 1540, y: 1120, rot: 0.2, margin: 30 },
+      { kind: 'bau', x: 540, y: 1185, rot: 0.1, margin: 20, seed: 0 },
+      { kind: 'bau', x: 1140, y: 1640, rot: -0.2, margin: 20, seed: 1 },
+      { kind: 'bau', x: 1740, y: 1185, rot: 0.4, margin: 20, seed: 0 },
+      { kind: 'bau', x: 2340, y: 1640, rot: -0.3, margin: 20, seed: 1 },
+      { kind: 'banco', x: 820, y: world.roadY + world.roadHalfW + 22, rot: 0, margin: 20, seed: 0 },
+      { kind: 'banco', x: 1960, y: world.roadY + world.roadHalfW + 22, rot: 0, margin: 20, seed: 1 },
+      { kind: 'placaatencao', x: 430, y: 1210, rot: 0, margin: 16 },
+      { kind: 'placaatencao', x: 1630, y: 1210, rot: 0, margin: 16 },
+      { kind: 'placapare', x: 1125, y: 1615, rot: Math.PI, margin: 16 },
+      { kind: 'cerca', x: 920, y: 1190, rot: 0, margin: 28 },
+      { kind: 'cerca', x: 1860, y: 1190, rot: 0, margin: 28 },
+    ];
+    for (const hp of hydroProps) {
+      if (isPropSpotClear(hp.x, hp.y, hp.margin)) {
+        spawnAsset(root, world.obstacles, hp.kind, { x: hp.x, y: hp.y }, { rot: hp.rot, seed: hp.seed });
+      }
+    }
+
+    // Vessels anchored cleanly between the 4 dam bridges (bridges at x = 480, 1080, 1680, 2280)
+    if (hasStream) {
+      const fleet: Array<{ kind: 'barco' | 'bote'; x: number; y: number; rot: number; seed: number }> = [
+        { kind: 'barco', x: 220, y: world.streamY + 12, rot: 0.2, seed: 1 },
+        { kind: 'barco', x: 780, y: world.streamY - 14, rot: -0.25, seed: 2 },
+        { kind: 'barco', x: 1380, y: world.streamY + 18, rot: 0.18, seed: 3 },
+        { kind: 'barco', x: 1980, y: world.streamY - 12, rot: -0.22, seed: 4 },
+        { kind: 'bote', x: 2540, y: world.streamY + 10, rot: 0.42, seed: 5 },
+        { kind: 'bote', x: 840, y: world.streamY + 48, rot: -0.35, seed: 6 },
+      ];
+      for (const ship of fleet) {
         spawnAsset(
           root,
-          world.obstacles,
-          'prediofechado',
-          { x: ib.x, y: ib.y },
-          { rot: ib.rot, seed: ib.seed },
-        );
+          null,
+          ship.kind,
+          { x: ship.x, y: ship.y, z: -0.14 },
+          { rot: ship.rot, seed: ship.seed },
+        ).then((res) => {
+          if (res) {
+            floatingProps.push({
+              group: res.group,
+              baseY: res.group.position.y,
+              seed: ship.seed * 0.9,
+            });
+          }
+        });
       }
     }
   }
@@ -1857,24 +1978,28 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     root.add(fencePostInst, fenceRailInst);
   }
 
-  // Instanced undergrowth / low scrub grass tufts (vegetação rasteira)
+  // Instanced undergrowth / low scrub grass tufts (biome-specific density & color)
   const tuftGeo = track(new THREE.ConeGeometry(0.24, 0.55, 4));
   tuftGeo.translate(0, 0.25, 0);
   const tuftMat = track(
     new THREE.MeshStandardMaterial({
-      color: isSnow ? 0x9aa4a0 : 0x5c683d,
+      color: isSnow ? 0x9aa8b0 : layout === 'industrial' ? 0x3e4236 : 0x5c683d,
       roughness: 0.92,
     }),
   );
   const tuftRng = createRng(9123);
-  const tuftCount = 360;
+  const tuftCount = layout === 'industrial' ? 140 : layout === 'hydro_plant' ? 280 : 360;
   const tufts = new THREE.InstancedMesh(tuftGeo, tuftMat, tuftCount);
   const cTmp = new THREE.Color();
   let placedTufts = 0;
-  for (let i = 0; i < 900 && placedTufts < tuftCount; i++) {
+  for (let i = 0; i < 950 && placedTufts < tuftCount; i++) {
     const wx = 4 + tuftRng() * (worldMeters - 8);
     const wz = 4 + tuftRng() * (worldMeters - 8);
-    if (Math.abs(wz - roadZ) < roadW * 0.6 || Math.abs(wz - streamZ) < streamHalfZM + 1.5) {
+    if (
+      (hasRoad && Math.abs(wz - roadZ) < roadW * 0.6) ||
+      (hasStream && Math.abs(wz - streamZ) < streamHalfZM + 1.5) ||
+      (hasRail && Math.abs(wx - railX) < railHalfXM + 1.2)
+    ) {
       continue;
     }
     dummy.position.set(wx, 0, wz);
@@ -1883,7 +2008,13 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     dummy.scale.set(sc, sc * (0.7 + tuftRng() * 0.6), sc);
     dummy.updateMatrix();
     tufts.setMatrixAt(placedTufts, dummy.matrix);
-    cTmp.setHSL(0.22 + tuftRng() * 0.06, isSnow ? 0.08 : 0.28, isSnow ? 0.55 : 0.28 + tuftRng() * 0.14);
+    if (isSnow) {
+      cTmp.setHSL(0.55 + tuftRng() * 0.04, 0.10, 0.56 + tuftRng() * 0.14);
+    } else if (layout === 'industrial') {
+      cTmp.setHSL(0.14 + tuftRng() * 0.05, 0.18, 0.20 + tuftRng() * 0.10);
+    } else {
+      cTmp.setHSL(0.22 + tuftRng() * 0.06, 0.30, 0.28 + tuftRng() * 0.14);
+    }
     tufts.setColorAt(placedTufts, cTmp);
     placedTufts++;
   }
@@ -2196,8 +2327,9 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
 
       // Skip full solid panel over road, railway & creek openings (replaced by barricades/culverts below)
       const isOpening = horizontal
-        ? Math.abs(c - railX) < 2.2
-        : Math.abs(c - roadZ) < roadW * 0.58 || Math.abs(c - streamZ) < streamHalfZM + 0.8;
+        ? hasRail && Math.abs(c - railX) < 2.2
+        : (hasRoad && Math.abs(c - roadZ) < roadW * 0.58) ||
+          (hasStream && Math.abs(c - streamZ) < streamHalfZM + 0.8);
       if (isOpening) continue;
 
       dummy.position.set(horizontal ? c : fixedCoord, 1.0, horizontal ? fixedCoord : c);
@@ -2243,54 +2375,60 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
   root.add(wireInst);
 
   // Roadblock concrete Jersey barriers at West/East road borders
-  const jerseyGeo = track(new THREE.BoxGeometry(0.62, 0.95, 2.1));
-  const signGeo = track(new THREE.BoxGeometry(0.12, 0.65, 0.9));
-  for (const bx of [0.3, worldMeters - 0.3]) {
-    for (const offZ of [-1.7, 0.1, 1.8]) {
-      const jb = new THREE.Mesh(jerseyGeo, concreteMat);
-      jb.position.set(bx + (offZ === 0.1 ? (bx < 5 ? 0.5 : -0.5) : 0), 0.48, roadZ + offZ);
-      jb.castShadow = true;
-      jb.receiveShadow = true;
-      root.add(jb);
+  if (hasRoad) {
+    const jerseyGeo = track(new THREE.BoxGeometry(0.62, 0.95, 2.1));
+    const signGeo = track(new THREE.BoxGeometry(0.12, 0.65, 0.9));
+    for (const bx of [0.3, worldMeters - 0.3]) {
+      for (const offZ of [-1.7, 0.1, 1.8]) {
+        const jb = new THREE.Mesh(jerseyGeo, concreteMat);
+        jb.position.set(bx + (offZ === 0.1 ? (bx < 5 ? 0.5 : -0.5) : 0), 0.48, roadZ + offZ);
+        jb.castShadow = true;
+        jb.receiveShadow = true;
+        root.add(jb);
 
-      const stripe = new THREE.Mesh(track(new THREE.BoxGeometry(0.66, 0.18, 0.55)), hazardYellowMat);
-      stripe.position.copy(jb.position);
-      stripe.position.y = 0.78;
-      root.add(stripe);
+        const stripe = new THREE.Mesh(track(new THREE.BoxGeometry(0.66, 0.18, 0.55)), hazardYellowMat);
+        stripe.position.copy(jb.position);
+        stripe.position.y = 0.78;
+        root.add(stripe);
+      }
+      const post = new THREE.Mesh(track(new THREE.CylinderGeometry(0.06, 0.06, 2.2, 6)), steelMat);
+      post.position.set(bx, 1.1, roadZ - roadW * 0.45);
+      root.add(post);
+      const sign = new THREE.Mesh(signGeo, hazardYellowMat);
+      sign.position.set(bx, 1.95, roadZ - roadW * 0.45);
+      sign.castShadow = true;
+      root.add(sign);
     }
-    const post = new THREE.Mesh(track(new THREE.CylinderGeometry(0.06, 0.06, 2.2, 6)), steelMat);
-    post.position.set(bx, 1.1, roadZ - roadW * 0.45);
-    root.add(post);
-    const sign = new THREE.Mesh(signGeo, hazardYellowMat);
-    sign.position.set(bx, 1.95, roadZ - roadW * 0.45);
-    sign.castShadow = true;
-    root.add(sign);
   }
 
   // Railway buffer stops at North/South track borders
-  const bufferGeo = track(new THREE.BoxGeometry(2.1, 0.95, 0.45));
-  for (const bz of [0.35, worldMeters - 0.35]) {
-    const buf = new THREE.Mesh(bufferGeo, steelMat);
-    buf.position.set(railX, 0.52, bz);
-    buf.castShadow = true;
-    root.add(buf);
-    const bar = new THREE.Mesh(track(new THREE.BoxGeometry(2.3, 0.22, 0.18)), hazardYellowMat);
-    bar.position.set(railX, 0.85, bz);
-    root.add(bar);
+  if (hasRail) {
+    const bufferGeo = track(new THREE.BoxGeometry(2.1, 0.95, 0.45));
+    for (const bz of [0.35, worldMeters - 0.35]) {
+      const buf = new THREE.Mesh(bufferGeo, steelMat);
+      buf.position.set(railX, 0.52, bz);
+      buf.castShadow = true;
+      root.add(buf);
+      const bar = new THREE.Mesh(track(new THREE.BoxGeometry(2.3, 0.22, 0.18)), hazardYellowMat);
+      bar.position.set(railX, 0.85, bz);
+      root.add(bar);
+    }
   }
 
   // Creek floodgate iron grilles at West/East creek borders
-  const gateBeamGeo = track(new THREE.BoxGeometry(0.32, 1.5, streamHalfZM * 2.1));
-  const gateBarGeo = track(new THREE.CylinderGeometry(0.05, 0.05, 1.5, 6));
-  for (const cx of [-0.35, worldMeters + 0.35]) {
-    const beam = new THREE.Mesh(gateBeamGeo, concreteMat);
-    beam.position.set(cx, 1.45, streamZ);
-    beam.castShadow = true;
-    root.add(beam);
-    for (let bz = -streamHalfZM + 0.45; bz <= streamHalfZM - 0.45; bz += 0.55) {
-      const bar = new THREE.Mesh(gateBarGeo, steelMat);
-      bar.position.set(cx, 0.55, streamZ + bz);
-      root.add(bar);
+  if (hasStream) {
+    const gateBeamGeo = track(new THREE.BoxGeometry(0.32, 1.5, streamHalfZM * 2.1));
+    const gateBarGeo = track(new THREE.CylinderGeometry(0.05, 0.05, 1.5, 6));
+    for (const cx of [-0.35, worldMeters + 0.35]) {
+      const beam = new THREE.Mesh(gateBeamGeo, concreteMat);
+      beam.position.set(cx, 1.45, streamZ);
+      beam.castShadow = true;
+      root.add(beam);
+      for (let bz = -streamHalfZM + 0.45; bz <= streamHalfZM - 0.45; bz += 0.55) {
+        const bar = new THREE.Mesh(gateBarGeo, steelMat);
+        bar.position.set(cx, 0.55, streamZ + bz);
+        root.add(bar);
+      }
     }
   }
 
@@ -2336,7 +2474,7 @@ export function syncEnemyRigs(
         palette: def.palette,
         hasWeapon: def.hasWeapon,
         isPlayer: false,
-        isTank: e.kind === 'tank' || e.kind === 'boss_alfa',
+        isTank: e.kind === 'tank' || e.kind === 'boss_alfa' || e.kind === 'boss_beta',
       });
       rig.root.position.set(e.x * WORLD_SCALE, 0, e.y * WORLD_SCALE);
       built.root.add(rig.root);

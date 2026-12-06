@@ -1,6 +1,6 @@
 # Guia de Expansão da Campanha — Kazzar
 
-Este documento serve como referência técnica e guia operacional para estender o modo **História (Campanha)** do **Kazzar** com novos mapas sequenciais (Mapa 3, Mapa 4, etc.), novas telas narrativas de lore, novos inimigos e chefes, mantendo 100% de compatibilidade com os modelos `.glb` catalogados na pasta `/assets`, o sistema de colisões, a persistência de inventário e a estética tática da engine.
+Este documento serve como referência técnica e guia operacional para estender o modo **História (Campanha)** do **Kazzar** com novos mapas sequenciais (Setor 04, Setor 05, etc., seguindo o padrão já ativo nos Setores 01, 02 e 03), novas telas narrativas de lore, novos inimigos e chefes, mantendo 100% de compatibilidade com os modelos `.glb` catalogados na pasta `/assets`, o sistema de colisões, a persistência de inventário e a estética tática da engine.
 
 ---
 
@@ -49,12 +49,29 @@ export interface LevelConfig {
     kind: EnemyKind;
     weight: number;
   }>;
+  enemyHpMult?: number;           // Multiplicador de HP dos inimigos comuns (ex: 1.0, 1.8, 2.35)
+  enemySpeedMult?: number;        // Multiplicador de velocidade (ex: 1.0, 1.15, 1.24)
+  enemyScaleMult?: number;        // Multiplicador de escala visual/hitbox (ex: 1.0, 1.14, 1.18)
+  weather?: WeatherKind;          // Clima forçado ('normal' | 'drizzle' | 'heavy_rain' | 'snow')
   loadout: LoadoutPreset;         // Armamento e munição caso iniciado do zero
-  layoutType?: 'perimeter' | 'industrial' | 'underground' | string; // Variação do cenário
+  layoutType?: 'perimeter' | 'industrial' | 'hydro_plant' | 'underground' | string; // Variação do cenário
   stageIndex: number;             // Número sequencial da fase (1, 2, 3...)
-  nextLevelId?: string;           // Próximo setor da campanha ('sector_02', 'sector_03', etc.)
+  nextLevelId?: string;           // Próximo setor da campanha ('sector_02', 'sector_03', 'sector_04'...)
+  interludeLoreId?: string;       // ID da tela de lore ao concluir o setor e ir para nextLevelId
+  epilogueLoreId?: string;        // ID da tela de encerramento caso não haja nextLevelId
   hasBoss?: boolean;              // Indica se a fase possui combate com Chefe
-  bossSpawnKillCount?: number;    // Quantos inimigos comuns abater para invocar o Chefe (ex: 20)
+  bossSpawnKillCount?: number;    // Quantos inimigos comuns abater para invocar o Chefe (ex: 26)
+  bossConfig?: {                  // Configuração orientada a dados do Chefe da fase
+    kind: EnemyKind;
+    name: string;
+    hp: number;
+    speed: number;
+    meleeDamage: number;
+    projectileDamage: number;
+    projectileSpeed: number;
+    fireCooldownRange: [number, number];
+    spawnPos: Vec2;
+  };
 }
 ```
 
@@ -109,12 +126,12 @@ No Mapa 2 (e futuros mapas com chefe):
 
 ## 2. Como Adicionar Novas Fases e Telas de Lore
 
-Para criar o **Mapa 3 (Setor 03)** e encadeá-lo na Campanha:
+> **Status Atual:** Os Setores **01 (Perímetro Inicial)**, **02 (Complexo Industrial — Alvo Alfa)** e **03 (Usina Hidrelétrica — Alvo Beta)** já estão ativos e encadeados. Para criar o **Setor 04** e encadeá-lo após o Setor 03:
 
 ### Passo 1: Adicionar a Lore em `src/data/campaignLore.ts`
 Adicione duas entradas:
-1. `interlude_sector_02_to_03`: tela de transição exibida ao derrotar o chefe ou extrair do Setor 02.
-2. `epilogue_campaign_part2`: (ou a lore de encerramento do próximo arco).
+1. `interlude_sector_03_to_04`: tela de transição exibida ao derrotar o chefe Alvo Beta e extrair do Setor 03.
+2. `epilogue_campaign_part2` (ou atualize `epilogueLoreId` na última fase).
 
 Exemplo:
 ```typescript
@@ -173,8 +190,8 @@ No `sector_02`, adicione `nextLevelId: 'sector_03'`, e declare o `sector_03`:
 }
 ```
 
-### Passo 3: Decorar o Cenário em `src/engine/world.ts` e `src/engine/sceneBuilders.ts`
-Utilize os assets já existentes no catálogo (ex: `bote.glb`, `barco1-2.glb`, `caixadagua.glb`, `silo1-2.glb`, `moinho.glb`, `poco.glb`, `calcada1-2.glb`, etc.).
+### Passo 3: Decorar o Cenário em `src/engine/world.ts`, `src/engine/textures.ts`, `src/engine/sceneBuilders.ts` e `src/engine/renderer.ts`
+**Regra de Diversidade Radical:** Cada novo mapa (`layoutType`) **deve** ter topografia, bioma, clima, iluminação, vegetação e conjunto de modelos `.glb` completamente diferentes dos mapas anteriores (por exemplo: alternando presença/ausência e posição de estradas, rios, ferrovias, paletas de solo/neblina e marcos exclusivos como celeiros/milharais vs trens/prédios vs represa/barcos). Utilize os assets já existentes no catálogo (`bote.glb`, `barco1-2.glb`, `caixadagua.glb`, `silo1-2.glb`, `moinho.glb`, `poco.glb`, `calcada1-2.glb`, `milharal1-5.glb`, `tomateiro.glb`, `carroca1-2.glb`, `trem.glb`, `vagao1-5.glb`, etc.).
 
 ---
 

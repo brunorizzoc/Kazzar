@@ -104,7 +104,7 @@ export class IsometricRenderer {
 
   private builtWorld: BuiltWorldScene | null = null;
   private activeWorld: WorldData | null = null;
-  private activeWeather: WeatherKind | null = null;
+  private activeAtmosphereKey: string | null = null;
 
   private playerRig: CharacterRig;
   private extractArrow: THREE.Mesh;
@@ -484,6 +484,8 @@ export class IsometricRenderer {
     }
   }
 
+  public firstPerson = false;
+
   public updateCamera(
     cameraX: number,
     cameraY: number,
@@ -496,13 +498,25 @@ export class IsometricRenderer {
     const tx = cameraX * WORLD_SCALE + sx;
     const tz = cameraY * WORLD_SCALE + sz;
 
-    const baseAngle = Math.PI / 4 + cameraAngle;
-    const radius = Math.hypot(31, 31);
-    const camOffX = Math.cos(baseAngle) * radius;
-    const camOffZ = Math.sin(baseAngle) * radius;
+    if (this.firstPerson) {
+      // First person view: camera directly at player head height looking along aiming direction
+      this.camera.position.set(tx, 1.8 * WORLD_SCALE, tz);
+      // Look forward along camera angle / player view
+      const lookDist = 12 * WORLD_SCALE;
+      const baseAngle = Math.PI / 4 + cameraAngle;
+      const lookX = tx + Math.cos(baseAngle) * lookDist;
+      const lookZ = tz + Math.sin(baseAngle) * lookDist;
+      this.camera.lookAt(lookX, 1.7 * WORLD_SCALE, lookZ);
+    } else {
+      const baseAngle = Math.PI / 4 + cameraAngle;
+      const radius = Math.hypot(31, 31);
+      const camOffX = Math.cos(baseAngle) * radius;
+      const camOffZ = Math.sin(baseAngle) * radius;
 
-    this.camera.position.set(tx + camOffX, 37, tz + camOffZ);
-    this.camera.lookAt(tx, 0.5, tz);
+      this.camera.position.set(tx + camOffX, 37, tz + camOffZ);
+      this.camera.lookAt(tx, 0.5, tz);
+    }
+
     if (Math.abs(this.camera.zoom - zoom) > 0.0005) {
       this.camera.zoom = zoom;
       this.camera.updateProjectionMatrix();
@@ -531,34 +545,37 @@ export class IsometricRenderer {
     return { x: 0, y: 0 };
   }
 
-  private applyAtmosphere(weather: WeatherKind): void {
-    if (this.activeWeather === weather) return;
-    this.activeWeather = weather;
+  private applyAtmosphere(weather: WeatherKind, layoutType = 'perimeter'): void {
+    const key = `${layoutType}:${weather}`;
+    if (this.activeAtmosphereKey === key) return;
+    this.activeAtmosphereKey = key;
 
-    if (weather === 'snow') {
-      this.fog.color.setHex(0x4a5d6a);
-      this.fog.density = 0.0044;
-      (this.scene.background as THREE.Color).setHex(0x4a5d6a);
-      this.hemiLight.color.setHex(0xd8ecff);
-      this.hemiLight.groundColor.setHex(0x6e7c84);
-      this.hemiLight.intensity = 1.45;
-      this.sunLight.color.setHex(0xf4f9ff);
-      this.sunLight.intensity = 3.2;
-      this.weatherMat.color.setHex(0xecf4fa);
-      this.weatherMat.size = 0.24;
-      this.weatherMat.opacity = 0.78;
-    } else if (weather === 'heavy_rain') {
-      this.fog.color.setHex(0x2a363c);
-      this.fog.density = 0.0052;
-      (this.scene.background as THREE.Color).setHex(0x2a363c);
-      this.hemiLight.color.setHex(0x8faebc);
-      this.hemiLight.groundColor.setHex(0x343a32);
-      this.hemiLight.intensity = 1.12;
-      this.sunLight.color.setHex(0xdce6e2);
-      this.sunLight.intensity = 2.8;
+    if (layoutType === 'hydro_plant' || weather === 'snow') {
+      // Crisp arctic hydro-dam twilight/frost atmosphere
+      this.fog.color.setHex(0x526b80);
+      this.fog.density = 0.0040;
+      (this.scene.background as THREE.Color).setHex(0x526b80);
+      this.hemiLight.color.setHex(0xe2f2ff);
+      this.hemiLight.groundColor.setHex(0x7c8e9e);
+      this.hemiLight.intensity = 1.55;
+      this.sunLight.color.setHex(0xf4faff);
+      this.sunLight.intensity = 3.45;
+      this.weatherMat.color.setHex(0xf2f8ff);
+      this.weatherMat.size = 0.25;
+      this.weatherMat.opacity = 0.84;
+    } else if (layoutType === 'industrial' || weather === 'heavy_rain') {
+      // Stormy, oil-stained charcoal industrial complex
+      this.fog.color.setHex(0x222b30);
+      this.fog.density = 0.0050;
+      (this.scene.background as THREE.Color).setHex(0x222b30);
+      this.hemiLight.color.setHex(0x829ba8);
+      this.hemiLight.groundColor.setHex(0x2b2e2a);
+      this.hemiLight.intensity = 1.06;
+      this.sunLight.color.setHex(0xd2dcd8);
+      this.sunLight.intensity = 2.65;
       this.weatherMat.color.setHex(0x9cb4be);
       this.weatherMat.size = 0.14;
-      this.weatherMat.opacity = 0.65;
+      this.weatherMat.opacity = 0.68;
     } else if (weather === 'drizzle') {
       this.fog.color.setHex(0x34444c);
       this.fog.density = 0.0040;
@@ -572,14 +589,15 @@ export class IsometricRenderer {
       this.weatherMat.size = 0.12;
       this.weatherMat.opacity = 0.48;
     } else {
-      this.fog.color.setHex(0x3e525d);
-      this.fog.density = 0.0038;
-      (this.scene.background as THREE.Color).setHex(0x3e525d);
-      this.hemiLight.color.setHex(0xc2daf2);
-      this.hemiLight.groundColor.setHex(0x6e5c46);
-      this.hemiLight.intensity = 1.35;
-      this.sunLight.color.setHex(0xfff5e1);
-      this.sunLight.intensity = 3.8;
+      // Warm late-afternoon rural quarantine sector
+      this.fog.color.setHex(0x465b64);
+      this.fog.density = 0.0036;
+      (this.scene.background as THREE.Color).setHex(0x465b64);
+      this.hemiLight.color.setHex(0xcce2f6);
+      this.hemiLight.groundColor.setHex(0x786246);
+      this.hemiLight.intensity = 1.42;
+      this.sunLight.color.setHex(0xfff1d2);
+      this.sunLight.intensity = 4.0;
       this.weatherMat.color.setHex(0xd6cfad);
       this.weatherMat.size = 0.11;
       this.weatherMat.opacity = 0.25;
@@ -604,7 +622,7 @@ export class IsometricRenderer {
     this.scene.add(built.root);
     this.builtWorld = built;
     this.activeWorld = world;
-    this.applyAtmosphere(world.weather);
+    this.applyAtmosphere(world.weather, world.config.layoutType);
     return built;
   }
 
@@ -676,7 +694,7 @@ export class IsometricRenderer {
     }
 
     const built = this.ensureWorldBuilt(world);
-    this.applyAtmosphere(world.weather);
+    this.applyAtmosphere(world.weather, world.config.layoutType);
     this.updateCamera(cameraX, cameraY, zoom, shake, cameraAngle);
     updateOcclusionFade(player.x, player.y);
 

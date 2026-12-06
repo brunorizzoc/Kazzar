@@ -70,6 +70,7 @@ export interface RunStats {
     shooter: number;
     tank: number;
     boss_alfa?: number;
+    boss_beta?: number;
   };
 }
 
@@ -314,6 +315,18 @@ export interface DustMote {
   alpha: number;
 }
 
+export interface BossConfig {
+  kind: EnemyKind;
+  name: string;
+  hp: number;
+  speed: number;
+  meleeDamage: number;
+  projectileDamage: number;
+  projectileSpeed: number;
+  fireCooldownRange: [number, number];
+  spawnPos: Vec2;
+}
+
 export interface LevelConfig {
   id: string;
   sectorCode: string;
@@ -332,12 +345,19 @@ export interface LevelConfig {
   rockCount: number;
   enemyCount: number;
   enemyDistribution: Array<{ kind: EnemyKind; weight: number }>;
+  enemyHpMult?: number;
+  enemySpeedMult?: number;
+  enemyScaleMult?: number;
+  weather?: WeatherKind;
   loadout: LoadoutPreset;
-  layoutType?: 'perimeter' | 'industrial';
+  layoutType?: 'perimeter' | 'industrial' | 'hydro_plant' | string;
   stageIndex: number;
   nextLevelId?: string;
+  interludeLoreId?: string;
+  epilogueLoreId?: string;
   hasBoss?: boolean;
   bossSpawnKillCount?: number;
+  bossConfig?: BossConfig;
 }
 
 
@@ -401,6 +421,17 @@ export interface WorldData {
   weatherDrops: WeatherDrop[];
 }
 
+export interface CampaignProgressSnapshot {
+  currentLevelId: string;
+  currentStageIndex: number;
+  currentSectorCode: string;
+  currentLevelName: string;
+  unlockedLevelIds: string[];
+  completedLevelIds: string[];
+  hasSavedProgress: boolean;
+  updatedAt: string;
+}
+
 export interface HudSnapshot {
   state: GameState;
   hasActiveRun: boolean;
@@ -444,5 +475,6 @@ export interface HudSnapshot {
   boss?: { name: string; hp: number; maxHp: number } | null;
   campaignNotice?: string | null;
   stageIndex?: number;
+  campaign: CampaignProgressSnapshot;
 }
 

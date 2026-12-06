@@ -367,6 +367,9 @@ export function buildOrganicTerrainMaps(
 
   const isSnow = world.weather === 'snow';
   const isWet = world.weather === 'drizzle' || world.weather === 'heavy_rain';
+  const layout = world.config.layoutType ?? 'perimeter';
+  const isIndustrial = layout === 'industrial';
+  const isHydro = layout === 'hydro_plant';
   const ww = world.config.worldSize;
   const marginMeters = (extentMeters - worldMeters) * 0.5;
   const metersPerWorldUnit = worldMeters / ww;
@@ -386,20 +389,25 @@ export function buildOrganicTerrainMaps(
       const organicDirt = Math.max(0, Math.min(1, (macro - 0.36) * 2.1));
 
       // Dirt trails & structural pads
-      let trailWeight = organicDirt * 0.45;
+      let trailWeight = organicDirt * (isIndustrial ? 0.62 : 0.45);
       const dSpawn = Math.hypot(gx - world.config.spawn.x, wy - world.config.spawn.y);
       const dExt = Math.hypot(gx - world.config.extraction.x, wy - world.config.extraction.y);
       if (dSpawn < 220) trailWeight = Math.max(trailWeight, 1 - dSpawn / 220);
       if (dExt < 220) trailWeight = Math.max(trailWeight, 1 - dExt / 220);
 
-      // Muddy embankment near creek & gravel near railway
-      const dStream = Math.abs(wy - world.streamY);
-      const mudBank = Math.max(0, 1 - Math.abs(dStream - world.streamHalfW) / 68);
-      trailWeight = Math.max(trailWeight, mudBank * 0.92);
+      // Muddy embankment near creek & gravel near railway (only when present in layout)
+      let mudBank = 0;
+      if (world.streamHalfW > 0) {
+        const dStream = Math.abs(wy - world.streamY);
+        mudBank = Math.max(0, 1 - Math.abs(dStream - world.streamHalfW) / 68);
+        trailWeight = Math.max(trailWeight, mudBank * 0.92);
+      }
 
-      const dRail = Math.abs(gx - world.railX);
-      if (dRail < world.railHalfW + 34) {
-        trailWeight = Math.max(trailWeight, 0.78);
+      if (world.railHalfW > 0) {
+        const dRail = Math.abs(gx - world.railX);
+        if (dRail < world.railHalfW + 34) {
+          trailWeight = Math.max(trailWeight, 0.82);
+        }
       }
 
       for (const b of world.buildings) {
@@ -409,20 +417,20 @@ export function buildOrganicTerrainMaps(
         }
       }
 
-      // Bright post-apocalyptic overcast daylight palette
-      let grassR = isSnow ? 172 : isWet ? 95 : 118;
-      let grassG = isSnow ? 184 : isWet ? 112 : 138;
-      let grassB = isSnow ? 192 : isWet ? 84 : 102;
+      // Distinct biome terrain palettes
+      let grassR = isHydro || isSnow ? 190 : isIndustrial ? 64 : isWet ? 98 : 124;
+      let grassG = isHydro || isSnow ? 204 : isIndustrial ? 70 : isWet ? 116 : 144;
+      let grassB = isHydro || isSnow ? 216 : isIndustrial ? 62 : isWet ? 82 : 96;
 
-      let dirtR = isSnow ? 156 : isWet ? 104 : 132;
-      let dirtG = isSnow ? 158 : isWet ? 92 : 118;
-      let dirtB = isSnow ? 158 : isWet ? 74 : 96;
+      let dirtR = isHydro || isSnow ? 152 : isIndustrial ? 72 : isWet ? 104 : 138;
+      let dirtG = isHydro || isSnow ? 162 : isIndustrial ? 68 : isWet ? 92 : 120;
+      let dirtB = isHydro || isSnow ? 170 : isIndustrial ? 64 : isWet ? 74 : 94;
 
-      if (isSnow && macro > 0.42 && mudBank < 0.4) {
-        const snowMix = Math.min(1, (macro - 0.42) * 2.4);
-        grassR += (212 - grassR) * snowMix;
-        grassG += (220 - grassG) * snowMix;
-        grassB += (228 - grassB) * snowMix;
+      if ((isHydro || isSnow) && macro > 0.36 && mudBank < 0.45) {
+        const snowMix = Math.min(1, (macro - 0.36) * 2.5);
+        grassR += (226 - grassR) * snowMix;
+        grassG += (234 - grassG) * snowMix;
+        grassB += (242 - grassB) * snowMix;
       }
 
       const shade = 0.76 + micro * 0.34 + macro * 0.14;
@@ -432,9 +440,9 @@ export function buildOrganicTerrainMaps(
 
       // Lower roughness on wet mud/rain areas so directional & fire lights glint organically
       let rough = 0.88 - trailWeight * 0.12 + (1 - micro) * 0.08;
-      if (isWet) {
-        const wetness = Math.max(0, macro - 0.35) * 0.75 + mudBank * 0.4;
-        rough = Math.max(0.22, rough - wetness * 0.5);
+      if (isWet || isIndustrial) {
+        const wetness = Math.max(0, macro - 0.32) * (isIndustrial ? 0.85 : 0.75) + mudBank * 0.4;
+        rough = Math.max(0.20, rough - wetness * 0.52);
       } else if (mudBank > 0.25) {
         rough = Math.max(0.32, rough - mudBank * 0.45);
       }

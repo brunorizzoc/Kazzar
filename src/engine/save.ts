@@ -1,0 +1,220 @@
+import { LEVELS } from '../data/levels';
+import { WEAPON_ORDER, WEAPONS } from '../data/weapons';
+import {
+  CAMPAIGN_SAVE_VERSION,
+  type CampaignSaveData,
+  type SavedCarryover,
+} from '../types/save';
+import type { WeaponId, WeaponInstance } from '../types/weapons';
+
+const CAMPAIGN_STORAGE_KEY = 'kazzar.campaignSave.v1';
+
+function getFirstLevelId(): string {
+  return LEVELS[0]?.id ?? 'sector_01';
+}
+
+function isValidWeaponId(id: unknown): id is WeaponId {
+  return typeof id === 'string' && Object.prototype.hasOwnProperty.call(WEAPONS, id);
+}
+
+function sanitizeCarryover(raw: unknown, validLevelIds: Set<string>): SavedCarryover | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.levelId !== 'string' || !validLevelIds.has(obj.levelId)) {
+    return null;
+  }
+
+  const hp = typeof obj.hp === 'number' && Number.isFinite(obj.hp) ? Math.max(1, Math.min(100, obj.hp)) : 100;
+  const grenades =
+    typeof obj.grenades === 'number' && Number.isFinite(obj.grenades)
+      ? Math.max(0, Math.min(9, Math.floor(obj.grenades)))
+      : 3;
+  const medkits =
+    typeof obj.medkits === 'number' && Number.isFinite(obj.medkits)
+      ? Math.max(0, Math.min(3, Math.floor(obj.medkits)))
+      : 1;
+
+  const rawWeapons = Array.isArray(obj.weapons) ? obj.weapons : [];
+  const parsedByDef = new Map<WeaponId, WeaponInstance>();
+  for (const w of rawWeapons) {
+    if (!w || typeof w !== 'object') continue;
+    const wObj = w as Record<string, unknown>;
+    if (!isValidWeaponId(wObj.defId)) continue;
+    const def = WEAPONS[wObj.defId];
+    const ammoInMag =
+      typeof wObj.ammoInMag === 'number' && Number.isFinite(wObj.ammoInMag)
+        ? Math.max(0, Math.min(def.magSize, Math.floor(wObj.ammoInMag)))
+        : def.magSize;
+    const maxReserve = Math.max(def.defaultReserve * 4, 300);
+    const reserveAmmo =
+      typeof wObj.reserveAmmo === 'number' && Number.isFinite(wObj.reserveAmmo)
+        ? Math.max(0, Math.min(maxReserve, Math.floor(wObj.reserveAmmo)))
+        : def.defaultReserve;
+    parsedByDef.set(def.id, {
+      defId: def.id,
+      ammoInMag,
+      reserveAmmo,
+    });
+  }
+
+  const weapons: WeaponInstance[] = WEAPON_ORDER.map((id) => {
+    const existing = parsedByDef.get(id);
+    if (existing) return existing;
+    const def = WEAPONS[id];
+    return {
+      defId: def.id,
+      ammoInMag: def.magSize,
+      reserveAmmo: def.defaultReserve,
+    };
+  });
+
+  const activeWeaponIndex =
+    typeof obj.activeWeaponIndex === 'number' &&
+    Number.isInteger(obj.activeWeaponIndex) &&
+    obj.activeWeaponIndex >= 0 &&
+    obj.activeWeaponIndex < weapons.length
+      ? obj.activeWeaponIndex
+      : 0;
+
+  return {
+    levelId: obj.levelId,
+    hp,
+    grenades,
+    medkits,
+    weapons,
+    activeWeaponIndex,
+  };
+}
+
+export function createDefaultCampaignSave(): CampaignSaveData {
+  const firstId = getFirstLevelId();
+  return {
+    saveVersion: CAMPAIGN_SAVE_VERSION,
+    updatedAt: new Date().toISOString(),
+    currentLevelId: firstId,
+    unlockedLevelIds: [firstId],
+    completedLevelIds: [],
+    carryover: null,
+  };
+}
+
+export function sanitizeCampaignSave(raw: unknown): CampaignSaveData {
+  const defaults = createDefaultCampaignSave();
+  if (!raw || typeof raw !== 'object') return defaults;
+
+  const obj = raw as Record<string, unknown>;
+  const validLevelIds = new Set(LEVELS.map((l) => l.id));
+  const firstId = getFirstLevelId();
+
+  const completedSet = new Set<string>();
+  if (Array.isArray(obj.completedLevelIds)) {
+    for (const id of obj.completedLevelIds) {
+      if (typeof id === 'string' && validLevelIds.has(id)) {
+        completedSet.add(id);
+      }
+    }
+  }
+
+  const unlockedSet = new Set<string>([firstId]);
+  if (Array.isArray(obj.unlockedLevelIds)) {
+    for (const id of obj.unlockedLevelIds) {
+      if (typeof id === 'string' && validLevelIds.has(id)) {
+        unlockedSet.add(id);
+      }
+    }
+  }
+
+  // Forward-unlock any nextLevelId whose predecessor has already been completed
+  // (ensures newly added future stages unlock automatically for players who beat prior ones)
+  for (const lvl of LEVELS) {
+    if (completedSet.has(lvl.id)) {
+      unlockedSet.add(lvl.id);
+      if (lvl.nextLevelId && validLevelIds.has(lvl.nextLevelId)) {
+        unlockedSet.add(lvl.nextLevelId);
+      }
+    }
+  }
+
+  // Preserve canonical LEVELS order
+  const orderedIds = LEVELS.map((l) => l.id);
+  const completedLevelIds = orderedIds.filter((id) => completedSet.has(id));
+  const unlockedLevelIds = orderedIds.filter((id) => unlockedSet.has(id));
+
+  let currentLevelId =
+    typeof obj.currentLevelId === 'string' && unlockedSet.has(obj.currentLevelId)
+      ? obj.currentLevelId
+      : unlockedLevelIds[unlockedLevelIds.length - 1] ?? firstId;
+
+  if (!validLevelIds.has(currentLevelId)) {
+    currentLevelId = firstId;
+  }
+
+  const updatedAt =
+    typeof obj.updatedAt === 'string' && !Number.isNaN(Date.parse(obj.updatedAt))
+      ? obj.updatedAt
+      : new Date().toISOString();
+
+  return {
+    saveVersion: CAMPAIGN_SAVE_VERSION,
+    updatedAt,
+    currentLevelId,
+    unlockedLevelIds,
+    completedLevelIds,
+    carryover: sanitizeCarryover(obj.carryover, validLevelIds),
+  };
+}
+
+export function loadCampaignSave(): CampaignSaveData {
+  try {
+    const raw = window.localStorage.getItem(CAMPAIGN_STORAGE_KEY);
+    if (!raw) return createDefaultCampaignSave();
+    const parsed = JSON.parse(raw) as unknown;
+    return sanitizeCampaignSave(parsed);
+  } catch {
+    return createDefaultCampaignSave();
+  }
+}
+
+export function saveCampaignSave(data: CampaignSaveData): CampaignSaveData {
+  const sanitized = sanitizeCampaignSave({
+    ...data,
+    saveVersion: CAMPAIGN_SAVE_VERSION,
+    updatedAt: new Date().toISOString(),
+  });
+  try {
+    window.localStorage.setItem(CAMPAIGN_STORAGE_KEY, JSON.stringify(sanitized));
+  } catch {
+    // Ignore storage quota or private mode failures
+  }
+  return sanitized;
+}
+
+export function resetCampaignSave(): CampaignSaveData {
+  const fresh = createDefaultCampaignSave();
+  return saveCampaignSave(fresh);
+}
+
+export function exportCampaignSaveJson(data: CampaignSaveData): string {
+  const sanitized = sanitizeCampaignSave(data);
+  return JSON.stringify(sanitized, null, 2);
+}
+
+export function importCampaignSaveJson(jsonText: string): CampaignSaveData {
+  const parsed = JSON.parse(jsonText) as unknown;
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Arquivo JSON inválido.');
+  }
+  const obj = parsed as Record<string, unknown>;
+  if (
+    typeof obj.currentLevelId !== 'string' &&
+    !Array.isArray(obj.unlockedLevelIds) &&
+    !Array.isArray(obj.completedLevelIds)
+  ) {
+    throw new Error('JSON não contém dados válidos de campanha do Kazzar.');
+  }
+  const validLevelIds = new Set(LEVELS.map((l) => l.id));
+  if (typeof obj.currentLevelId === 'string' && !validLevelIds.has(obj.currentLevelId)) {
+    throw new Error(`Setor desconhecido no save: ${obj.currentLevelId}`);
+  }
+  return saveCampaignSave(sanitizeCampaignSave(parsed));
+}

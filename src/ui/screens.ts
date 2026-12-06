@@ -1,7 +1,8 @@
 import type { CampaignLoreScreen } from '../data/campaignLore';
+import { LEVELS } from '../data/levels';
 import { WEAPON_ORDER, WEAPONS } from '../data/weapons';
 import { WeaponShowcaseRenderer } from '../engine/weaponPreview';
-import type { HudSnapshot } from '../types/game';
+import type { CampaignProgressSnapshot, HudSnapshot } from '../types/game';
 import type { FpsCap, GameSettings, GraphicsQuality, ResolutionScale } from '../types/settings';
 import type { WeaponId } from '../types/weapons';
 
@@ -10,7 +11,12 @@ type MenuView = 'main' | 'arsenal' | 'campaign' | 'settings';
 export interface UiHandlers {
   onSkipIntro: () => void;
   onPrimaryMenuAction: () => void;
+  onStartNewCampaign: () => void;
   onRestartRun: () => void;
+  onSelectStage: (levelId: string) => void;
+  onResetProgress: () => void;
+  onExportSave: () => string;
+  onImportSave: (jsonText: string) => boolean;
   onTogglePauseMenu: () => void;
   onToggleMute: () => void;
   onReturnToMenu: () => void;
@@ -39,7 +45,19 @@ export class GameUiController {
   private arsenalLeadEl: HTMLElement;
   private arsenalStartBtn: HTMLButtonElement;
   private menuArsenalBadgeEl: HTMLElement;
+  private menuCampaignBadgeEl: HTMLElement;
+  private campaignProgressMetaEl: HTMLElement;
   private campaignWeaponLabelEl: HTMLElement;
+  private campaignStagesListEl: HTMLElement;
+  private campaignStartBtn: HTMLButtonElement;
+  private saveExportBtn: HTMLButtonElement;
+  private saveImportBtn: HTMLButtonElement;
+  private saveImportInput: HTMLInputElement;
+  private saveResetBtn: HTMLButtonElement;
+  private lastCampaignStagesSig = '';
+  private resetConfirmTimer = 0;
+  private resetArmed = false;
+  private onSelectStage: (levelId: string) => void;
   private weaponCards = new Map<WeaponId, HTMLButtonElement>();
   private weaponPreview: WeaponShowcaseRenderer;
   private previewSlotEl: HTMLElement;
@@ -63,6 +81,7 @@ export class GameUiController {
 
   private menuDesc: HTMLElement;
   private menuPrimaryBtn: HTMLButtonElement;
+  private menuNewCampaignBtn: HTMLButtonElement;
   private menuRestartBtn: HTMLButtonElement;
   private hudMenuBtn: HTMLButtonElement;
   private hudMuteBtn: HTMLButtonElement;
@@ -149,7 +168,16 @@ export class GameUiController {
     this.arsenalLeadEl = this.requireEl('arsenal-lead');
     this.arsenalStartBtn = this.requireEl('btn-arsenal-start') as HTMLButtonElement;
     this.menuArsenalBadgeEl = this.requireEl('menu-arsenal-badge');
+    this.menuCampaignBadgeEl = this.requireEl('menu-campaign-badge');
+    this.campaignProgressMetaEl = this.requireEl('campaign-progress-meta');
     this.campaignWeaponLabelEl = this.requireEl('campaign-weapon-label');
+    this.campaignStagesListEl = this.requireEl('campaign-stages-list');
+    this.campaignStartBtn = this.requireEl('btn-campaign-start') as HTMLButtonElement;
+    this.saveExportBtn = this.requireEl('btn-save-export') as HTMLButtonElement;
+    this.saveImportBtn = this.requireEl('btn-save-import') as HTMLButtonElement;
+    this.saveImportInput = this.requireEl('input-save-import') as HTMLInputElement;
+    this.saveResetBtn = this.requireEl('btn-save-reset') as HTMLButtonElement;
+    this.onSelectStage = handlers.onSelectStage;
     this.previewSlotEl = this.requireEl('arsenal-preview-slot');
     this.previewNameEl = this.requireEl('arsenal-preview-name');
     this.previewCalEl = this.requireEl('arsenal-preview-cal');
@@ -173,6 +201,7 @@ export class GameUiController {
 
     this.menuDesc = this.requireEl('menu-desc');
     this.menuPrimaryBtn = this.requireEl('btn-menu-primary') as HTMLButtonElement;
+    this.menuNewCampaignBtn = this.requireEl('btn-menu-new-campaign') as HTMLButtonElement;
     this.menuRestartBtn = this.requireEl('btn-menu-restart') as HTMLButtonElement;
     this.hudMenuBtn = this.requireEl('btn-hud-menu') as HTMLButtonElement;
     this.hudMuteBtn = this.requireEl('btn-hud-mute') as HTMLButtonElement;
@@ -240,6 +269,7 @@ export class GameUiController {
     this.introEl.addEventListener('click', () => handlers.onSkipIntro());
 
     this.menuPrimaryBtn.addEventListener('click', () => handlers.onPrimaryMenuAction());
+    this.menuNewCampaignBtn.addEventListener('click', () => handlers.onStartNewCampaign());
     this.menuRestartBtn.addEventListener('click', () => handlers.onRestartRun());
     this.requireEl('btn-menu-campaign').addEventListener('click', () => this.setMenuView('campaign'));
     this.requireEl('btn-menu-arsenal').addEventListener('click', () => this.setMenuView('arsenal'));
@@ -252,9 +282,54 @@ export class GameUiController {
 
     this.buildArsenalCards(handlers.onSelectWeapon);
 
-    // Campaign Start from Subview
-    const campaignStartBtn = document.getElementById('btn-campaign-start');
-    campaignStartBtn?.addEventListener('click', () => handlers.onPrimaryMenuAction());
+    this.campaignStartBtn.addEventListener('click', () => handlers.onPrimaryMenuAction());
+
+    this.saveExportBtn.addEventListener('click', () => {
+      const jsonText = handlers.onExportSave();
+      const blob = new Blob([jsonText], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'kazzar-progresso.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      this.showToast('Save JSON exportado!');
+    });
+
+    this.saveImportBtn.addEventListener('click', () => {
+      this.saveImportInput.click();
+    });
+
+    this.saveImportInput.addEventListener('change', async () => {
+      const file = this.saveImportInput.files?.[0];
+      this.saveImportInput.value = '';
+      if (!file) return;
+      try {
+        const text = await file.text();
+        handlers.onImportSave(text);
+      } catch {
+        this.showToast('Não foi possível ler o arquivo selecionado.');
+      }
+    });
+
+    this.saveResetBtn.addEventListener('click', () => {
+      if (!this.resetArmed) {
+        this.resetArmed = true;
+        this.saveResetBtn.textContent = 'Confirmar Reset?';
+        this.saveResetBtn.classList.add('is-armed');
+        if (this.resetConfirmTimer) {
+          window.clearTimeout(this.resetConfirmTimer);
+        }
+        this.resetConfirmTimer = window.setTimeout(() => {
+          this.disarmResetButton();
+        }, 3500);
+        return;
+      }
+      this.disarmResetButton();
+      handlers.onResetProgress();
+    });
 
     // Disabled "Novo Modo (em breve)" button feedback
     const newModeBtn = document.getElementById('btn-menu-newmode');
@@ -452,6 +527,105 @@ export class GameUiController {
     }
   }
 
+  private disarmResetButton(): void {
+    this.resetArmed = false;
+    if (this.resetConfirmTimer) {
+      window.clearTimeout(this.resetConfirmTimer);
+      this.resetConfirmTimer = 0;
+    }
+    this.saveResetBtn.textContent = 'Zerar Progresso';
+    this.saveResetBtn.classList.remove('is-armed');
+  }
+
+  private syncCampaignStagesList(campaign: CampaignProgressSnapshot): void {
+    const unlockedCount = campaign.unlockedLevelIds.length;
+    const totalCount = LEVELS.length;
+    this.menuCampaignBadgeEl.textContent = `${unlockedCount}/${totalCount} Fases`;
+    this.campaignProgressMetaEl.textContent = `${unlockedCount}/${totalCount} Desbloqueadas`;
+
+    const sig = `${campaign.currentLevelId}|${campaign.unlockedLevelIds.join(',')}|${campaign.completedLevelIds.join(',')}`;
+    if (sig === this.lastCampaignStagesSig) return;
+    this.lastCampaignStagesSig = sig;
+
+    this.campaignStagesListEl.innerHTML = '';
+    const unlockedSet = new Set(campaign.unlockedLevelIds);
+    const completedSet = new Set(campaign.completedLevelIds);
+
+    LEVELS.forEach((lvl, idx) => {
+      const isUnlocked = unlockedSet.has(lvl.id);
+      const isCompleted = completedSet.has(lvl.id);
+      const isCurrent = campaign.currentLevelId === lvl.id;
+
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.disabled = !isUnlocked;
+      card.className = [
+        'campaign-stage-card',
+        'campaign-stage-btn',
+        isCurrent ? 'is-current' : '',
+        isCompleted ? 'is-completed' : '',
+        !isUnlocked ? 'is-locked' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+
+      const head = document.createElement('div');
+      head.className = 'campaign-stage-head';
+
+      const tag = document.createElement('span');
+      tag.className = `campaign-stage-tag${lvl.hasBoss ? ' campaign-stage-tag--danger' : ''}`;
+      const bossSuffix = lvl.bossConfig ? ` · Chefe: ${lvl.bossConfig.name}` : '';
+      tag.textContent = `FASE ${String(lvl.stageIndex).padStart(2, '0')}${bossSuffix}`;
+
+      const status = document.createElement('span');
+      if (isCurrent && !isCompleted) {
+        status.className = 'campaign-stage-status is-current';
+        status.textContent = 'PAROU AQUI';
+      } else if (isCurrent && isCompleted) {
+        status.className = 'campaign-stage-status is-completed';
+        status.textContent = 'ATUAL · CONCLUÍDA';
+      } else if (isCompleted) {
+        status.className = 'campaign-stage-status is-completed';
+        status.textContent = 'CONCLUÍDA';
+      } else if (isUnlocked) {
+        status.className = 'campaign-stage-status is-unlocked';
+        status.textContent = 'DESBLOQUEADA';
+      } else {
+        status.className = 'campaign-stage-status is-locked';
+        status.textContent = 'BLOQUEADA';
+      }
+
+      head.append(tag, status);
+
+      const title = document.createElement('strong');
+      title.className = 'campaign-stage-name';
+      title.textContent = `${lvl.sectorCode} — ${lvl.name}`;
+
+      const desc = document.createElement('p');
+      desc.className = 'campaign-stage-desc';
+      desc.textContent = lvl.description;
+
+      const cta = document.createElement('span');
+      cta.className = 'campaign-stage-cta';
+      if (!isUnlocked) {
+        const prev = LEVELS[idx - 1];
+        cta.textContent = `Conclua o ${prev ? prev.sectorCode : 'setor anterior'} para liberar`;
+      } else if (isCurrent && campaign.hasSavedProgress) {
+        cta.textContent = 'Continuar desta fase →';
+      } else if (isCompleted) {
+        cta.textContent = 'Rejogar esta fase →';
+      } else {
+        cta.textContent = 'Ir direto para esta fase →';
+      }
+
+      card.append(head, title, desc, cta);
+      if (isUnlocked) {
+        card.addEventListener('click', () => this.onSelectStage(lvl.id));
+      }
+      this.campaignStagesListEl.appendChild(card);
+    });
+  }
+
   private buildArsenalCards(onSelectWeapon: (id: WeaponId) => void): void {
     this.arsenalListEl.innerHTML = '';
     this.weaponCards.clear();
@@ -602,20 +776,36 @@ export class GameUiController {
     if (isMenuOrPaused) {
       this.syncSettingsButtons(snap.settings);
       this.syncArsenalCards(snap.selectedLoadoutWeapon);
+      this.syncCampaignStagesList(snap.campaign);
       if (snap.state === 'PAUSED' && snap.hasActiveRun) {
         this.menuDesc.textContent =
           'Jogo pausado. Pressione ESC ou clique em Continuar para fechar o menu.';
         this.menuPrimaryBtn.textContent = 'Continuar';
+        this.menuNewCampaignBtn.hidden = true;
         this.menuRestartBtn.hidden = false;
+        this.campaignStartBtn.textContent = 'Continuar';
         this.arsenalModeMetaEl.textContent = 'Trocar em Combate';
         this.arsenalLeadEl.textContent =
           'Selecione [1], [2] ou [3] para equipar imediatamente e clique em Continuar para retornar ao setor.';
         this.arsenalStartBtn.textContent = 'Continuar';
+      } else if (snap.campaign.hasSavedProgress) {
+        this.menuDesc.textContent =
+          `Progresso salvo no ${snap.campaign.currentSectorCode} (${snap.campaign.currentLevelName}). Continue de onde parou ou escolha uma fase desbloqueada em História / Fases.`;
+        this.menuPrimaryBtn.textContent = `Continuar · ${snap.campaign.currentSectorCode}`;
+        this.menuNewCampaignBtn.hidden = false;
+        this.menuRestartBtn.hidden = true;
+        this.campaignStartBtn.textContent = `Continuar · ${snap.campaign.currentSectorCode}`;
+        this.arsenalModeMetaEl.textContent = 'Equipamento Inicial';
+        this.arsenalLeadEl.textContent =
+          'Escolha sua arma inicial. Todas as 3 armas ficam disponíveis durante a partida pelas teclas [1], [2] e [3] ou pelos botões no HUD.';
+        this.arsenalStartBtn.textContent = `Continuar · ${snap.campaign.currentSectorCode}`;
       } else {
         this.menuDesc.textContent =
           'Elimine os infectados do setor e avance pela Campanha. Procure munição perto das construções.';
         this.menuPrimaryBtn.textContent = 'Iniciar História';
+        this.menuNewCampaignBtn.hidden = true;
         this.menuRestartBtn.hidden = true;
+        this.campaignStartBtn.textContent = 'Iniciar Modo História';
         this.arsenalModeMetaEl.textContent = 'Equipamento Inicial';
         this.arsenalLeadEl.textContent =
           'Escolha sua arma inicial. Todas as 3 armas ficam disponíveis durante a partida pelas teclas [1], [2] e [3] ou pelos botões no HUD.';
@@ -666,7 +856,7 @@ export class GameUiController {
       this.touchGrenadeBtn.disabled = snap.grenades <= 0;
       this.touchInteractBtn.classList.toggle('is-highlighted', Boolean(snap.interactionPrompt));
       this.infoText.textContent = snap.boss
-        ? `CHEFE ALFA ATIVO`
+        ? `${snap.boss.name.toUpperCase()} ATIVO`
         : `Infectados: ${snap.enemiesRemaining} / ${snap.enemiesTotal}`;
 
       if (snap.interactionPrompt) {
@@ -677,13 +867,13 @@ export class GameUiController {
       }
 
       if (snap.boss) {
-        this.objEl.textContent = '⚠ ALERTA: Aniquile o Alvo Alfa!';
+        this.objEl.textContent = `⚠ ALERTA: Aniquile ${snap.boss.name}!`;
       } else if (snap.sectorCleared) {
         this.objEl.textContent = snap.extractionProgress > 0
           ? 'Extraindo… permaneça na zona'
           : 'Setor limpo · Avance até a zona de extração';
       } else {
-        this.objEl.textContent = snap.campaignNotice || (snap.stageIndex === 2 ? 'Elimine os 20 infectados mutantes' : 'Elimine os 15 infectados');
+        this.objEl.textContent = snap.campaignNotice || `Elimine os ${snap.enemiesTotal} infectados`;
       }
 
       this.progEl.hidden = snap.extractionProgress <= 0;
@@ -737,17 +927,21 @@ export class GameUiController {
         }
       }
 
-      this.endTitle.textContent = won ? 'Campanha Concluída — Parte 1 Finalizada!' : 'Você caiu em combate';
+      this.endTitle.textContent = won ? 'Campanha Concluída — Ato 1 Finalizado!' : 'Você caiu em combate';
       this.endTitle.dataset.outcome = won ? 'win' : 'lose';
       this.endCallout.textContent = callout;
       this.endRank.textContent = rank;
       this.endRank.dataset.rank = rank;
+      this.endReplayBtn.textContent = won
+        ? 'Nova Campanha (Setor 01)'
+        : `Tentar novamente (${snap.sectorCode})`;
       this.endDesc.textContent = won
         ? `Setores concluídos com ${Math.ceil(snap.hp)} HP restantes em ${timeStr}.`
-        : `${snap.kills} de ${snap.enemiesTotal} infectados abatidos antes da queda (${timeStr}).`;
+        : `${snap.kills} de ${snap.enemiesTotal} infectados abatidos no ${snap.sectorCode} (${timeStr}).`;
 
+      const bossKills = (st.enemiesByKind.boss_alfa ?? 0) + (st.enemiesByKind.boss_beta ?? 0);
       this.statKills.textContent = `${snap.kills} / ${snap.enemiesTotal}`;
-      this.statKillsSub.textContent = `${st.enemiesByKind.shambler} err. · ${st.enemiesByKind.shooter} atir. · ${st.enemiesByKind.tank} blind.`;
+      this.statKillsSub.textContent = `${st.enemiesByKind.shambler} err. · ${st.enemiesByKind.shooter} atir. · ${st.enemiesByKind.tank} blind.${bossKills > 0 ? ` · ${bossKills} chefe${bossKills > 1 ? 's' : ''}` : ''}`;
 
       this.statAccuracy.textContent = `${accuracy}%`;
       this.statAccuracySub.textContent = `${st.hitsLanded} / ${st.shotsFired} acertos`;

@@ -2031,7 +2031,10 @@ body.is-touch .mobile-controls {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin: 14px 0 18px;
+  margin: 12px 0 12px;
+  max-height: min(36vh, 280px);
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .campaign-stage-card {
@@ -2040,7 +2043,41 @@ body.is-touch .mobile-controls {
   border: 1px solid var(--surface-border);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
+}
+
+.campaign-stage-btn {
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.14s ease;
+}
+
+.campaign-stage-btn:hover:not(:disabled) {
+  background: rgba(224, 187, 78, 0.09);
+  border-color: rgba(224, 187, 78, 0.55);
+  transform: translateX(2px);
+}
+
+.campaign-stage-btn.is-current {
+  border-color: rgba(224, 187, 78, 0.72);
+  background: rgba(224, 187, 78, 0.08);
+}
+
+.campaign-stage-btn.is-locked {
+  opacity: 0.48;
+  cursor: not-allowed;
+  filter: grayscale(0.45);
+}
+
+.campaign-stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .campaign-stage-tag {
@@ -2056,6 +2093,39 @@ body.is-touch .mobile-controls {
   color: #cf5a3e;
 }
 
+.campaign-stage-status {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 2px 7px;
+  border: 1px solid var(--surface-border);
+  text-transform: uppercase;
+}
+
+.campaign-stage-status.is-current {
+  color: #15180e;
+  background: var(--am);
+  border-color: var(--am);
+}
+
+.campaign-stage-status.is-completed {
+  color: var(--ok);
+  border-color: rgba(120, 198, 96, 0.45);
+  background: rgba(120, 198, 96, 0.12);
+}
+
+.campaign-stage-status.is-unlocked {
+  color: var(--ink);
+  border-color: rgba(232, 226, 204, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.campaign-stage-status.is-locked {
+  color: var(--dim);
+  border-color: rgba(232, 226, 204, 0.14);
+}
+
 .campaign-stage-name {
   font-size: 14px;
   font-weight: 700;
@@ -2067,6 +2137,63 @@ body.is-touch .mobile-controls {
   color: var(--dim);
   margin: 0;
   line-height: 1.4;
+}
+
+.campaign-stage-cta {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--am);
+  margin-top: 2px;
+}
+
+.campaign-stage-btn.is-locked .campaign-stage-cta {
+  color: var(--dim);
+}
+
+.campaign-save-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  margin-bottom: 14px;
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid var(--surface-border);
+}
+
+.campaign-save-bar__label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.campaign-save-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.btn-danger-ghost {
+  color: #e68a73;
+  border-color: rgba(207, 90, 62, 0.35);
+}
+
+.btn-danger-ghost:hover {
+  border-color: #cf5a3e;
+  background: rgba(207, 90, 62, 0.14);
+}
+
+.btn-danger-ghost.is-armed {
+  background: #cf5a3e;
+  color: #15180e;
+  border-color: #cf5a3e;
 }
 
 /* ==================================================

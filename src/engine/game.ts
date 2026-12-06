@@ -17,11 +17,19 @@ import type { EnemyInstance, EnemyKind } from '../types/enemies';
 import type { Pickup } from '../types/game';
 import type { WeaponId, WeaponInstance } from '../types/weapons';
 import type { GameSettings } from '../types/settings';
+import type { CampaignSaveData, SavedCarryover } from '../types/save';
 import { NavField, computeEnemySteering } from './ai';
 import { AudioEngine } from './audio';
 import { InputManager } from './input';
 import { isPointBlocked, resolveObstacleCollisions, rnd } from './math';
 import { IsometricRenderer, type AimPreviewState } from './renderer';
+import {
+  exportCampaignSaveJson,
+  importCampaignSaveJson,
+  loadCampaignSave,
+  resetCampaignSave,
+  saveCampaignSave,
+} from './save';
 import { loadSettings, saveSettings } from './settings';
 import { buildWorld } from './world';
 
@@ -79,11 +87,13 @@ export class KazzarGame {
   private nextPickupId = 1000;
   private settings: GameSettings;
   private navField: NavField;
+  private campaignSave: CampaignSaveData;
   private destroyed = false;
   private aimPreview: AimPreviewState = { active: false, length: 0 };
   private touchAimHoldTimer = 0;
   private activeBoss: EnemyInstance | null = null;
   private bossSpawned = false;
+  private bossClearTimer = 0;
   private commonEnemiesKilledInSector = 0;
   private lastSnapshot: HudSnapshot | null = null;
   private onShowLore?: (
@@ -104,6 +114,7 @@ export class KazzarGame {
     onNotify?: (message: string) => void,
   ) {
     this.settings = loadSettings();
+    this.campaignSave = loadCampaignSave();
     this.renderer = new IsometricRenderer(canvas);
     this.renderer.resize(this.settings);
     this.audio = new AudioEngine();
@@ -112,7 +123,7 @@ export class KazzarGame {
     this.onShowLore = onShowLore;
     this.onNotify = onNotify;
 
-    this.level = getLevelById('sector_01');
+    this.level = getLevelById(this.campaignSave.currentLevelId);
     this.world = buildWorld(this.level);
     this.lastObstacleCount = this.world.obstacles.length;
     this.navField = new NavField(this.world);
@@ -129,7 +140,7 @@ export class KazzarGame {
         if (this.state === 'INTRO') {
           this.enterMenu();
         } else if (this.state === 'VICTORY' || this.state === 'GAMEOVER') {
-          this.startCampaign(true);
+          this.startNewRun();
         }
       },
 
@@ -166,6 +177,10 @@ export class KazzarGame {
   public destroy(): void {
     this.destroyed = true;
     cancelAnimationFrame(this.rafId);
+    if (this.bossClearTimer) {
+      window.clearTimeout(this.bossClearTimer);
+      this.bossClearTimer = 0;
+    }
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('orientationchange', this.handleOrientationChange);
     window.removeEventListener('pointerdown', this.handleFirstGestureUnlock);
@@ -183,6 +198,10 @@ export class KazzarGame {
   }
 
   public enterMenu(): void {
+    if (this.bossClearTimer) {
+      window.clearTimeout(this.bossClearTimer);
+      this.bossClearTimer = 0;
+    }
     this.state = 'MENU';
     this.targetCameraAngle = 0;
     this.targetZoom = 1;
@@ -203,11 +222,96 @@ export class KazzarGame {
       this.emitSnapshot();
       return;
     }
+    const savedId = this.campaignSave.currentLevelId;
+    if (savedId && savedId !== 'sector_01') {
+      this.startFromStage(savedId, true);
+      return;
+    }
     this.startCampaign(true);
   }
 
   public startNewRun(): void {
+    if (this.state === 'PAUSED' || this.state === 'GAMEOVER') {
+      this.startFromStage(this.level.id, false);
+      return;
+    }
+    this.startNewCampaign();
+  }
+
+  public startNewCampaign(): void {
+    this.audio.unlock();
+    this.audio.play('ui');
+    this.campaignSave = saveCampaignSave({
+      ...this.campaignSave,
+      currentLevelId: 'sector_01',
+      carryover: null,
+    });
     this.startCampaign(true);
+  }
+
+  public startFromStage(levelId: string, useCarryover = false): void {
+    this.audio.unlock();
+    this.audio.play('ui');
+    if (!this.campaignSave.unlockedLevelIds.includes(levelId)) {
+      this.onNotify?.('Conclua a fase anterior para desbloquear este setor.');
+      return;
+    }
+    const targetLevel = getLevelById(levelId);
+    const matchingCarryover =
+      useCarryover &&
+      this.campaignSave.carryover &&
+      this.campaignSave.carryover.levelId === targetLevel.id &&
+      this.campaignSave.carryover.hp > 0
+        ? this.campaignSave.carryover
+        : undefined;
+
+    this.launchSector(targetLevel.id, false, matchingCarryover);
+    if (targetLevel.id !== 'sector_01' || matchingCarryover) {
+      this.onNotify?.(`Retomando ${targetLevel.sectorCode} — ${targetLevel.name}`);
+    }
+  }
+
+  public resetCampaignProgress(): void {
+    this.audio.unlock();
+    this.audio.play('ui');
+    this.campaignSave = resetCampaignSave();
+    if (this.state === 'MENU' && !this.hasActiveRun) {
+      this.previewLevelInMenu('sector_01');
+    }
+    this.emitSnapshot();
+    this.onNotify?.('Progresso da campanha zerado.');
+  }
+
+  public exportCampaignSave(): string {
+    return exportCampaignSaveJson(this.campaignSave);
+  }
+
+  public importCampaignSave(jsonText: string): boolean {
+    try {
+      this.campaignSave = importCampaignSaveJson(jsonText);
+      if (this.state === 'MENU' && !this.hasActiveRun) {
+        this.previewLevelInMenu(this.campaignSave.currentLevelId);
+      }
+      this.emitSnapshot();
+      const lvl = getLevelById(this.campaignSave.currentLevelId);
+      this.onNotify?.(`Save importado! Parou no ${lvl.sectorCode}.`);
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Arquivo de save inválido.';
+      this.onNotify?.(msg);
+      return false;
+    }
+  }
+
+  private previewLevelInMenu(levelId: string): void {
+    this.level = getLevelById(levelId);
+    this.world = buildWorld(this.level);
+    this.lastObstacleCount = this.world.obstacles.length;
+    this.navField = new NavField(this.world);
+    this.player = this.createPlayer(this.level);
+    this.enemiesTotal = this.world.enemies.length;
+    this.cameraX = this.level.spawn.x;
+    this.cameraY = this.level.spawn.y;
   }
 
   public startCampaign(fromBeginning = true): void {
@@ -226,7 +330,53 @@ export class KazzarGame {
     }
   }
 
-  public launchSector(levelId: string, preservePlayer = false): void {
+  private createCarryoverSnapshot(levelId: string, hp: number, grenades: number): SavedCarryover {
+    const medkits = this.player.inventory.items.find((it) => it.kind === 'medkit')?.quantity ?? 0;
+    return {
+      levelId,
+      hp: Math.max(1, Math.min(this.player.maxHp, hp)),
+      grenades: Math.max(0, grenades),
+      medkits,
+      weapons: this.player.inventory.weapons.map((w) => ({
+        defId: w.defId,
+        ammoInMag: w.ammoInMag,
+        reserveAmmo: w.reserveAmmo,
+      })),
+      activeWeaponIndex: this.player.inventory.activeWeaponIndex,
+    };
+  }
+
+  private applyCarryoverToPlayer(carryover: SavedCarryover): void {
+    this.player.hp = Math.max(1, Math.min(this.player.maxHp, carryover.hp));
+    this.player.grenades = Math.max(0, carryover.grenades);
+    this.player.inventory.weapons = carryover.weapons.map((w) => ({
+      defId: w.defId,
+      ammoInMag: w.ammoInMag,
+      reserveAmmo: w.reserveAmmo,
+    }));
+    this.player.inventory.activeWeaponIndex = Math.max(
+      0,
+      Math.min(this.player.inventory.weapons.length - 1, carryover.activeWeaponIndex),
+    );
+    this.player.inventory.items =
+      carryover.medkits > 0
+        ? [
+            {
+              id: 'medkit',
+              kind: 'medkit',
+              name: 'Kit Médico',
+              quantity: carryover.medkits,
+              maxStack: 3,
+            },
+          ]
+        : [];
+  }
+
+  public launchSector(
+    levelId: string,
+    preservePlayer = false,
+    restoredCarryover?: SavedCarryover,
+  ): void {
     this.audio.unlock();
     const prevPlayer = this.player;
     const prevStats = this.stats;
@@ -242,10 +392,23 @@ export class KazzarGame {
       this.player.inventory = prevPlayer.inventory;
       this.player.grenades = Math.max(prevPlayer.grenades, 1);
       this.stats = prevStats;
+    } else if (restoredCarryover) {
+      this.player = this.createPlayer(this.level);
+      this.applyCarryoverToPlayer(restoredCarryover);
+      this.stats = this.createEmptyStats();
     } else {
       this.player = this.createPlayer(this.level);
       this.stats = this.createEmptyStats();
     }
+
+    const unlocked = new Set(this.campaignSave.unlockedLevelIds);
+    unlocked.add(this.level.id);
+    this.campaignSave = saveCampaignSave({
+      ...this.campaignSave,
+      currentLevelId: this.level.id,
+      unlockedLevelIds: Array.from(unlocked),
+      carryover: this.createCarryoverSnapshot(this.level.id, this.player.hp, this.player.grenades),
+    });
 
     this.bullets = [];
     this.grenades = [];
@@ -268,6 +431,10 @@ export class KazzarGame {
     this.growlTimer = 0;
     this.fireTickTimer = 0;
     this.hasActiveRun = true;
+    if (this.bossClearTimer) {
+      window.clearTimeout(this.bossClearTimer);
+      this.bossClearTimer = 0;
+    }
     this.commonEnemiesKilledInSector = 0;
     this.bossSpawned = false;
     this.activeBoss = null;
@@ -1480,7 +1647,7 @@ export class KazzarGame {
       spatial: {
         x: ex,
         y: ey,
-        family: kind === 'boss_alfa' ? 'boss' : 'enemy',
+        family: kind === 'boss_alfa' || kind === 'boss_beta' ? 'boss' : 'enemy',
         occluded: !this.hasLineOfSightToTarget(ex, ey),
       },
     });
@@ -1494,20 +1661,21 @@ export class KazzarGame {
       });
     }
 
-    if (this.level.id === 'sector_02') {
-      if (kind === 'boss_alfa') {
+    if (this.level.hasBoss) {
+      const bossKind = this.level.bossConfig?.kind ?? 'boss_alfa';
+      const isBossKill = kind === bossKind || kind === 'boss_alfa' || kind === 'boss_beta';
+      if (isBossKill) {
         this.activeBoss = null;
         this.sectorCleared = true;
         this.audio.play('win');
         this.shake = 0.65;
         this.spawnBurst(ex, ey, 35, 45, '#ff3b30');
         this.spawnBurst(ex, ey, 35, 35, '#ffcc00');
-        window.setTimeout(() => {
-          this.finishRun(true);
-        }, 1200);
+        this.onNotify?.('Chefe aniquilado! Dirija-se à zona de extração para finalizar a fase.');
       } else {
         this.commonEnemiesKilledInSector++;
-        if (this.commonEnemiesKilledInSector >= 20 && !this.bossSpawned) {
+        const triggerKills = this.level.bossSpawnKillCount ?? this.level.enemyCount;
+        if (this.commonEnemiesKilledInSector >= triggerKills && !this.bossSpawned) {
           this.spawnBoss();
         }
       }
@@ -1517,24 +1685,27 @@ export class KazzarGame {
   private spawnBoss(): void {
     if (this.bossSpawned) return;
     this.bossSpawned = true;
-    const bossSpawnX = this.world.railX;
-    const bossSpawnY = 1250;
-    const bossDef = ENEMY_DEFS.boss_alfa;
+    const cfg = this.level.bossConfig;
+    const kind = cfg?.kind ?? 'boss_alfa';
+    const bossDef = ENEMY_DEFS[kind] ?? ENEMY_DEFS.boss_alfa;
+    const bossSpawnX = cfg?.spawnPos.x ?? (this.world.railHalfW > 0 ? this.world.railX : this.level.worldSize * 0.5);
+    const bossSpawnY = cfg?.spawnPos.y ?? 1250;
+    const bossHp = cfg?.hp ?? bossDef.maxHp;
     const boss: EnemyInstance = {
       id: 9999,
-      kind: 'boss_alfa',
+      kind,
       x: bossSpawnX,
       y: bossSpawnY,
       r: bossDef.radius,
       sc: bossDef.scale,
-      hp: bossDef.maxHp,
-      maxHp: bossDef.maxHp,
-      speed: 92,
+      hp: bossHp,
+      maxHp: bossHp,
+      speed: cfg?.speed ?? bossDef.speedRange[0],
       detectRadius: bossDef.detectRadius,
       alerted: true,
       hasGrowled: true,
       attackCooldown: 0,
-      fireCooldown: 1.5,
+      fireCooldown: 1.35,
       hitFlash: 0,
       ang: Math.PI,
       wanderTimer: 0,
@@ -1551,7 +1722,7 @@ export class KazzarGame {
       stuckElapsed: 0,
       losClear: false,
       isBoss: true,
-      bossName: 'Alvo Alfa',
+      bossName: cfg?.name ?? bossDef.label,
     };
     this.world.enemies.push(boss);
     this.activeBoss = boss;
@@ -1786,7 +1957,7 @@ export class KazzarGame {
       const nx = x + Math.cos(ang) * probe;
       const ny = y + Math.sin(ang) * probe;
       if (nx < r + 10 || nx > ww - r - 10 || ny < r + 10 || ny > ww - r - 10) continue;
-      if (Math.abs(ny - this.world.streamY) < this.world.streamHalfW + r + 8) continue;
+      if (this.world.streamHalfW > 0 && Math.abs(ny - this.world.streamY) < this.world.streamHalfW + r + 8) continue;
       if (!isPointBlocked(nx, ny, this.world.obstacles)) return ang;
     }
     return desiredAng + 0.8;
@@ -1906,13 +2077,33 @@ export class KazzarGame {
     this.input.clearInputs();
     this.audio.play('win');
 
+    const completed = new Set(this.campaignSave.completedLevelIds);
+    completed.add(this.level.id);
+    const unlocked = new Set(this.campaignSave.unlockedLevelIds);
+    unlocked.add(this.level.id);
+    unlocked.add(nextLevelId);
+
+    this.campaignSave = saveCampaignSave({
+      ...this.campaignSave,
+      currentLevelId: nextLevelId,
+      unlockedLevelIds: Array.from(unlocked),
+      completedLevelIds: Array.from(completed),
+      carryover: this.createCarryoverSnapshot(
+        nextLevelId,
+        Math.min(this.player.maxHp, this.player.hp + 20),
+        Math.max(this.player.grenades, 1),
+      ),
+    });
+    this.emitSnapshot();
+
     const proceed = () => {
       this.launchSector(nextLevelId, true);
     };
 
-    if (this.onShowLore) {
+    const loreId = this.level.interludeLoreId;
+    if (loreId && this.onShowLore) {
       this.onShowLore(
-        'interlude_sector_01_to_02',
+        loreId,
         () => proceed(),
         () => this.enterMenu(),
       );
@@ -1922,6 +2113,30 @@ export class KazzarGame {
   }
 
   private finishRun(victory: boolean): void {
+    if (this.bossClearTimer) {
+      window.clearTimeout(this.bossClearTimer);
+      this.bossClearTimer = 0;
+    }
+
+    if (victory) {
+      const completed = new Set(this.campaignSave.completedLevelIds);
+      completed.add(this.level.id);
+      const unlocked = new Set(this.campaignSave.unlockedLevelIds);
+      unlocked.add(this.level.id);
+      this.campaignSave = saveCampaignSave({
+        ...this.campaignSave,
+        currentLevelId: this.level.id,
+        unlockedLevelIds: Array.from(unlocked),
+        completedLevelIds: Array.from(completed),
+        carryover: null,
+      });
+    } else {
+      this.campaignSave = saveCampaignSave({
+        ...this.campaignSave,
+        currentLevelId: this.level.id,
+      });
+    }
+
     this.state = victory ? 'VICTORY' : 'GAMEOVER';
     this.hasActiveRun = false;
     this.audio.cancelReload();
@@ -1929,11 +2144,12 @@ export class KazzarGame {
     this.audio.play(victory ? 'win' : 'lose');
     this.emitSnapshot();
 
-    if (victory && this.level.id === 'sector_02' && this.onShowLore) {
+    const epilogueId = this.level.epilogueLoreId ?? 'epilogue_campaign_part1';
+    if (victory && !this.level.nextLevelId && this.onShowLore) {
       this.onShowLore(
-        'epilogue_campaign_part1',
+        epilogueId,
         () => this.enterMenu(),
-        () => this.startCampaign(true),
+        () => this.startNewCampaign(),
       );
     }
   }
@@ -1966,11 +2182,21 @@ export class KazzarGame {
     const bossInfo =
       this.activeBoss && this.activeBoss.hp > 0
         ? {
-            name: this.activeBoss.bossName ?? 'ALVO ALFA',
+            name: this.activeBoss.bossName ?? this.level.bossConfig?.name ?? 'CHEFE',
             hp: this.activeBoss.hp,
             maxHp: this.activeBoss.maxHp,
           }
         : null;
+
+    const triggerKills = this.level.bossSpawnKillCount ?? this.level.enemyCount;
+    const bossLabel = this.level.bossConfig?.name ?? 'Chefe';
+    const campaignNotice = this.level.hasBoss
+      ? !this.bossSpawned
+        ? `Elimine os infectados (${Math.min(triggerKills, this.commonEnemiesKilledInSector)}/${triggerKills})`
+        : this.activeBoss
+          ? `⚠ Aniquile o ${bossLabel} (Chefe)!`
+          : undefined
+      : undefined;
 
     const snap: HudSnapshot = {
       state: this.state,
@@ -2019,16 +2245,29 @@ export class KazzarGame {
       stats: this.stats,
       settings: this.settings,
       boss: bossInfo,
-      campaignNotice:
-        this.level.id === 'sector_02'
-          ? !this.bossSpawned
-            ? `Elimine os infectados mutantes (${Math.min(20, this.commonEnemiesKilledInSector)}/20)`
-            : '⚠ Aniquile o Alvo Alfa (Chefe)!'
-          : undefined,
+      campaignNotice,
       stageIndex: this.level.stageIndex,
+      campaign: (() => {
+        const savedLevel = getLevelById(this.campaignSave.currentLevelId);
+        return {
+          currentLevelId: savedLevel.id,
+          currentStageIndex: savedLevel.stageIndex,
+          currentSectorCode: savedLevel.sectorCode,
+          currentLevelName: savedLevel.name,
+          unlockedLevelIds: [...this.campaignSave.unlockedLevelIds],
+          completedLevelIds: [...this.campaignSave.completedLevelIds],
+          hasSavedProgress: savedLevel.id !== 'sector_01',
+          updatedAt: this.campaignSave.updatedAt,
+        };
+      })(),
     };
     this.lastSnapshot = snap;
     this.onSnapshot(snap);
   }
-}
 
+  public togglePerspective(): void {
+    this.renderer.firstPerson = !this.renderer.firstPerson;
+    this.audio.play('ui');
+    this.onNotify?.(this.renderer.firstPerson ? 'Modo 1ª Pessoa Ativado (Tecla 0)' : 'Modo 3ª Pessoa (Isométrico)');
+  }
+}

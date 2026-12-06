@@ -13,7 +13,12 @@ let game: KazzarGame;
 const ui = new GameUiController({
   onSkipIntro: () => game.skipIntro(),
   onPrimaryMenuAction: () => game.startOrResume(),
+  onStartNewCampaign: () => game.startNewCampaign(),
   onRestartRun: () => game.startNewRun(),
+  onSelectStage: (levelId) => game.startFromStage(levelId, true),
+  onResetProgress: () => game.resetCampaignProgress(),
+  onExportSave: () => game.exportCampaignSave(),
+  onImportSave: (jsonText) => game.importCampaignSave(jsonText),
   onTogglePauseMenu: () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   },

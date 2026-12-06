@@ -8,6 +8,7 @@ export interface InputCallbacks {
   onPointerActivate?: () => void;
   onZoom?: (deltaY: number) => void;
   onJump?: () => void;
+  onTogglePerspective?: () => void;
   onToggleCrouch?: () => void;
   onInteract?: () => void;
   onGrenade?: () => void;
@@ -444,6 +445,8 @@ export class InputManager {
       this.callbacks.onConfirm();
     } else if (k === '1' || k === '2' || k === '3') {
       this.callbacks.onWeaponSlot?.(Number(k) - 1);
+    } else if (k === '0') {
+      this.callbacks.onTogglePerspective?.();
     }
   };
 
