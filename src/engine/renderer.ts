@@ -67,9 +67,9 @@ const WEATHER_COUNT = 900;
 const ColorGradeShader = {
   uniforms: {
     tDiffuse: { value: null },
-    uSaturation: { value: 0.92 },
+    uSaturation: { value: 1.02 },
     uContrast: { value: 1.02 },
-    uVignette: { value: 0.1 },
+    uVignette: { value: 0.12 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -89,24 +89,20 @@ const ColorGradeShader = {
       vec4 tex = texture2D(tDiffuse, vUv);
       vec3 col = tex.rgb;
 
-      // Desaturate toward moody earthy luminance
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
       col = mix(vec3(lum), col, uSaturation);
-
-      // Subtle post-apocalyptic olive-amber split-tone & contrast curve
       col = (col - 0.5) * uContrast + 0.5;
-      col *= vec3(1.01, 0.99, 0.94);
 
-      // Soft cinematic vignette
       vec2 centered = vUv - 0.5;
-      float dist = dot(centered, centered) * 2.1;
-      float vig = smoothstep(0.18, 1.05, dist);
-      col *= 1.0 - vig * uVignette;
+      float dist = dot(centered, centered) * 2.0;
+      col *= 1.0 - smoothstep(0.2, 1.2, dist) * uVignette;
 
       gl_FragColor = vec4(max(col, 0.0), tex.a);
     }
   `,
 };
+
+
 
 function probeSoftwareWebGL(): boolean {
   try {
