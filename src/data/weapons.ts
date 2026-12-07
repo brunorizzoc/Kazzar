@@ -1,6 +1,11 @@
 import type { WeaponDef, WeaponId } from '../types/weapons';
 
-export const WEAPON_ORDER: WeaponId[] = ['pistola_k9', 'escopeta_tatica', 'rifle_assalto'];
+export const WEAPON_ORDER: WeaponId[] = [
+  'pistola_k9',
+  'escopeta_tatica',
+  'rifle_assalto',
+  'sniper_tatica',
+];
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
   pistola_k9: {
@@ -100,6 +105,39 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
       damage: 72,
       fireRate: 92,
       range: 90,
+    },
+  },
+  sniper_tatica: {
+    id: 'sniper_tatica',
+    name: 'Sniper SR-7',
+    shortName: 'SR-7',
+    roleLabel: 'Precisão Tática · 7.62mm',
+    description:
+      'Fuzil de precisão de ferrolho com projétil subsônico perfurante. Dano letal a longa distância e impacto devastador na cabeça.',
+    ammoType: '762',
+    magSize: 5,
+    defaultReserve: 25,
+    sidearmReserve: 15,
+    ammoPickupGain: 6,
+    fireInterval: 0.92,
+    reloadTime: 2.1,
+    swapTime: 0.34,
+    bulletSpeed: 1850,
+    bulletLife: 1.05,
+    damage: 4.8,
+    spread: 0.005,
+    pellets: 1,
+    noiseRadius: 960,
+    muzzleLength: 48,
+    muzzleOffsetX: 1.48,
+    recoilKick: 7.4,
+    hitImpulse: 0.032,
+    color: '#fff9d6',
+    automatic: false,
+    statsRating: {
+      damage: 100,
+      fireRate: 18,
+      range: 100,
     },
   },
 };

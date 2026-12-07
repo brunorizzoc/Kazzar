@@ -149,19 +149,45 @@ function makeGunshotTake(
   variantIdx: number,
 ): AudioBuffer {
   const rng = seededRandom(101 + variantIdx * 37 + weaponId.length * 13);
-  const dur = weaponId === 'escopeta_tatica' ? 0.58 : weaponId === 'rifle_assalto' ? 0.44 : 0.38;
+  const dur =
+    weaponId === 'sniper_tatica'
+      ? 0.64
+      : weaponId === 'escopeta_tatica'
+        ? 0.58
+        : weaponId === 'rifle_assalto'
+          ? 0.44
+          : 0.38;
   const buf = createBuffer(ctx, dur);
   const d = buf.getChannelData(0);
   const sr = ctx.sampleRate;
 
   const thumpStart =
-    weaponId === 'escopeta_tatica' ? 128 : weaponId === 'rifle_assalto' ? 152 : 172;
-  const thumpEnd = weaponId === 'escopeta_tatica' ? 44 : 52;
-  const thumpDecay = weaponId === 'escopeta_tatica' ? 14 : 22;
-  const bodyDecay = weaponId === 'escopeta_tatica' ? 11 : weaponId === 'rifle_assalto' ? 17 : 19;
-  const tailDecay = weaponId === 'escopeta_tatica' ? 6.5 : 8.5;
+    weaponId === 'sniper_tatica'
+      ? 138
+      : weaponId === 'escopeta_tatica'
+        ? 128
+        : weaponId === 'rifle_assalto'
+          ? 152
+          : 172;
+  const thumpEnd = weaponId === 'sniper_tatica' ? 38 : weaponId === 'escopeta_tatica' ? 44 : 52;
+  const thumpDecay = weaponId === 'sniper_tatica' ? 12 : weaponId === 'escopeta_tatica' ? 14 : 22;
+  const bodyDecay =
+    weaponId === 'sniper_tatica'
+      ? 9.5
+      : weaponId === 'escopeta_tatica'
+        ? 11
+        : weaponId === 'rifle_assalto'
+          ? 17
+          : 19;
+  const tailDecay = weaponId === 'sniper_tatica' ? 5.5 : weaponId === 'escopeta_tatica' ? 6.5 : 8.5;
   const targetPeak =
-    weaponId === 'escopeta_tatica' ? 0.88 : weaponId === 'rifle_assalto' ? 0.83 : 0.78;
+    weaponId === 'sniper_tatica'
+      ? 0.9
+      : weaponId === 'escopeta_tatica'
+        ? 0.88
+        : weaponId === 'rifle_assalto'
+          ? 0.83
+          : 0.78;
 
   // State-variable lowpass filter coefficients for shaped noise body/tail
   let lp1 = 0;
@@ -192,10 +218,10 @@ function makeGunshotTake(
     const tailEnv = Math.exp(-t * tailDecay) * Math.min(1, t / 0.015);
 
     const shotMix =
-      crackEnv * 0.95 * (n * 0.6 + 0.4) +
-      thump * (weaponId === 'escopeta_tatica' ? 0.85 : 0.62) +
+      crackEnv * (weaponId === 'sniper_tatica' ? 1.08 : 0.95) * (n * 0.6 + 0.4) +
+      thump * (weaponId === 'escopeta_tatica' || weaponId === 'sniper_tatica' ? 0.85 : 0.62) +
       lp1 * bodyEnv * 1.15 +
-      lp2 * tailEnv * 0.28;
+      lp2 * tailEnv * (weaponId === 'sniper_tatica' ? 0.42 : 0.28);
 
     d[i] = Math.tanh(shotMix * 1.2);
   }
@@ -630,6 +656,7 @@ export function buildSoundBank(ctx: BaseAudioContext): SoundBank {
       pistola_k9: makeFour((i) => makeGunshotTake(ctx, 'pistola_k9', i)),
       escopeta_tatica: makeFour((i) => makeGunshotTake(ctx, 'escopeta_tatica', i)),
       rifle_assalto: makeFour((i) => makeGunshotTake(ctx, 'rifle_assalto', i)),
+      sniper_tatica: makeFour((i) => makeGunshotTake(ctx, 'sniper_tatica', i)),
     },
     casings: makeFour((i) => makeCasingTake(ctx, i)),
     reload: {

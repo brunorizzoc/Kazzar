@@ -13,11 +13,10 @@ const gltfLoader = new GLTFLoader();
 const gltfCache = new Map<string, CachedGltf>();
 
 export const ASSET_CATALOG: Record<string, string[]> = {
-  arvore: ['arvore1.glb', 'arvore2.glb', 'arvore3.glb'],
+  arvore: ['arvore2.glb', 'arvore3.glb'],
   arvoremorta: ['arvoremorta1.glb', 'arvoremorta2.glb', 'arvoremorta3.glb', 'arvoremorta4.glb'],
   coqueiro: ['coqueiro1.glb', 'coqueiro2.glb'],
   arvore_mista: [
-    'arvore1.glb',
     'arvore2.glb',
     'arvore3.glb',
     'arvoremorta1.glb',
@@ -48,7 +47,7 @@ export const ASSET_CATALOG: Record<string, string[]> = {
   bike: ['bike.glb'],
   jeep: ['jeep.glb'],
   tank: ['tank.glb'],
-  carroca: ['carroca1.glb', 'carroca2.glb'],
+  carroca: ['carroca2.glb'],
   locomotiva: ['locomotiva.glb'],
   trem: ['trem.glb'],
   vagao: ['vagao1.glb', 'vagao2.glb', 'vagao3.glb', 'vagao4.glb', 'vagao5.glb'],
@@ -70,8 +69,8 @@ export const ASSET_CATALOG: Record<string, string[]> = {
 
 export const ASSET_HEIGHT_MULTIPLIERS: Record<string, number> = {
   fogueira: 0.30,
-  bau: 0.42,
-  caixa: 0.45,
+  bau: 0.48,
+  caixa: 0.68,
   tomateiro: 0.55,
   bike: 0.62,
   troncogrande: 0.55,
@@ -184,6 +183,7 @@ export interface SpawnOptions {
   gameplayCoords?: boolean;
   seed?: number;
   playerHeight?: number;
+  castShadow?: boolean;
 }
 
 export async function spawnAsset(
@@ -265,30 +265,40 @@ export async function spawnAsset(
     const finalBox = new THREE.Box3().setFromObject(group);
     scene.add(group);
 
-    // Collect materials for Camera Fade (Occlusion Transparency)
-    const materials: THREE.Material[] = [];
-    group.traverse((child) => {
-      if ((child as THREE.Mesh).isMesh && (child as THREE.Mesh).material) {
-        const mat = (child as THREE.Mesh).material as THREE.Material | THREE.Material[];
-        if (Array.isArray(mat)) {
-          materials.push(...mat);
-        } else {
-          materials.push(mat);
-        }
-      }
-    });
-
     const isVegetation = baseKey === 'arvore' || baseKey === 'arvoremorta' || baseKey === 'coqueiro';
-    if (isVegetation) {
-      occludableAssets.push({ group, wx, wz, materials });
-    }
-
-    // Exceção de passagem: milharal, tomateiro, calcada e fogueira não bloqueiam movimento
     const isPassThrough =
       baseKey === 'milharal' ||
       baseKey === 'tomateiro' ||
       baseKey === 'calcada' ||
       baseKey === 'fogueira';
+    const allowShadow =
+      opts.castShadow ??
+      (!isPassThrough && baseKey !== 'troncos' && baseKey !== 'troncogrande');
+
+    // Collect & clone vegetation materials per instance so camera occlusion fade never mutates shared GLB cache
+    const materials: THREE.Material[] = [];
+    group.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        const mesh = child as THREE.Mesh;
+        mesh.castShadow = allowShadow;
+        if (isPassThrough) mesh.receiveShadow = baseKey === 'calcada';
+        if (isVegetation && mesh.material) {
+          if (Array.isArray(mesh.material)) {
+            const cloned = mesh.material.map((m) => m.clone());
+            mesh.material = cloned;
+            materials.push(...cloned);
+          } else {
+            const cloned = mesh.material.clone();
+            mesh.material = cloned;
+            materials.push(cloned);
+          }
+        }
+      }
+    });
+
+    if (isVegetation) {
+      occludableAssets.push({ group, wx, wz, materials });
+    }
 
     if (obstacles && opts.solid !== false && !isPassThrough) {
       const center = new THREE.Vector3();

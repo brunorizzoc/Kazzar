@@ -12,6 +12,9 @@ export interface GameSettings {
   quality: GraphicsQuality;
   shadows: boolean;
   particles: boolean;
+  bloom: boolean;
+  dynamicLights: boolean;
+  foliageDetail: boolean;
   resolutionScale: ResolutionScale;
   muted: boolean;
   selectedWeapon: WeaponId;
@@ -20,9 +23,12 @@ export interface GameSettings {
 export const DEFAULT_SETTINGS: GameSettings = {
   fpsCap: 0,
   showFps: false,
-  quality: 'high',
+  quality: 'medium',
   shadows: true,
   particles: true,
+  bloom: false,
+  dynamicLights: true,
+  foliageDetail: true,
   resolutionScale: 1,
   muted: false,
   selectedWeapon: 'pistola_k9',

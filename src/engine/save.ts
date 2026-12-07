@@ -6,6 +6,7 @@ import {
   type SavedCarryover,
 } from '../types/save';
 import type { WeaponId, WeaponInstance } from '../types/weapons';
+import { loadSettings, sanitizeSettings, saveSettings } from './settings';
 
 const CAMPAIGN_STORAGE_KEY = 'kazzar.campaignSave.v1';
 
@@ -95,6 +96,7 @@ export function createDefaultCampaignSave(): CampaignSaveData {
     unlockedLevelIds: [firstId],
     completedLevelIds: [],
     carryover: null,
+    settings: loadSettings(),
   };
 }
 
@@ -161,6 +163,7 @@ export function sanitizeCampaignSave(raw: unknown): CampaignSaveData {
     unlockedLevelIds,
     completedLevelIds,
     carryover: sanitizeCarryover(obj.carryover, validLevelIds),
+    settings: obj.settings !== undefined ? sanitizeSettings(obj.settings) : loadSettings(),
   };
 }
 
@@ -215,6 +218,9 @@ export function importCampaignSaveJson(jsonText: string): CampaignSaveData {
   const validLevelIds = new Set(LEVELS.map((l) => l.id));
   if (typeof obj.currentLevelId === 'string' && !validLevelIds.has(obj.currentLevelId)) {
     throw new Error(`Setor desconhecido no save: ${obj.currentLevelId}`);
+  }
+  if (obj.settings !== undefined) {
+    saveSettings(sanitizeSettings(obj.settings));
   }
   return saveCampaignSave(sanitizeCampaignSave(parsed));
 }

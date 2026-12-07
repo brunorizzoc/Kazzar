@@ -13,6 +13,7 @@ export interface InputCallbacks {
   onInteract?: () => void;
   onGrenade?: () => void;
   onRotateMap?: (dir: -1 | 1) => void;
+  onToggleScope?: () => void;
 }
 
 export function isTouchDevice(): boolean {
@@ -33,6 +34,7 @@ export class InputManager {
   private lastClientX = 0;
   private lastClientY = 0;
   private hasLastClientPos = false;
+  private firstPersonMode = false;
 
   private canvas: HTMLCanvasElement;
   private callbacks: InputCallbacks;
@@ -48,11 +50,18 @@ export class InputManager {
 
   private fireBtnPointerId: number | null = null;
   private fireBtnOrigin = { x: 0, y: 0 };
+  private fireLastPos = { x: 0, y: 0 };
   private fireDrag = { x: 0, y: 0, down: false };
+
+  private lookPointerId: number | null = null;
+  private lastLookPos = { x: 0, y: 0 };
+  private touchLookDeltaX = 0;
+  private touchLookDeltaY = 0;
 
   private moveAreaEl: HTMLElement | null;
   private moveZoneEl: HTMLElement | null;
   private moveKnobEl: HTMLElement | null;
+  private lookZoneEl: HTMLElement | null;
   private aimPadEl: HTMLElement | null;
   private aimKnobEl: HTMLElement | null;
   private fireBtnEl: HTMLElement | null;
@@ -68,6 +77,7 @@ export class InputManager {
     this.moveAreaEl = document.getElementById('mobile-controls-left');
     this.moveZoneEl = document.getElementById('touch-move-zone');
     this.moveKnobEl = document.getElementById('touch-move-knob');
+    this.lookZoneEl = document.getElementById('mobile-look-zone');
     this.aimPadEl = document.getElementById('touch-aim-pad');
     this.aimKnobEl = document.getElementById('touch-aim-knob');
     this.fireBtnEl = document.getElementById('btn-touch-fire');
@@ -87,6 +97,9 @@ export class InputManager {
     this.mouse.down = false;
     this.mouseDeltaX = 0;
     this.mouseDeltaY = 0;
+    this.touchLookDeltaX = 0;
+    this.touchLookDeltaY = 0;
+    this.lookPointerId = null;
     this.hasLastClientPos = false;
     this.resetMoveStick();
     this.resetAimStick();
@@ -101,13 +114,69 @@ export class InputManager {
     return { dx, dy };
   }
 
-  public getMoveVector(): { x: number; y: number; sprinting: boolean } {
+  public consumeTouchLookDelta(): { dx: number; dy: number } {
+    const dx = this.touchLookDeltaX;
+    const dy = this.touchLookDeltaY;
+    this.touchLookDeltaX = 0;
+    this.touchLookDeltaY = 0;
+    return { dx, dy };
+  }
+
+  public getNormalizedMousePos(): { nx: number; ny: number } {
+    const rect = this.canvas.getBoundingClientRect();
+    const w = Math.max(1, rect.width || window.innerWidth);
+    const h = Math.max(1, rect.height || window.innerHeight);
+    return {
+      nx: ((this.mouse.x - rect.left) / w) * 2 - 1,
+      ny: ((this.mouse.y - rect.top) / h) * 2 - 1,
+    };
+  }
+
+  public setFirstPersonMode(enabled: boolean): void {
+    this.firstPersonMode = enabled;
+    if (enabled) {
+      document.body.classList.add('is-first-person');
+      this.requestPointerLock();
+    } else {
+      document.body.classList.remove('is-first-person');
+      this.exitPointerLock();
+    }
+  }
+
+  public requestPointerLock(): void {
+    if (document.pointerLockElement !== this.canvas) {
+      try {
+        const p = this.canvas.requestPointerLock?.();
+        if (p && typeof (p as Promise<void>).catch === 'function') {
+          (p as Promise<void>).catch(() => {});
+        }
+      } catch {
+        // Ignore iframe / permission errors
+      }
+    }
+  }
+
+  public exitPointerLock(): void {
+    if (document.pointerLockElement === this.canvas) {
+      try {
+        document.exitPointerLock?.();
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  public isPointerLocked(): boolean {
+    return document.pointerLockElement === this.canvas;
+  }
+
+  public getMoveVector(firstPerson = false): { x: number; y: number; sprinting: boolean } {
     const kbX =
-      (this.keys['d'] || this.keys['arrowright'] ? 1 : 0) -
-      (this.keys['a'] || this.keys['arrowleft'] ? 1 : 0);
+      (this.keys['d'] || (!firstPerson && this.keys['arrowright']) ? 1 : 0) -
+      (this.keys['a'] || (!firstPerson && this.keys['arrowleft']) ? 1 : 0);
     const kbY =
-      (this.keys['s'] || this.keys['arrowdown'] ? 1 : 0) -
-      (this.keys['w'] || this.keys['arrowup'] ? 1 : 0);
+      (this.keys['s'] || (!firstPerson && this.keys['arrowdown']) ? 1 : 0) -
+      (this.keys['w'] || (!firstPerson && this.keys['arrowup']) ? 1 : 0);
 
     if (this.moveStick.active && (Math.abs(this.moveStick.x) > 0.01 || Math.abs(this.moveStick.y) > 0.01)) {
       return {
@@ -170,11 +239,12 @@ export class InputManager {
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
-    this.canvas.addEventListener('mousemove', this.handleMouseMove);
+    window.addEventListener('mousemove', this.handleMouseMove);
     this.canvas.addEventListener('mousedown', this.handleMouseDown);
     window.addEventListener('mouseup', this.handleMouseUp);
     this.canvas.addEventListener('contextmenu', this.handleContextMenu);
     this.canvas.addEventListener('wheel', this.handleWheel, { passive: false });
+    document.addEventListener('pointerlockchange', this.handlePointerLockChange);
   }
 
   private bindTouchControls(): void {
@@ -184,6 +254,12 @@ export class InputManager {
       moveTarget.addEventListener('pointermove', this.handleMovePointerMove);
       moveTarget.addEventListener('pointerup', this.handleMovePointerEnd);
       moveTarget.addEventListener('pointercancel', this.handleMovePointerEnd);
+    }
+    if (this.lookZoneEl) {
+      this.lookZoneEl.addEventListener('pointerdown', this.handleLookPointerDown);
+      this.lookZoneEl.addEventListener('pointermove', this.handleLookPointerMove);
+      this.lookZoneEl.addEventListener('pointerup', this.handleLookPointerEnd);
+      this.lookZoneEl.addEventListener('pointercancel', this.handleLookPointerEnd);
     }
     if (this.aimPadEl) {
       this.aimPadEl.addEventListener('pointerdown', this.handleAimPointerDown);
@@ -218,6 +294,7 @@ export class InputManager {
     wireBtn('btn-touch-reload', () => this.callbacks.onReload());
     wireBtn('btn-touch-weapon', () => this.callbacks.onWeaponCycle?.());
     wireBtn('btn-touch-perspective', () => this.callbacks.onTogglePerspective?.());
+    wireBtn('btn-touch-scope', () => this.callbacks.onToggleScope?.());
     wireBtn('btn-touch-rot-left', () => this.callbacks.onRotateMap?.(-1));
     wireBtn('btn-touch-rot-right', () => this.callbacks.onRotateMap?.(1));
   }
@@ -226,11 +303,12 @@ export class InputManager {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);
-    this.canvas.removeEventListener('mousemove', this.handleMouseMove);
+    window.removeEventListener('mousemove', this.handleMouseMove);
     this.canvas.removeEventListener('mousedown', this.handleMouseDown);
     window.removeEventListener('mouseup', this.handleMouseUp);
     this.canvas.removeEventListener('contextmenu', this.handleContextMenu);
     this.canvas.removeEventListener('wheel', this.handleWheel);
+    document.removeEventListener('pointerlockchange', this.handlePointerLockChange);
 
     const moveTarget = this.moveAreaEl ?? this.moveZoneEl;
     if (moveTarget) {
@@ -238,6 +316,12 @@ export class InputManager {
       moveTarget.removeEventListener('pointermove', this.handleMovePointerMove);
       moveTarget.removeEventListener('pointerup', this.handleMovePointerEnd);
       moveTarget.removeEventListener('pointercancel', this.handleMovePointerEnd);
+    }
+    if (this.lookZoneEl) {
+      this.lookZoneEl.removeEventListener('pointerdown', this.handleLookPointerDown);
+      this.lookZoneEl.removeEventListener('pointermove', this.handleLookPointerMove);
+      this.lookZoneEl.removeEventListener('pointerup', this.handleLookPointerEnd);
+      this.lookZoneEl.removeEventListener('pointercancel', this.handleLookPointerEnd);
     }
     if (this.aimPadEl) {
       this.aimPadEl.removeEventListener('pointerdown', this.handleAimPointerDown);
@@ -394,6 +478,31 @@ export class InputManager {
     }
   }
 
+  private handleLookPointerDown = (e: PointerEvent): void => {
+    if (!this.firstPersonMode || this.lookPointerId !== null || !this.lookZoneEl) return;
+    e.preventDefault();
+    this.lastInputWasTouch = true;
+    this.lastTouchTs = performance.now();
+    this.callbacks.onPointerActivate?.();
+    this.lookPointerId = e.pointerId;
+    this.lookZoneEl.setPointerCapture?.(e.pointerId);
+    this.lastLookPos = { x: e.clientX, y: e.clientY };
+  };
+
+  private handleLookPointerMove = (e: PointerEvent): void => {
+    if (e.pointerId !== this.lookPointerId) return;
+    e.preventDefault();
+    this.touchLookDeltaX += e.clientX - this.lastLookPos.x;
+    this.touchLookDeltaY += e.clientY - this.lastLookPos.y;
+    this.lastLookPos = { x: e.clientX, y: e.clientY };
+  };
+
+  private handleLookPointerEnd = (e: PointerEvent): void => {
+    if (e.pointerId !== this.lookPointerId) return;
+    e.preventDefault();
+    this.lookPointerId = null;
+  };
+
   private handleFireBtnPointerDown = (e: PointerEvent): void => {
     if (this.fireBtnPointerId !== null || !this.fireBtnEl) return;
     e.preventDefault();
@@ -404,6 +513,7 @@ export class InputManager {
     this.fireBtnPointerId = e.pointerId;
     this.fireBtnEl.setPointerCapture?.(e.pointerId);
     this.fireBtnOrigin = { x: e.clientX, y: e.clientY };
+    this.fireLastPos = { x: e.clientX, y: e.clientY };
     this.fireDrag = { x: 0, y: 0, down: true };
     this.fireBtnEl.classList.add('is-firing');
   };
@@ -411,6 +521,12 @@ export class InputManager {
   private handleFireBtnPointerMove = (e: PointerEvent): void => {
     if (e.pointerId !== this.fireBtnPointerId) return;
     e.preventDefault();
+    if (this.firstPersonMode) {
+      this.touchLookDeltaX += e.clientX - this.fireLastPos.x;
+      this.touchLookDeltaY += e.clientY - this.fireLastPos.y;
+      this.fireLastPos = { x: e.clientX, y: e.clientY };
+      return;
+    }
     const maxR = 44;
     const dx = e.clientX - this.fireBtnOrigin.x;
     const dy = e.clientY - this.fireBtnOrigin.y;
@@ -461,7 +577,7 @@ export class InputManager {
       this.callbacks.onToggleMute();
     } else if (k === 'enter') {
       this.callbacks.onConfirm();
-    } else if (k === '1' || k === '2' || k === '3') {
+    } else if (k === '1' || k === '2' || k === '3' || k === '4') {
       this.callbacks.onWeaponSlot?.(Number(k) - 1);
     } else if (k === '0' || e.code === 'Digit0' || e.code === 'Numpad0') {
       e.preventDefault();
@@ -475,6 +591,17 @@ export class InputManager {
 
   private handleBlur = (): void => {
     this.clearInputs();
+    this.hasLastClientPos = false;
+  };
+
+  private handlePointerLockChange = (): void => {
+    const isLocked = document.pointerLockElement === this.canvas;
+    if (isLocked) {
+      document.body.classList.add('has-pointer-lock');
+    } else {
+      document.body.classList.remove('has-pointer-lock');
+      this.hasLastClientPos = false;
+    }
   };
 
   private handleMouseMove = (e: MouseEvent): void => {
@@ -483,29 +610,49 @@ export class InputManager {
     this.mouse.x = e.clientX;
     this.mouse.y = e.clientY;
 
-    if (e.movementX !== undefined && (e.movementX !== 0 || e.movementY !== 0)) {
-      this.mouseDeltaX += e.movementX;
-      this.mouseDeltaY += e.movementY;
-    } else if (this.hasLastClientPos) {
-      this.mouseDeltaX += e.clientX - this.lastClientX;
-      this.mouseDeltaY += e.clientY - this.lastClientY;
+    if (document.pointerLockElement === this.canvas) {
+      this.mouseDeltaX += e.movementX || 0;
+      this.mouseDeltaY += e.movementY || 0;
+    } else {
+      if (e.movementX !== undefined && (e.movementX !== 0 || e.movementY !== 0)) {
+        this.mouseDeltaX += e.movementX;
+        this.mouseDeltaY += e.movementY;
+      } else if (this.hasLastClientPos) {
+        this.mouseDeltaX += e.clientX - this.lastClientX;
+        this.mouseDeltaY += e.clientY - this.lastClientY;
+      }
+      this.lastClientX = e.clientX;
+      this.lastClientY = e.clientY;
+      this.hasLastClientPos = true;
     }
-    this.lastClientX = e.clientX;
-    this.lastClientY = e.clientY;
-    this.hasLastClientPos = true;
   };
 
   private handleMouseDown = (e: MouseEvent): void => {
-    if (e.button !== 0 || performance.now() - this.lastTouchTs < 700) return;
+    if (performance.now() - this.lastTouchTs < 700) return;
+    if (e.button === 2) {
+      e.preventDefault();
+      this.lastInputWasTouch = false;
+      this.mouse.x = e.clientX;
+      this.mouse.y = e.clientY;
+      this.callbacks.onPointerActivate?.();
+      this.callbacks.onToggleScope?.();
+      return;
+    }
+    if (e.button !== 0) return;
     this.lastInputWasTouch = false;
     this.mouse.x = e.clientX;
     this.mouse.y = e.clientY;
     this.mouse.down = true;
     this.callbacks.onPointerActivate?.();
+    if (this.firstPersonMode && document.pointerLockElement !== this.canvas) {
+      this.requestPointerLock();
+    }
   };
 
-  private handleMouseUp = (): void => {
-    this.mouse.down = false;
+  private handleMouseUp = (e: MouseEvent): void => {
+    if (e.button === 0) {
+      this.mouse.down = false;
+    }
   };
 
   private handleContextMenu = (e: MouseEvent): void => {

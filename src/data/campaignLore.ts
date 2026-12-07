@@ -86,6 +86,44 @@ export const CAMPAIGN_LORE: Record<string, CampaignLoreScreen> = {
     actionButtonLabel: 'Voltar ao Menu Principal',
     secondaryButtonLabel: 'Reiniciar Campanha',
   },
+  interlude_sector_03_to_04: {
+    id: 'interlude_sector_03_to_04',
+    stage: 'interlude',
+    chapterKicker: 'RASTREAMENTO DE SINAL // DESFILADEIRO SUL-NORTE',
+    title: 'SETOR 04 — SERRA DO CÂNION',
+    subtitle: 'DESFILADEIRO ESCARLATE & OÁSIS COSTEIRO',
+    paragraphs: [
+      'A queda do Alvo Beta liberou as comportas da usina hidrelétrica, revelando a origem exata da transmissão de telemetria: uma fortaleza avançada cravada no alto das mesas rochosas da Serra do Cânion, além do vertedouro.',
+      'Diferente dos terrenos planos da fronteira, este setor se ergue em desníveis íngremes, platôs fortificados e um canal de oásis profundo cortando o desfiladeiro. 32 mutantes de elite patrulham as elevações, protegidos por atiradores posicionados nos morros.',
+      'ÚLTIMA DIRETRIZ: Suba as encostas, use os relevos como cobertura tática contra o fogo inimigo e enfrente o espécime ápice — codinome ALVO ÔMEGA — no platô central antes de alcançar a extração no cume nordeste.',
+    ],
+    bulletPoints: [
+      'Etapa 1: Avançar pelos desníveis e eliminar 32 mutantes de elite',
+      'Etapa 2: Destruir o Chefe Alvo Ômega no platô central da serra',
+      'Terreno: Relevos 3D acidentados · Predadores selvagens à espreita',
+    ],
+    actionButtonLabel: 'Escalar o Setor 04',
+  },
+  epilogue_campaign_part2: {
+    id: 'epilogue_campaign_part2',
+    stage: 'after_boss',
+    chapterKicker: 'OPERAÇÃO CONCLUÍDA // PROTOCOLO KAZZAR',
+    title: 'CAMPANHA CONCLUÍDA — SERRA LIBERADA',
+    subtitle: 'ALVO ÔMEGA DESTRUÍDO · EXTRAÇÃO DO CUME ASSEGURADA',
+    paragraphs: [
+      'Sob o sol poente da Serra do Cânion, o colosso Alvo Ômega tomba diante do fogo concentrado no platô central. O último foco de comando biológico da região está silenciado.',
+      'Da fronteira rural ao pátio ferroviário sob tempestade, da usina congelada às cristas escarpadas do desfiladeiro, você rompeu quatro linhas inteiras de contenção com domínio absoluto de terreno e arsenal.',
+      'O helicóptero de resgate sobrevoa o cume nordeste pronto para o embarque. Todos os setores da Operação Kazzar foram purgados com sucesso.',
+    ],
+    bulletPoints: [
+      'Setor 01 (Perímetro Inicial): Limpo',
+      'Setor 02 (Complexo Industrial): Alvo Alfa Eliminado',
+      'Setor 03 (Usina Hidrelétrica): Alvo Beta Eliminado',
+      'Setor 04 (Serra do Cânion): Alvo Ômega Eliminado',
+    ],
+    actionButtonLabel: 'Voltar ao Menu Principal',
+    secondaryButtonLabel: 'Reiniciar Campanha',
+  },
 };
 
 export function getCampaignLore(id: string): CampaignLoreScreen | undefined {

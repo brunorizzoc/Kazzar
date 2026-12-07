@@ -1,4 +1,5 @@
-import type { BridgeRect, BuildingObstacle, WorldObstacle } from '../types/game';
+import type { BridgeRect, BuildingObstacle, WorldData, WorldObstacle } from '../types/game';
+import { getTerrainHeight } from './terrain';
 
 export const rnd = (min: number, max: number): number => min + Math.random() * (max - min);
 
@@ -175,14 +176,20 @@ export function isOnBridge(x: number, y: number, bridges: BridgeRect[]): boolean
 
 function isObstacleClearedByJump(o: WorldObstacle, jumpZ: number): boolean {
   if (jumpZ < 8) return false;
+  if (o.type === 'building') {
+    return jumpZ >= o.h - 6;
+  }
   if (o.type === 'fence') {
     return jumpZ >= Math.min(10, o.h * 0.42);
   }
   if (o.type === 'barrel') {
-    return !o.destroyed && jumpZ >= Math.min(11, o.h * 0.45);
+    return !o.destroyed && jumpZ >= o.h - 8;
   }
   if (o.type === 'crate') {
-    return o.h <= 30 && jumpZ >= Math.min(11, o.h * 0.42);
+    return o.h <= 68 && jumpZ >= o.h - 9;
+  }
+  if (o.type === 'vehicle') {
+    return !o.destroyed && jumpZ >= o.h - 9;
   }
   if (o.type === 'rock') {
     return o.r <= 20 && jumpZ >= 11;
@@ -199,40 +206,54 @@ export function resolveObstacleCollisions(
   bridges: BridgeRect[] = [],
 ): void {
   const jumpZ = entity.jumpZ ?? 0;
+  const er = entity.r;
 
-  for (const o of obstacles) {
+  for (let i = 0; i < obstacles.length; i++) {
+    const o = obstacles[i];
     if (jumpZ > 0 && isObstacleClearedByJump(o, jumpZ)) {
       continue;
     }
     if (o.type === 'building') {
+      if (Math.abs(entity.x - o.x) > o.hw + er + 4 || Math.abs(entity.y - o.y) > o.hd + er + 4) {
+        continue;
+      }
       for (const w of getBuildingWalls(o)) {
         resolveRectCollision(entity, w.x, w.y, w.hw, w.hd);
       }
     } else if (o.type === 'fence') {
+      const bound = o.hw + o.hd + er + 4;
+      if (Math.abs(entity.x - o.x) > bound || Math.abs(entity.y - o.y) > bound) continue;
       resolveOrientedRectCollision(entity, o.x, o.y, o.hw, o.hd, o.rot);
     } else if (o.type === 'crate') {
+      const bound = Math.max(o.hw, o.hd) * 1.45 + er + 4;
+      if (Math.abs(entity.x - o.x) > bound || Math.abs(entity.y - o.y) > bound) continue;
       if (o.rot && Math.abs(o.rot) > 0.0001) {
         resolveOrientedRectCollision(entity, o.x, o.y, o.hw, o.hd, o.rot);
       } else {
         resolveRectCollision(entity, o.x, o.y, o.hw, o.hd);
       }
     } else if (o.type === 'vehicle') {
+      if (Math.abs(entity.x - o.x) > o.hw + er + 4 || Math.abs(entity.y - o.y) > o.hd + er + 4) {
+        continue;
+      }
       resolveRectCollision(entity, o.x, o.y, o.hw, o.hd);
     } else if (o.type === 'barrel') {
       if (o.destroyed) continue;
+      const minDist = o.r + er;
       const dx = entity.x - o.x;
       const dy = entity.y - o.y;
+      if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
       const d = Math.hypot(dx, dy);
-      const minDist = o.r + entity.r;
       if (d < minDist && d > 0.0001) {
         entity.x = o.x + (dx / d) * minDist;
         entity.y = o.y + (dy / d) * minDist;
       }
     } else {
+      const minDist = o.r + er;
       const dx = entity.x - o.x;
       const dy = entity.y - o.y;
+      if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
       const d = Math.hypot(dx, dy);
-      const minDist = o.r + entity.r;
       if (d < minDist && d > 0.0001) {
         entity.x = o.x + (dx / d) * minDist;
         entity.y = o.y + (dy / d) * minDist;
@@ -245,7 +266,7 @@ export function resolveObstacleCollisions(
     const onBridge = isOnBridge(entity.x, entity.y, bridges);
     if (!onBridge) {
       const distFromStream = entity.y - streamY;
-      const limit = streamHalfW + entity.r;
+      const limit = streamHalfW + er;
       if (Math.abs(distFromStream) < limit) {
         entity.y = distFromStream >= 0 ? streamY + limit : streamY - limit;
       }
@@ -254,27 +275,48 @@ export function resolveObstacleCollisions(
       for (const br of bridges) {
         if (Math.abs(entity.x - br.x) <= br.hw + 8 && Math.abs(entity.y - br.y) <= br.hd) {
           if (Math.abs(entity.y - streamY) < streamHalfW - 4) {
-            entity.x = Math.max(br.x - br.hw + entity.r, Math.min(br.x + br.hw - entity.r, entity.x));
+            entity.x = Math.max(br.x - br.hw + er, Math.min(br.x + br.hw - er, entity.x));
           }
         }
       }
     }
   }
 
-  entity.x = Math.max(entity.r, Math.min(worldSize - entity.r, entity.x));
-  entity.y = Math.max(entity.r, Math.min(worldSize - entity.r, entity.y));
+  entity.x = Math.max(er, Math.min(worldSize - er, entity.x));
+  entity.y = Math.max(er, Math.min(worldSize - er, entity.y));
 }
 
-export function isPointBlocked(x: number, y: number, obstacles: WorldObstacle[]): boolean {
-  for (const o of obstacles) {
+export function isPointBlocked(
+  x: number,
+  y: number,
+  obstacles: WorldObstacle[],
+  z?: number,
+  world?: WorldData,
+): boolean {
+  const hasRelief = Boolean(world?.hasRelief);
+
+  for (let i = 0; i < obstacles.length; i++) {
+    const o = obstacles[i];
+
+    if (o.type === 'fence') {
+      // Low open-rail wooden fences block movement, not bullets overhead
+      continue;
+    }
+
     if (o.type === 'building') {
+      if (Math.abs(x - o.x) > o.hw + 2 || Math.abs(y - o.y) > o.hd + 2) continue;
+      const localZ =
+        z === undefined ? undefined : hasRelief ? z - getTerrainHeight(world, o.x, o.y) : z;
+      if (localZ !== undefined && localZ > o.h + 8) continue;
       for (const w of getBuildingWalls(o)) {
         if (Math.abs(x - w.x) < w.hw && Math.abs(y - w.y) < w.hd) return true;
       }
-    } else if (o.type === 'fence') {
-      // Low open-rail wooden fences block movement, not bullets overhead
-      continue;
     } else if (o.type === 'crate') {
+      const bound = Math.max(o.hw, o.hd) * 1.45 + 2;
+      if (Math.abs(x - o.x) > bound || Math.abs(y - o.y) > bound) continue;
+      const localZ =
+        z === undefined ? undefined : hasRelief ? z - getTerrainHeight(world, o.x, o.y) : z;
+      if (localZ !== undefined && localZ > o.h) continue;
       if (o.rot && Math.abs(o.rot) > 0.0001) {
         const cos = Math.cos(-o.rot);
         const sin = Math.sin(-o.rot);
@@ -287,11 +329,36 @@ export function isPointBlocked(x: number, y: number, obstacles: WorldObstacle[])
         if (Math.abs(x - o.x) < o.hw && Math.abs(y - o.y) < o.hd) return true;
       }
     } else if (o.type === 'vehicle') {
+      if (Math.abs(x - o.x) > o.hw + 2 || Math.abs(y - o.y) > o.hd + 2) continue;
+      const localZ =
+        z === undefined ? undefined : hasRelief ? z - getTerrainHeight(world, o.x, o.y) : z;
+      if (localZ !== undefined && localZ > o.h) continue;
       if (Math.abs(x - o.x) < o.hw && Math.abs(y - o.y) < o.hd) return true;
     } else if (o.type === 'barrel') {
-      if (!o.destroyed && Math.hypot(x - o.x, y - o.y) < o.r) return true;
+      if (o.destroyed) continue;
+      const dx = x - o.x;
+      const dy = y - o.y;
+      if (Math.abs(dx) >= o.r || Math.abs(dy) >= o.r) continue;
+      const localZ =
+        z === undefined ? undefined : hasRelief ? z - getTerrainHeight(world, o.x, o.y) : z;
+      if (localZ !== undefined && localZ > o.h) continue;
+      if (dx * dx + dy * dy < o.r * o.r) return true;
+    } else if (o.type === 'rock') {
+      const dx = x - o.x;
+      const dy = y - o.y;
+      if (Math.abs(dx) >= o.r || Math.abs(dy) >= o.r) continue;
+      const localZ =
+        z === undefined ? undefined : hasRelief ? z - getTerrainHeight(world, o.x, o.y) : z;
+      if (localZ !== undefined && localZ > o.r * 1.4) continue;
+      if (dx * dx + dy * dy < o.r * o.r) return true;
     } else {
-      if (Math.hypot(x - o.x, y - o.y) < o.r) return true;
+      const dx = x - o.x;
+      const dy = y - o.y;
+      if (Math.abs(dx) >= o.r || Math.abs(dy) >= o.r) continue;
+      const localZ =
+        z === undefined ? undefined : hasRelief ? z - getTerrainHeight(world, o.x, o.y) : z;
+      if (localZ !== undefined && localZ > 120) continue;
+      if (dx * dx + dy * dy < o.r * o.r) return true;
     }
   }
   return false;

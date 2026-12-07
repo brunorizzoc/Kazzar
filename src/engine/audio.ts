@@ -354,15 +354,22 @@ export class AudioEngine {
 
     // Brass shell casing every 4th shot or on shotgun pump
     this.shotsSinceCasing++;
-    const casingEvery = weaponId === 'escopeta_tatica' ? 1 : weaponId === 'rifle_assalto' ? 5 : 3;
+    const casingEvery =
+      weaponId === 'escopeta_tatica' || weaponId === 'sniper_tatica'
+        ? 1
+        : weaponId === 'rifle_assalto'
+          ? 5
+          : 3;
     if (this.shotsSinceCasing >= casingEvery) {
       this.shotsSinceCasing = 0;
       const casingBuf = this.bank.casings.next();
+      const casingDelay =
+        weaponId === 'sniper_tatica' ? 0.38 : weaponId === 'escopeta_tatica' ? 0.24 : 0.14;
       this.pool.play(casingBuf, {
         bus: 'sfx',
         gain: 0.34,
         rate: 0.94 + Math.random() * 0.12,
-        when: this.ctx.currentTime + (weaponId === 'escopeta_tatica' ? 0.24 : 0.14),
+        when: this.ctx.currentTime + casingDelay,
         priority: 15,
         tag: 'casing',
         pan: 0.18,
@@ -407,6 +414,12 @@ export class AudioEngine {
       scheduleBeat(this.bank.reload.shellInsert.next(), 0.32, 0.48);
       scheduleBeat(this.bank.reload.shellInsert.next(), 0.54, 0.5);
       scheduleBeat(this.bank.reload.boltRack.next(), 0.78, 0.62);
+    } else if (weaponId === 'sniper_tatica') {
+      scheduleBeat(this.bank.reload.clothSwish.next(), 0.03, 0.35);
+      scheduleBeat(this.bank.reload.boltRack.next(), 0.1, 0.52);
+      scheduleBeat(this.bank.reload.magOut.next(), 0.28, 0.55);
+      scheduleBeat(this.bank.reload.magIn.next(), 0.56, 0.62);
+      scheduleBeat(this.bank.reload.boltRack.next(), 0.82, 0.68);
     } else {
       scheduleBeat(this.bank.reload.clothSwish.next(), 0.02, 0.35);
       scheduleBeat(this.bank.reload.magOut.next(), 0.1, 0.52);

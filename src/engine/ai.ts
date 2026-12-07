@@ -2,6 +2,7 @@ import { ENEMY_DEFS } from '../data/enemies';
 import type { EnemyInstance } from '../types/enemies';
 import type { PlayerState, WorldData } from '../types/game';
 import { getBuildingWalls, isOnBridge, isPointBlocked } from './math';
+import { getTerrainHeight } from './terrain';
 
 const INF = 0x3fffffff;
 
@@ -77,34 +78,53 @@ export function isWalkPointBlocked(
     }
   }
 
-  for (const o of world.obstacles) {
+  const obs = world.obstacles;
+  for (let i = 0; i < obs.length; i++) {
+    const o = obs[i];
     if (o.type === 'building') {
+      if (Math.abs(x - o.x) > o.hw + r || Math.abs(y - o.y) > o.hd + r) continue;
       for (const w of getBuildingWalls(o)) {
         if (Math.abs(x - w.x) < w.hw + r && Math.abs(y - w.y) < w.hd + r) {
           return true;
         }
       }
     } else if (o.type === 'fence') {
+      const bound = o.hw + o.hd + r + 2;
+      if (Math.abs(x - o.x) > bound || Math.abs(y - o.y) > bound) continue;
       if (isInsideOrientedRect(x, y, o.x, o.y, o.hw, o.hd, o.rot, r)) {
         return true;
       }
     } else if (o.type === 'crate' || o.type === 'vehicle') {
-      if (Math.abs(x - o.x) < o.hw + r && Math.abs(y - o.y) < o.hd + r) {
+      const bound = Math.max(o.hw, o.hd) * 1.45 + r + 2;
+      if (Math.abs(x - o.x) > bound || Math.abs(y - o.y) > bound) continue;
+      if (o.type === 'crate' && o.rot && Math.abs(o.rot) > 0.0001) {
+        if (isInsideOrientedRect(x, y, o.x, o.y, o.hw, o.hd, o.rot, r)) return true;
+      } else if (Math.abs(x - o.x) < o.hw + r && Math.abs(y - o.y) < o.hd + r) {
         return true;
       }
     } else if (o.type === 'barrel') {
-      if (!o.destroyed && Math.hypot(x - o.x, y - o.y) < o.r + r) {
+      if (o.destroyed) continue;
+      const rad = o.r + r;
+      const dx = x - o.x;
+      const dy = y - o.y;
+      if (Math.abs(dx) < rad && Math.abs(dy) < rad && dx * dx + dy * dy < rad * rad) {
         return true;
       }
     } else {
-      if (Math.hypot(x - o.x, y - o.y) < o.r + r) {
+      const rad = o.r + r;
+      const dx = x - o.x;
+      const dy = y - o.y;
+      if (Math.abs(dx) < rad && Math.abs(dy) < rad && dx * dx + dy * dy < rad * rad) {
         return true;
       }
     }
   }
 
   for (const f of world.fires) {
-    if (Math.hypot(x - f.x, y - f.y) < f.radius + r * 0.45) {
+    const rad = f.radius + r * 0.45;
+    const dx = x - f.x;
+    const dy = y - f.y;
+    if (Math.abs(dx) < rad && Math.abs(dy) < rad && dx * dx + dy * dy < rad * rad) {
       return true;
     }
   }
@@ -123,6 +143,23 @@ export function hasGunLineOfSight(
   const dy = by - ay;
   const dist = Math.hypot(dx, dy);
   const steps = Math.max(1, Math.floor(dist / 16));
+  if (world.hasRelief) {
+    const zA = getTerrainHeight(world, ax, ay) + 18;
+    const zB = getTerrainHeight(world, bx, by) + 18;
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const sx = ax + dx * t;
+      const sy = ay + dy * t;
+      const rayZ = zA + (zB - zA) * t;
+      if (getTerrainHeight(world, sx, sy) > rayZ - 2) {
+        return false;
+      }
+      if (isPointBlocked(sx, sy, world.obstacles, rayZ, world)) {
+        return false;
+      }
+    }
+    return true;
+  }
   for (let i = 1; i < steps; i++) {
     const t = i / steps;
     if (isPointBlocked(ax + dx * t, ay + dy * t, world.obstacles)) {

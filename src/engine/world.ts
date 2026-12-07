@@ -18,6 +18,7 @@ import type {
   Puddle,
   RockVariant,
   SiloObstacle,
+  TerrainPad,
   VehicleObstacle,
   VehicleVariant,
   WeatherDrop,
@@ -26,6 +27,7 @@ import type {
   WorldObstacle,
 } from '../types/game';
 import { createRng, rnd } from './math';
+import { bakeTerrainHeightGrid, computeAmbientReliefHeight, sampleReliefWithPads } from './terrain';
 
 const WEATHERS: WeatherKind[] = ['normal', 'drizzle', 'heavy_rain', 'snow'];
 
@@ -133,6 +135,40 @@ function buildLayoutCorridors(config: LevelConfig): LayoutCorridors {
     };
   }
 
+  if (layout === 'canyon_coast') {
+    // Sector 04: Jagged canyon & elevated mesas bisected by a sunken oasis canyon river (NO flat asphalt road, NO rail)
+    const streamY = 1660;
+    const streamHalfW = 76;
+    const bridges: BridgeRect[] = [
+      { x: 640, y: streamY, hw: 70, hd: 132, kind: 'road' },
+      { x: 1600, y: streamY, hw: 76, hd: 132, kind: 'road' },
+      { x: 2560, y: streamY, hw: 70, hd: 132, kind: 'road' },
+    ];
+    return {
+      roadY: -9999,
+      roadHalfW: 0,
+      streamY,
+      streamHalfW,
+      railX: -9999,
+      railHalfW: 0,
+      bridges,
+      reservedLandmarks: [
+        [1580, 980, 125], // Central Mesa Boss Plateau
+        [1410, 960, 115],
+        [1760, 960, 105],
+        [720, 2240, 130], // Western Bluff Mill
+        [870, 2140, 110],
+        [2460, 2480, 130], // SE Canyon Outpost
+        [2280, 2460, 95],
+        [2500, 1080, 130], // Eastern Highland Overlook
+        [2660, 1080, 105],
+        [1120, 1450, 105], // Oasis North Bank Guardhouse
+        [2080, 1890, 105], // Oasis South Bank Guardhouse
+        [2710, 490, 110],  // NE Summit Keep
+      ],
+    };
+  }
+
   // Default / Sector 01 ('perimeter'): Rural quarantine country road + southern creek + farms & cornfields (NO rail)
   const roadY = 740;
   const roadHalfW = 52;
@@ -213,13 +249,46 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
   let nextVehicleId = 1;
   let nextBarrelId = 1;
 
+  const hasRelief = layout === 'canyon_coast';
+  const terrainPads: TerrainPad[] = [];
+  const registerPad = (x: number, y: number, innerR: number, outerR: number, explicitH?: number) => {
+    if (!hasRelief) return;
+    const h =
+      explicitH !== undefined
+        ? explicitH
+        : sampleReliefWithPads(config, streamY, streamHalfW, terrainPads, x, y);
+    terrainPads.push({ x, y, innerR, outerR, h });
+  };
+
+  if (hasRelief) {
+    // Anchor key canyon tactical elevations first so plateaus, spawn, summit, and bridge ramps stay cleanly graded
+    registerPad(
+      config.spawn.x,
+      config.spawn.y,
+      135,
+      260,
+      computeAmbientReliefHeight(config.spawn.x, config.spawn.y, ww, streamY, streamHalfW),
+    );
+    registerPad(config.extraction.x, config.extraction.y, 165, 320, 112);
+    registerPad(1580, 980, 220, 380, 92); // Central Canyon Mesa
+    for (const br of bridges) {
+      registerPad(br.x, br.y - br.hd - 14, 72, 180, 8);
+      registerPad(br.x, br.y + br.hd + 14, 72, 180, 8);
+    }
+    for (const [lx, ly, lr] of reservedLandmarks) {
+      registerPad(lx, ly, lr + 22, lr + 150);
+    }
+  }
+
   // Biome-specific procedural buildings
   const styles: BuildingStyle[] =
     layout === 'perimeter'
       ? ['cabin', 'cabin', 'shelter']
       : layout === 'industrial'
         ? ['brick', 'brick', 'shelter']
-        : ['brick', 'shelter'];
+        : layout === 'canyon_coast'
+          ? ['cabin', 'brick', 'shelter']
+          : ['brick', 'shelter'];
 
   const wallPalettes: Record<BuildingStyle, [number, number, number]> =
     layout === 'hydro_plant'
@@ -234,11 +303,17 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
             brick: [124, 116, 108],
             shelter: [92, 98, 92],
           }
-        : {
-            cabin: [138, 108, 76],
-            brick: [148, 136, 122],
-            shelter: [114, 120, 102],
-          };
+        : layout === 'canyon_coast'
+          ? {
+              cabin: [164, 114, 82],
+              brick: [148, 94, 72],
+              shelter: [122, 104, 82],
+            }
+          : {
+              cabin: [138, 108, 76],
+              brick: [148, 136, 122],
+              shelter: [114, 120, 102],
+            };
 
   const roofPalettes: Record<BuildingStyle, [number, number, number]> =
     layout === 'hydro_plant'
@@ -247,11 +322,17 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
           brick: [158, 172, 184],
           shelter: [164, 176, 186],
         }
-      : {
-          cabin: [108, 66, 52],
-          brick: [76, 70, 66],
-          shelter: [118, 124, 122],
-        };
+      : layout === 'canyon_coast'
+        ? {
+            cabin: [124, 68, 48],
+            brick: [96, 68, 56],
+            shelter: [132, 114, 88],
+          }
+        : {
+            cabin: [108, 66, 52],
+            brick: [76, 70, 66],
+            shelter: [118, 124, 122],
+          };
 
   const targetBuildings = Math.max(config.buildingCount, 4);
   for (let n = 0; n < 850 && buildings.length < targetBuildings; n++) {
@@ -275,7 +356,7 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
         y,
         hw,
         hd,
-        h: style === 'shelter' ? 54 : range(64, 84),
+        h: style === 'shelter' ? 48 : range(50, 56),
         doorX: x + hw * 0.25,
         doorHalfW: 22,
         wallThickness: 8,
@@ -288,19 +369,26 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
   }
 
   buildings.forEach((b, idx) => {
+    registerPad(b.x, b.y, Math.max(b.hw, b.hd) + 45, Math.max(b.hw, b.hd) + 165);
     obstacles.push(b);
     for (let k = 0; k < 2; k++) {
+      const side = k === 0 ? (idx % 2 === 0 ? -1 : 1) : R() < 0.5 ? -1 : 1;
+      const dist = k === 0 ? range(15, 20) : range(28, 56);
+      const cy =
+        k === 0
+          ? b.y + (idx % 2 === 0 ? -b.hd * 0.35 : b.hd * 0.35)
+          : b.y + range(-b.hd * 0.7, b.hd * 0.7);
       obstacles.push({
         type: 'crate',
-        x: b.x + (R() < 0.5 ? -1 : 1) * (b.hw + range(28, 56)),
-        y: b.y + range(-b.hd * 0.7, b.hd * 0.7),
+        x: b.x + side * (b.hw + dist),
+        y: cy,
         hw: 14,
         hd: 14,
         h: 26,
         color: [148, 110, 66],
-        useGlb: (idx + k) % 2 === 1,
+        useGlb: k === 0 ? false : (idx + k) % 2 === 1,
         seed: idx * 7 + k,
-        rot: ((idx + k) % 4) * 0.4,
+        rot: k === 0 ? 0 : ((idx + k) % 4) * 0.4,
       });
     }
     pickups.push({
@@ -318,8 +406,9 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       amount: idx % 2 ? 14 : 40,
     });
 
-    if (idx === 1 || idx === 3) {
-      const weaponId = idx === 1 ? 'escopeta_tatica' : 'rifle_assalto';
+    if (idx === 1 || idx === 2 || idx === 3) {
+      const weaponId =
+        idx === 1 ? 'escopeta_tatica' : idx === 2 ? 'sniper_tatica' : 'rifle_assalto';
       pickups.push({
         id: nextPickupId++,
         x: b.x + (idx % 2 ? -1 : 1) * (b.hw + 42),
@@ -356,27 +445,42 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
             [railX + 135, 2060, 30],
             [railX + 135, 2150, 30],
           ]
-        : [
-            // Hydro dam turbine condensers flanking north & south banks
-            [620, 1215, 32],
-            [860, 1215, 32],
-            [1840, 1215, 32],
-            [2080, 1215, 32],
-            [620, 1595, 34],
-            [860, 1595, 34],
-            [1840, 1595, 34],
-            [2080, 1595, 34],
-          ];
+        : layout === 'canyon_coast'
+          ? [
+              [1020, 2120, 30],
+              [1100, 2120, 30],
+              [1940, 820, 32],
+              [2030, 820, 32],
+              [2380, 1280, 30],
+              [580, 1060, 30],
+            ]
+          : [
+              // Hydro dam turbine condensers flanking north & south banks
+              [620, 1215, 32],
+              [860, 1215, 32],
+              [1840, 1215, 32],
+              [2080, 1215, 32],
+              [620, 1595, 34],
+              [860, 1595, 34],
+              [1840, 1595, 34],
+              [2080, 1595, 34],
+            ];
 
   for (const [sx, sy, sr] of siloSpots) {
     if (buildings.some((b) => Math.hypot(b.x - sx, b.y - sy) < b.hw + sr + 30)) continue;
+    registerPad(sx, sy, sr + 28, sr + 115);
     const silo: SiloObstacle = {
       type: 'silo',
       x: sx,
       y: sy,
       r: sr,
       h: 118,
-      color: layout === 'hydro_plant' ? [136, 152, 168] : [134, 140, 142],
+      color:
+        layout === 'hydro_plant'
+          ? [136, 152, 168]
+          : layout === 'canyon_coast'
+            ? [154, 118, 92]
+            : [134, 140, 142],
       seed: R() * 1000,
     };
     obstacles.push(silo);
@@ -410,16 +514,26 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
             { x: 940, y: 920, variant: 'jeep', alongX: true, dir: 1, color: [98, 108, 86] },
             { x: 1840, y: 820, variant: 'truck', alongX: false, dir: 1, color: [94, 88, 82] },
           ]
-        : [
-            // Hydro dam: armored checkpoints guarding bridgeheads & dam service road
-            { x: 740, y: roadY - 18, variant: 'jeep', alongX: true, dir: 1, color: [92, 108, 118] },
-            { x: 1460, y: roadY + 20, variant: 'truck', alongX: true, dir: -1, color: [84, 96, 108] },
-            { x: 2060, y: roadY - 18, variant: 'sedan', alongX: true, dir: 1, color: [110, 122, 132] },
-            { x: 480, y: 1185, variant: 'tank', alongX: false, dir: 1, color: [72, 86, 98] },
-            { x: 1080, y: 1625, variant: 'tank', alongX: false, dir: -1, color: [68, 80, 92] },
-            { x: 1680, y: 1185, variant: 'jeep', alongX: false, dir: 1, color: [94, 108, 114] },
-            { x: 2280, y: 1625, variant: 'tank', alongX: false, dir: -1, color: [74, 86, 96] },
-          ];
+        : layout === 'canyon_coast'
+          ? [
+              { x: 520, y: 2680, variant: 'jeep', alongX: true, dir: 1, color: [138, 116, 84] },
+              { x: 640, y: 1860, variant: 'tank', alongX: false, dir: 1, color: [108, 92, 72] },
+              { x: 1600, y: 1455, variant: 'tank', alongX: false, dir: -1, color: [96, 84, 66] },
+              { x: 2560, y: 1860, variant: 'jeep', alongX: false, dir: 1, color: [128, 108, 78] },
+              { x: 1320, y: 1090, variant: 'truck', alongX: true, dir: 1, color: [126, 84, 64] },
+              { x: 2240, y: 940, variant: 'tank', alongX: true, dir: -1, color: [94, 82, 68] },
+              { x: 2660, y: 660, variant: 'jeep', alongX: true, dir: -1, color: [134, 112, 82] },
+            ]
+          : [
+              // Hydro dam: armored checkpoints guarding bridgeheads & dam service road
+              { x: 740, y: roadY - 18, variant: 'jeep', alongX: true, dir: 1, color: [92, 108, 118] },
+              { x: 1460, y: roadY + 20, variant: 'truck', alongX: true, dir: -1, color: [84, 96, 108] },
+              { x: 2060, y: roadY - 18, variant: 'sedan', alongX: true, dir: 1, color: [110, 122, 132] },
+              { x: 480, y: 1185, variant: 'tank', alongX: false, dir: 1, color: [72, 86, 98] },
+              { x: 1080, y: 1625, variant: 'tank', alongX: false, dir: -1, color: [68, 80, 92] },
+              { x: 1680, y: 1185, variant: 'jeep', alongX: false, dir: 1, color: [94, 108, 114] },
+              { x: 2280, y: 1625, variant: 'tank', alongX: false, dir: -1, color: [74, 86, 96] },
+            ];
 
   for (const spec of vehicleSpecs) {
     if (buildings.some((b) => Math.abs(spec.x - b.x) < b.hw + 45 && Math.abs(spec.y - b.y) < b.hd + 45)) {
@@ -454,6 +568,7 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       smokeTimer: 0,
       color: spec.color,
     };
+    registerPad(v.x, v.y, Math.max(v.hw, v.hd) + 22, Math.max(v.hw, v.hd) + 90);
     vehicles.push(v);
     obstacles.push(v);
   }
@@ -481,6 +596,20 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
             [990, 940, true],
             [1800, 860, false],
             [1540, 1180, true],
+          ]
+      : layout === 'canyon_coast'
+        ? [
+            [590, 2660, true],
+            [695, 1850, true],
+            [1535, 1465, true],
+            [1665, 1465, true],
+            [2495, 1850, true],
+            [1480, 1085, true],
+            [1690, 1085, true],
+            [2180, 960, true],
+            [2600, 660, true],
+            [920, 2190, false],
+            [2400, 2440, true],
           ]
         : [
             [795, roadY - 22, true],
@@ -558,6 +687,14 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       { x: 1720, y: roadY + 42, z: 4, radius: 18, seed: 89 },
       { x: 1120, y: 740, z: 4, radius: 16, seed: 131 },
     );
+  } else if (layout === 'canyon_coast') {
+    fires.push(
+      { x: 440, y: 2740, z: 4, radius: 16, seed: 12 },
+      { x: 960, y: 2140, z: 4, radius: 18, seed: 47 },
+      { x: 1580, y: 1160, z: 4, radius: 20, seed: 89 },
+      { x: 2360, y: 2420, z: 4, radius: 18, seed: 131 },
+      { x: 2580, y: 580, z: 4, radius: 18, seed: 177 },
+    );
   } else {
     fires.push(
       { x: 400, y: 420, z: 4, radius: 16, seed: 12 },
@@ -585,11 +722,17 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
             { x: 1960, y: roadY - roadHalfW - 24, panels: 5, rot: 0 },
             { x: railX - 110, y: 500, panels: 5, rot: Math.PI / 2 },
           ]
-        : [
-            { x: 460, y: roadY - roadHalfW - 24, panels: 5, rot: 0 },
-            { x: 1820, y: roadY + roadHalfW + 24, panels: 6, rot: 0 },
-            { x: 2420, y: roadY - roadHalfW - 24, panels: 5, rot: 0 },
-          ];
+        : layout === 'canyon_coast'
+          ? [
+              { x: 640, y: 2420, panels: 4, rot: 0 },
+              { x: 1580, y: 1240, panels: 5, rot: 0 },
+              { x: 2460, y: 1240, panels: 4, rot: 0 },
+            ]
+          : [
+              { x: 460, y: roadY - roadHalfW - 24, panels: 5, rot: 0 },
+              { x: 1820, y: roadY + roadHalfW + 24, panels: 6, rot: 0 },
+              { x: 2420, y: roadY - roadHalfW - 24, panels: 5, rot: 0 },
+            ];
 
   for (const fs of fenceSpecs) {
     const hw = fs.panels * panelSpanUnits * 0.5;
@@ -649,7 +792,7 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     });
   }
 
-  const logTarget = layout === 'hydro_plant' ? 16 : layout === 'perimeter' ? 12 : 4;
+  const logTarget = layout === 'hydro_plant' ? 16 : layout === 'canyon_coast' ? 18 : layout === 'perimeter' ? 12 : 4;
   for (let n = 0, c = 0; n < 260 && c < logTarget; n++) {
     const x = range(110, ww - 110);
     const y = range(110, ww - 110);
@@ -673,8 +816,8 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     });
   }
 
-  // Water / Ice puddles
-  const puddleTarget = layout === 'industrial' ? 38 : layout === 'hydro_plant' ? 24 : 18;
+  // Water / Ice / Oasis puddles
+  const puddleTarget = layout === 'industrial' ? 38 : layout === 'hydro_plant' ? 24 : layout === 'canyon_coast' ? 14 : 18;
   for (let n = 0, c = 0; n < 260 && c < puddleTarget; n++) {
     const x = range(100, ww - 100);
     const y = range(100, ww - 100);
@@ -738,7 +881,10 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
         variant: rockVariants[c % rockVariants.length],
         x,
         y,
-        r: layout === 'hydro_plant' ? range(18, 34) : range(14, 28),
+        r:
+          layout === 'hydro_plant' || layout === 'canyon_coast'
+            ? range(18, 36)
+            : range(14, 28),
         rot: range(0, Math.PI * 2),
         tone: range(0.82, 1.18),
         seed: R() * 1000,
@@ -900,12 +1046,20 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
             { kind: 'lobo', hp: 4, r: 14, speed: 146, hostile: true },
             { kind: 'raposa', hp: 2, r: 11, speed: 78, hostile: false },
           ]
-        : [
-            { kind: 'lobo', hp: 5, r: 14, speed: 150, hostile: true },
-            { kind: 'leao', hp: 6, r: 16, speed: 142, hostile: true },
-            { kind: 'veado', hp: 3, r: 14, speed: 86, hostile: false },
-            { kind: 'raposa', hp: 2, r: 11, speed: 80, hostile: false },
-          ];
+        : layout === 'canyon_coast'
+          ? [
+              { kind: 'leao', hp: 7, r: 16, speed: 148, hostile: true },
+              { kind: 'iena', hp: 4, r: 13, speed: 132, hostile: true },
+              { kind: 'lobo', hp: 5, r: 14, speed: 154, hostile: true },
+              { kind: 'cavalo', hp: 6, r: 17, speed: 86, hostile: false },
+              { kind: 'raposa', hp: 3, r: 11, speed: 82, hostile: false },
+            ]
+          : [
+              { kind: 'lobo', hp: 5, r: 14, speed: 150, hostile: true },
+              { kind: 'leao', hp: 6, r: 16, speed: 142, hostile: true },
+              { kind: 'veado', hp: 3, r: 14, speed: 86, hostile: false },
+              { kind: 'raposa', hp: 2, r: 11, speed: 80, hostile: false },
+            ];
 
   const isCommonGroundSpotClearForFauna = (
     x: number,
@@ -1047,9 +1201,11 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     });
   }
 
-  return {
+  const worldData: WorldData = {
     config,
     weather,
+    hasRelief,
+    terrainPads: hasRelief ? terrainPads : undefined,
     roadY,
     roadHalfW,
     railX,
@@ -1072,4 +1228,6 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     dust,
     weatherDrops,
   };
+  bakeTerrainHeightGrid(worldData, 201);
+  return worldData;
 }

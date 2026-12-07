@@ -88,6 +88,10 @@ export class GameUiController {
   private hudMuteBtn: HTMLButtonElement;
   private hudPerspectiveBtn: HTMLButtonElement;
   private fpsCrosshairEl: HTMLElement;
+  private sniperScopeEl: HTMLElement;
+  private sniperScopeMagEl: HTMLElement;
+  private scopePos = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 };
+  private isSniperThirdPersonDesktop = false;
 
   private endTitle: HTMLElement;
   private endDesc: HTMLElement;
@@ -115,6 +119,7 @@ export class GameUiController {
   private touchGrenadeBtn: HTMLButtonElement;
   private touchInteractBtn: HTMLButtonElement;
   private touchWeaponBtn: HTMLButtonElement;
+  private touchScopeBtn: HTMLButtonElement;
   private onSelectWeaponSlot: (index: number) => void;
 
   // Boss Health Bar Elements
@@ -210,6 +215,21 @@ export class GameUiController {
     this.hudMuteBtn = this.requireEl('btn-hud-mute') as HTMLButtonElement;
     this.hudPerspectiveBtn = this.requireEl('btn-hud-perspective') as HTMLButtonElement;
     this.fpsCrosshairEl = this.requireEl('fps-crosshair');
+    this.sniperScopeEl = this.requireEl('sniper-scope');
+    this.sniperScopeMagEl = this.requireEl('sniper-scope-mag');
+
+    window.addEventListener(
+      'mousemove',
+      (e) => {
+        this.scopePos.x = e.clientX;
+        this.scopePos.y = e.clientY;
+        if (this.isSniperThirdPersonDesktop) {
+          this.sniperScopeEl.style.setProperty('--scope-x', `${e.clientX}px`);
+          this.sniperScopeEl.style.setProperty('--scope-y', `${e.clientY}px`);
+        }
+      },
+      { passive: true },
+    );
 
     this.endTitle = this.requireEl('end-title');
     this.endDesc = this.requireEl('end-desc');
@@ -237,6 +257,7 @@ export class GameUiController {
     this.touchGrenadeBtn = this.requireEl('btn-touch-grenade') as HTMLButtonElement;
     this.touchInteractBtn = this.requireEl('btn-touch-interact') as HTMLButtonElement;
     this.touchWeaponBtn = this.requireEl('btn-touch-weapon') as HTMLButtonElement;
+    this.touchScopeBtn = this.requireEl('btn-touch-scope') as HTMLButtonElement;
     this.onSelectWeaponSlot = handlers.onSelectWeaponSlot;
 
     // Boss Bar
@@ -379,7 +400,7 @@ export class GameUiController {
         return;
       }
       if (!this.leftMenuEl.hidden && !this.menuArsenalView.hidden) {
-        if (e.key === '1' || e.key === '2' || e.key === '3') {
+        if (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4') {
           const weaponId = WEAPON_ORDER[Number(e.key) - 1];
           if (weaponId) {
             e.preventDefault();
@@ -403,7 +424,15 @@ export class GameUiController {
           handlers.onUpdateSettings({ quality: val as GraphicsQuality });
         } else if (key === 'resolutionScale') {
           handlers.onUpdateSettings({ resolutionScale: Number(val) as ResolutionScale });
-        } else if (key === 'shadows' || key === 'particles' || key === 'showFps' || key === 'muted') {
+        } else if (
+          key === 'shadows' ||
+          key === 'particles' ||
+          key === 'bloom' ||
+          key === 'dynamicLights' ||
+          key === 'foliageDetail' ||
+          key === 'showFps' ||
+          key === 'muted'
+        ) {
           handlers.onUpdateSettings({ [key]: val === 'true' });
         }
       });
@@ -763,12 +792,36 @@ export class GameUiController {
     this.hudMenuBtn.hidden = !isPlaying;
     this.hudMuteBtn.hidden = !isPlaying;
     this.hudPerspectiveBtn.hidden = !isPlaying;
+    const isSniperActive = isPlaying && snap.weaponId === 'sniper_tatica';
+    const isScoped = isSniperActive && Boolean(snap.sniperScoped);
+    document.body.classList.toggle('is-sniper-scoped', isScoped);
+    this.sniperScopeEl.hidden = !isScoped;
+    this.touchScopeBtn.hidden = !isSniperActive;
+    this.touchScopeBtn.classList.toggle('is-active', isScoped);
+
     if (isPlaying) {
       this.hudPerspectiveBtn.textContent = snap.firstPerson ? 'Câm: 1ª Pessoa [0]' : 'Câm: 3ª Pessoa [0]';
       this.hudPerspectiveBtn.classList.toggle('is-active', Boolean(snap.firstPerson));
-      this.fpsCrosshairEl.hidden = !snap.firstPerson;
+      this.fpsCrosshairEl.hidden = !snap.firstPerson || isScoped;
+      if (isScoped) {
+        this.sniperScopeEl.classList.toggle('is-first-person', Boolean(snap.firstPerson));
+        this.sniperScopeEl.classList.toggle('is-third-person', !snap.firstPerson);
+        this.sniperScopeMagEl.textContent = snap.firstPerson ? '3.0× · SR-7' : '1.5× · SR-7';
+        this.isSniperThirdPersonDesktop =
+          !snap.firstPerson && !document.body.classList.contains('is-touch');
+        if (this.isSniperThirdPersonDesktop) {
+          this.sniperScopeEl.style.setProperty('--scope-x', `${this.scopePos.x}px`);
+          this.sniperScopeEl.style.setProperty('--scope-y', `${this.scopePos.y}px`);
+        } else {
+          this.sniperScopeEl.style.setProperty('--scope-x', '50%');
+          this.sniperScopeEl.style.setProperty('--scope-y', '50%');
+        }
+      } else {
+        this.isSniperThirdPersonDesktop = false;
+      }
     } else {
       this.fpsCrosshairEl.hidden = true;
+      this.isSniperThirdPersonDesktop = false;
     }
     this.mobileControlsEl.hidden = !isPlaying;
 
@@ -803,30 +856,30 @@ export class GameUiController {
         this.campaignStartBtn.textContent = 'Continuar';
         this.arsenalModeMetaEl.textContent = 'Trocar em Combate';
         this.arsenalLeadEl.textContent =
-          'Selecione [1], [2] ou [3] para equipar imediatamente e clique em Continuar para retornar ao setor.';
+          'Selecione [1], [2], [3] ou [4] para equipar imediatamente e clique em Continuar para retornar ao setor.';
         this.arsenalStartBtn.textContent = 'Continuar';
       } else if (snap.campaign.hasSavedProgress) {
         this.menuDesc.textContent =
-          `Progresso salvo no ${snap.campaign.currentSectorCode} (${snap.campaign.currentLevelName}). Continue de onde parou ou escolha uma fase desbloqueada em História / Fases.`;
+          `Progresso salvo no ${snap.campaign.currentSectorCode} (${snap.campaign.currentLevelName}). Continue de onde parou ou escolha uma fase desbloqueada em Nova Campanha Linear.`;
         this.menuPrimaryBtn.textContent = `Continuar · ${snap.campaign.currentSectorCode}`;
         this.menuNewCampaignBtn.hidden = false;
         this.menuRestartBtn.hidden = true;
         this.campaignStartBtn.textContent = `Continuar · ${snap.campaign.currentSectorCode}`;
         this.arsenalModeMetaEl.textContent = 'Equipamento Inicial';
         this.arsenalLeadEl.textContent =
-          'Escolha sua arma inicial. Todas as 3 armas ficam disponíveis durante a partida pelas teclas [1], [2] e [3] ou pelos botões no HUD.';
+          'Escolha sua arma inicial. Todas as 4 armas ficam disponíveis durante a partida pelas teclas [1], [2], [3] e [4] ou pelos botões no HUD.';
         this.arsenalStartBtn.textContent = `Continuar · ${snap.campaign.currentSectorCode}`;
       } else {
         this.menuDesc.textContent =
           'Elimine os infectados do setor e avance pela Campanha. Procure munição perto das construções.';
-        this.menuPrimaryBtn.textContent = 'Iniciar História';
+        this.menuPrimaryBtn.textContent = 'Iniciar Campanha';
         this.menuNewCampaignBtn.hidden = true;
         this.menuRestartBtn.hidden = true;
-        this.campaignStartBtn.textContent = 'Iniciar Modo História';
+        this.campaignStartBtn.textContent = 'Iniciar Campanha';
         this.arsenalModeMetaEl.textContent = 'Equipamento Inicial';
         this.arsenalLeadEl.textContent =
-          'Escolha sua arma inicial. Todas as 3 armas ficam disponíveis durante a partida pelas teclas [1], [2] e [3] ou pelos botões no HUD.';
-        this.arsenalStartBtn.textContent = 'Iniciar História';
+          'Escolha sua arma inicial. Todas as 4 armas ficam disponíveis durante a partida pelas teclas [1], [2], [3] e [4] ou pelos botões no HUD.';
+        this.arsenalStartBtn.textContent = 'Iniciar Campanha';
       }
     }
 
@@ -944,7 +997,7 @@ export class GameUiController {
         }
       }
 
-      this.endTitle.textContent = won ? 'Campanha Concluída — Ato 1 Finalizado!' : 'Você caiu em combate';
+      this.endTitle.textContent = won ? 'Campanha Concluída — Serra Liberada!' : 'Você caiu em combate';
       this.endTitle.dataset.outcome = won ? 'win' : 'lose';
       this.endCallout.textContent = callout;
       this.endRank.textContent = rank;
@@ -956,7 +1009,10 @@ export class GameUiController {
         ? `Setores concluídos com ${Math.ceil(snap.hp)} HP restantes em ${timeStr}.`
         : `${snap.kills} de ${snap.enemiesTotal} infectados abatidos no ${snap.sectorCode} (${timeStr}).`;
 
-      const bossKills = (st.enemiesByKind.boss_alfa ?? 0) + (st.enemiesByKind.boss_beta ?? 0);
+      const bossKills =
+        (st.enemiesByKind.boss_alfa ?? 0) +
+        (st.enemiesByKind.boss_beta ?? 0) +
+        (st.enemiesByKind.boss_omega ?? 0);
       this.statKills.textContent = `${snap.kills} / ${snap.enemiesTotal}`;
       this.statKillsSub.textContent = `${st.enemiesByKind.shambler} err. · ${st.enemiesByKind.shooter} atir. · ${st.enemiesByKind.tank} blind.${bossKills > 0 ? ` · ${bossKills} chefe${bossKills > 1 ? 's' : ''}` : ''}`;
 

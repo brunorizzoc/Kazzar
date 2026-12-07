@@ -1,6 +1,6 @@
-export type WeaponId = 'pistola_k9' | 'escopeta_tatica' | 'rifle_assalto';
+export type WeaponId = 'pistola_k9' | 'escopeta_tatica' | 'rifle_assalto' | 'sniper_tatica';
 
-export type AmmoType = '9mm' | '12g' | '556';
+export type AmmoType = '9mm' | '12g' | '556' | '762';
 
 export interface WeaponDef {
   id: WeaponId;

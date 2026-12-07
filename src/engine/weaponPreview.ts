@@ -175,7 +175,8 @@ export class WeaponShowcaseRenderer {
     // Center the weapon around its geometric midpoint and normalize display scale
     mesh.position.sub(center);
     const maxDim = Math.max(size.x, size.y, size.z, 0.1);
-    const targetSpan = weaponId === 'pistola_k9' ? 0.85 : 1.18;
+    const targetSpan =
+      weaponId === 'pistola_k9' ? 0.85 : weaponId === 'sniper_tatica' ? 1.32 : 1.18;
     const normScale = targetSpan / maxDim;
 
     const holder = new THREE.Group();

@@ -78,9 +78,23 @@
       <div class="fps-crosshair-bar fps-crosshair-bar--right"></div>
     </div>
 
+    <!-- Sniper Optical Scope (+ Reticle) -->
+    <div id="sniper-scope" class="sniper-scope" hidden aria-hidden="true">
+      <div class="sniper-scope__vignette"></div>
+      <div class="sniper-scope__lens">
+        <div class="sniper-scope__glass"></div>
+        <div class="sniper-scope__axis sniper-scope__axis--h"></div>
+        <div class="sniper-scope__axis sniper-scope__axis--v"></div>
+        <div class="sniper-scope__ticks sniper-scope__ticks--h"></div>
+        <div class="sniper-scope__ticks sniper-scope__ticks--v"></div>
+        <div class="sniper-scope__dot"></div>
+        <div id="sniper-scope-mag" class="sniper-scope__mag tabular">3.0× · SR-7</div>
+      </div>
+    </div>
+
     <div id="prog" hidden><div id="pf"></div></div>
     <div id="fps-readout" class="fps-readout tabular" hidden>60 FPS</div>
-    <div id="help" hidden>WASD mover · Shift correr · Espaço pular · C agachar · F interagir · G granada · Q/E girar câmera · R recarregar · 0 Visão 1ª/3ª Pessoa · ESC menu</div>
+    <div id="help" hidden>WASD mover · Shift correr · Espaço pular · C agachar · F interagir · G granada · Botão Dir. mira sniper · Q/E câmera · R recarregar · 0 Visão 1ª/3ª · ESC menu</div>
 
 
     <!-- Mobile Touch Controls (Left: Movement Joystick · Right: Aim/Fire & Action Buttons) -->
@@ -93,11 +107,14 @@
         </div>
       </div>
 
+      <div id="mobile-look-zone" class="mobile-controls__look" aria-label="Olhar e mirar"></div>
+
       <div id="mobile-controls-right" class="mobile-controls__right">
         <div class="touch-right-top">
           <div class="touch-actions-grid">
             <div class="touch-actions-row">
               <button id="btn-touch-perspective" class="touch-btn touch-btn--sm" type="button" aria-label="Alternar Câmera 1ª/3ª pessoa">Câm 0</button>
+              <button id="btn-touch-scope" class="touch-btn" type="button" hidden aria-label="Alternar mira telescópica da Sniper">Mira +</button>
               <button id="btn-touch-rot-left" class="touch-btn touch-btn--sm" type="button" aria-label="Girar câmera para esquerda">↶</button>
               <button id="btn-touch-rot-right" class="touch-btn touch-btn--sm" type="button" aria-label="Girar câmera para direita">↷</button>
               <button id="btn-touch-weapon" class="touch-btn" type="button">Arma</button>
@@ -234,26 +251,23 @@
           </p>
 
           <nav class="menu-nav" aria-label="Navegação principal">
-            <button id="btn-menu-primary" class="menu-item menu-item--primary" type="button">
-              Iniciar História
+            <button id="btn-menu-newmode" class="menu-item menu-item--disabled menu-item--split" type="button" aria-disabled="true" title="Modo em desenvolvimento — Em breve">
+              <span>Novo Modo (em breve)</span>
+              <span class="menu-meta">Bloqueado</span>
             </button>
-            <button id="btn-menu-new-campaign" class="menu-item" type="button" hidden>
-              Nova Campanha (Setor 01)
+            <button id="btn-menu-primary" class="menu-item menu-item--primary" type="button">
+              Iniciar Campanha
             </button>
             <button id="btn-menu-restart" class="menu-item" type="button" hidden>
               Reiniciar setor
             </button>
             <button id="btn-menu-campaign" class="menu-item menu-item--split" type="button">
-              <span>História / Fases</span>
-              <span id="menu-campaign-badge" class="menu-meta">1/3 Fases</span>
+              <span>Nova Campanha Linear</span>
+              <span id="menu-campaign-badge" class="menu-meta">1/4 Fases</span>
             </button>
             <button id="btn-menu-arsenal" class="menu-item menu-item--split" type="button">
-              <span>Arsenal / Armas</span>
+              <span>Arsenal e Armas</span>
               <span id="menu-arsenal-badge" class="menu-meta">Pistola K-9</span>
-            </button>
-            <button id="btn-menu-newmode" class="menu-item menu-item--disabled menu-item--split" type="button" aria-disabled="true" title="Modo em desenvolvimento — Em breve">
-              <span>Novo Modo (em breve)</span>
-              <span class="menu-meta">Bloqueado</span>
             </button>
             <button id="btn-menu-settings" class="menu-item" type="button">
               Configurações
@@ -261,7 +275,7 @@
           </nav>
 
           <div class="controls-note controls-note--left">
-            WASD mover · Shift correr · Espaço pular · C agachar · F interagir · G granada · Q/E girar mapa · R recarregar · 1-3 trocar arma · M som · ESC menu
+            WASD mover · Shift correr · Espaço pular · C agachar · F interagir · G granada · Q/E girar mapa · R recarregar · 1-4 trocar arma · M som · ESC menu
           </div>
         </div>
 
@@ -275,11 +289,11 @@
           <div class="arsenal-workspace">
             <div class="arsenal-left">
               <p id="arsenal-lead" class="lead lead--left">
-                Escolha sua arma inicial. Todas as 3 armas ficam equipadas na partida — alterne pelas teclas [1], [2] e [3] ou pelos botões no HUD.
+                Escolha sua arma inicial. Todas as 4 armas ficam equipadas na partida — alterne pelas teclas [1], [2], [3] e [4] ou pelos botões no HUD.
               </p>
               <div id="arsenal-list" class="arsenal-list" role="radiogroup" aria-label="Escolha de arma principal"></div>
               <div class="subview-actions">
-                <button id="btn-arsenal-start" class="btn-primary" type="button">Iniciar História</button>
+                <button id="btn-arsenal-start" class="btn-primary" type="button">Iniciar Campanha</button>
                 <button id="btn-arsenal-back" class="btn-secondary" type="button">Voltar</button>
               </div>
             </div>
@@ -309,8 +323,8 @@
         <!-- Campaign / Story View -->
         <div id="menu-view-campaign" class="menu-view" hidden>
           <div class="subview-head">
-            <h2 class="subview-title">Modo História</h2>
-            <span id="campaign-progress-meta" class="menu-meta">1/3 Desbloqueadas</span>
+            <h2 class="subview-title">Campanha Linear</h2>
+            <span id="campaign-progress-meta" class="menu-meta">1/4 Desbloqueadas</span>
           </div>
           <p class="lead lead--left">
             Continue de onde parou ou selecione qualquer fase já desbloqueada para jogar diretamente.
@@ -333,7 +347,8 @@
             </div>
           </div>
           <div class="subview-actions">
-            <button id="btn-campaign-start" class="btn-primary" type="button">Iniciar Modo História</button>
+            <button id="btn-campaign-start" class="btn-primary" type="button">Iniciar Campanha</button>
+            <button id="btn-menu-new-campaign" class="btn-secondary" type="button" hidden>Nova Campanha (Setor 01)</button>
             <button id="btn-campaign-back" class="btn-secondary" type="button">Voltar</button>
           </div>
         </div>
@@ -386,6 +401,30 @@
                 <div class="seg-group" role="group" aria-label="Partículas e poeira">
                   <button type="button" class="seg-btn" data-setting="particles" data-value="true">Ligado</button>
                   <button type="button" class="seg-btn" data-setting="particles" data-value="false">Desligado</button>
+                </div>
+              </div>
+
+              <div class="setting-row">
+                <span class="setting-label">Brilho (Bloom)</span>
+                <div class="seg-group" role="group" aria-label="Brilho (Bloom)">
+                  <button type="button" class="seg-btn" data-setting="bloom" data-value="true">Ligado</button>
+                  <button type="button" class="seg-btn" data-setting="bloom" data-value="false">Desligado</button>
+                </div>
+              </div>
+
+              <div class="setting-row">
+                <span class="setting-label">Luzes dinâmicas</span>
+                <div class="seg-group" role="group" aria-label="Luzes dinâmicas">
+                  <button type="button" class="seg-btn" data-setting="dynamicLights" data-value="true">Ligado</button>
+                  <button type="button" class="seg-btn" data-setting="dynamicLights" data-value="false">Desligado</button>
+                </div>
+              </div>
+
+              <div class="setting-row">
+                <span class="setting-label">Vegetação e vento</span>
+                <div class="seg-group" role="group" aria-label="Vegetação e vento">
+                  <button type="button" class="seg-btn" data-setting="foliageDetail" data-value="true">Ligado</button>
+                  <button type="button" class="seg-btn" data-setting="foliageDetail" data-value="false">Desligado</button>
                 </div>
               </div>
 
@@ -446,7 +485,7 @@
                   <span class="control-action">Mirar, atirar e zoom</span>
                 </div>
                 <div class="control-guide-row">
-                  <span class="control-key"><kbd>R</kbd> · <kbd>1</kbd>-<kbd>3</kbd></span>
+                  <span class="control-key"><kbd>R</kbd> · <kbd>1</kbd>-<kbd>4</kbd></span>
                   <span class="control-action">Recarregar e trocar arma</span>
                 </div>
                 <div class="control-guide-row">

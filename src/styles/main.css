@@ -42,6 +42,11 @@ canvas#game-canvas {
   touch-action: none;
 }
 
+body.is-first-person canvas#game-canvas,
+body.is-sniper-scoped:not(.is-touch) canvas#game-canvas {
+  cursor: none !important;
+}
+
 #hurt-flash {
   position: fixed;
   inset: 0;
@@ -1076,6 +1081,206 @@ button:focus-visible {
   transform: translateY(-50%);
 }
 
+/* Sniper Tactical Scope (+ Reticle) */
+.sniper-scope {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 89;
+  overflow: hidden;
+  --scope-x: 50%;
+  --scope-y: 50%;
+}
+
+.sniper-scope__vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.sniper-scope.is-first-person .sniper-scope__vignette {
+  background: radial-gradient(
+    circle at 50% 50%,
+    transparent 0%,
+    transparent calc(min(38vw, 38vh) - 2px),
+    rgba(5, 8, 5, 0.94) min(38vw, 38vh),
+    rgba(2, 4, 3, 0.98) 100%
+  );
+}
+
+.sniper-scope.is-third-person .sniper-scope__vignette {
+  background: radial-gradient(
+    circle at 50% 50%,
+    transparent 52%,
+    rgba(4, 7, 4, 0.42) 100%
+  );
+}
+
+.sniper-scope__lens {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sniper-scope.is-first-person .sniper-scope__lens {
+  width: min(76vw, 76vh);
+  height: min(76vw, 76vh);
+  border: 3px solid rgba(26, 31, 24, 0.96);
+  box-shadow:
+    inset 0 0 42px rgba(0, 0, 0, 0.65),
+    0 0 0 2px rgba(224, 187, 78, 0.18);
+}
+
+.sniper-scope.is-third-person .sniper-scope__lens {
+  left: var(--scope-x);
+  top: var(--scope-y);
+  width: 148px;
+  height: 148px;
+  border: 2px solid rgba(224, 187, 78, 0.78);
+  box-shadow:
+    0 0 24px rgba(0, 0, 0, 0.7),
+    inset 0 0 22px rgba(0, 0, 0, 0.45);
+}
+
+.sniper-scope__glass {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(180, 225, 195, 0.02) 45%,
+    rgba(8, 14, 10, 0.36) 100%
+  );
+}
+
+.sniper-scope__axis {
+  position: absolute;
+  pointer-events: none;
+}
+
+.sniper-scope__axis--h {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1.5px;
+  transform: translateY(-50%);
+  background: rgba(14, 18, 14, 0.9);
+  box-shadow: 0 0 2px rgba(240, 245, 235, 0.52);
+}
+
+.sniper-scope__axis--v {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1.5px;
+  transform: translateX(-50%);
+  background: rgba(14, 18, 14, 0.9);
+  box-shadow: 0 0 2px rgba(240, 245, 235, 0.52);
+}
+
+.sniper-scope.is-third-person .sniper-scope__axis--h,
+.sniper-scope.is-third-person .sniper-scope__axis--v {
+  background: rgba(240, 245, 235, 0.88);
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.95);
+}
+
+.sniper-scope__ticks {
+  position: absolute;
+  pointer-events: none;
+}
+
+.sniper-scope__ticks--h {
+  left: 16%;
+  right: 16%;
+  top: 50%;
+  height: 7px;
+  transform: translateY(-50%);
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent 0,
+    transparent 17px,
+    rgba(240, 245, 235, 0.55) 17px,
+    rgba(240, 245, 235, 0.55) 18.5px
+  );
+}
+
+.sniper-scope__ticks--v {
+  top: 16%;
+  bottom: 16%;
+  left: 50%;
+  width: 7px;
+  transform: translateX(-50%);
+  background-image: repeating-linear-gradient(
+    180deg,
+    transparent 0,
+    transparent 17px,
+    rgba(240, 245, 235, 0.55) 17px,
+    rgba(240, 245, 235, 0.55) 18.5px
+  );
+}
+
+.sniper-scope.is-third-person .sniper-scope__ticks--h {
+  left: 20%;
+  right: 20%;
+  height: 5px;
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent 0,
+    transparent 11px,
+    rgba(224, 187, 78, 0.65) 11px,
+    rgba(224, 187, 78, 0.65) 12.5px
+  );
+}
+
+.sniper-scope.is-third-person .sniper-scope__ticks--v {
+  top: 20%;
+  bottom: 20%;
+  width: 5px;
+  background-image: repeating-linear-gradient(
+    180deg,
+    transparent 0,
+    transparent 11px,
+    rgba(224, 187, 78, 0.65) 11px,
+    rgba(224, 187, 78, 0.65) 12.5px
+  );
+}
+
+.sniper-scope__dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #ff5b45;
+  box-shadow: 0 0 6px rgba(255, 91, 69, 0.95);
+}
+
+.sniper-scope__mag {
+  position: absolute;
+  left: 50%;
+  bottom: 10%;
+  transform: translateX(-50%);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: rgba(224, 187, 78, 0.88);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+  white-space: nowrap;
+}
+
+.sniper-scope.is-third-person .sniper-scope__mag {
+  bottom: 8px;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+}
+
 .controls-note {
   margin-top: 4px;
   padding-top: 12px;
@@ -1256,10 +1461,34 @@ body.is-touch .mobile-controls {
   pointer-events: none;
 }
 
+.mobile-controls__look {
+  position: fixed;
+  left: 46vw;
+  right: 0;
+  top: 56px;
+  bottom: 0;
+  z-index: 1;
+  pointer-events: none;
+  touch-action: none;
+  display: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body.is-first-person .mobile-controls__look {
+  display: block;
+  pointer-events: auto;
+}
+
+body.is-first-person #btn-touch-rot-left,
+body.is-first-person #btn-touch-rot-right {
+  display: none;
+}
+
 .mobile-controls__right {
   position: fixed;
   right: calc(16px + env(safe-area-inset-right, 0px));
   bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -2303,7 +2532,7 @@ body.is-touch .mobile-controls {
 
 .arsenal-list {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   align-items: stretch;
   min-width: 0;

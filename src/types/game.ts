@@ -71,6 +71,7 @@ export interface RunStats {
     tank: number;
     boss_alfa?: number;
     boss_beta?: number;
+    boss_omega?: number;
   };
 }
 
@@ -78,14 +79,18 @@ export interface RunStats {
 export interface Bullet {
   x: number;
   y: number;
+  z?: number;
   vx: number;
   vy: number;
+  vz?: number;
   life: number;
   maxLife: number;
   damage: number;
   impulse?: number;
   fromEnemy: boolean;
   color: string;
+  headshotTargetId?: number;
+  headshotMult?: number;
 }
 
 export interface Particle {
@@ -350,7 +355,7 @@ export interface LevelConfig {
   enemyScaleMult?: number;
   weather?: WeatherKind;
   loadout: LoadoutPreset;
-  layoutType?: 'perimeter' | 'industrial' | 'hydro_plant' | string;
+  layoutType?: 'perimeter' | 'industrial' | 'hydro_plant' | 'canyon_coast' | string;
   stageIndex: number;
   nextLevelId?: string;
   interludeLoreId?: string;
@@ -395,9 +400,23 @@ export interface FaunaInstance {
   seed: number;
 }
 
+export interface TerrainPad {
+  x: number;
+  y: number;
+  innerR: number;
+  outerR: number;
+  h: number;
+}
+
 export interface WorldData {
   config: LevelConfig;
   weather: WeatherKind;
+  hasRelief?: boolean;
+  terrainPads?: TerrainPad[];
+  terrainGrid?: Float32Array;
+  terrainGridCols?: number;
+  terrainGridMin?: number;
+  terrainGridSpan?: number;
   roadY: number;
   roadHalfW: number;
   railX: number;
@@ -476,6 +495,7 @@ export interface HudSnapshot {
   campaignNotice?: string | null;
   stageIndex?: number;
   firstPerson?: boolean;
+  sniperScoped?: boolean;
   campaign: CampaignProgressSnapshot;
 }
 

@@ -1,4 +1,5 @@
 import type { RunStats } from './game';
+import type { GameSettings } from './settings';
 import type { WeaponInstance } from './weapons';
 
 export const CAMPAIGN_SAVE_VERSION = 1;
@@ -20,4 +21,5 @@ export interface CampaignSaveData {
   unlockedLevelIds: string[];
   completedLevelIds: string[];
   carryover: SavedCarryover | null;
+  settings?: GameSettings;
 }

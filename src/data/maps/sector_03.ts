@@ -33,7 +33,8 @@ export const LEVEL_SECTOR_03: LevelConfig = {
   },
   layoutType: 'hydro_plant',
   stageIndex: 3,
-  epilogueLoreId: 'epilogue_campaign_part1',
+  nextLevelId: 'sector_04',
+  interludeLoreId: 'interlude_sector_03_to_04',
   hasBoss: true,
   bossSpawnKillCount: 26,
   bossConfig: {

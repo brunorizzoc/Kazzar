@@ -21,7 +21,7 @@ import type { CampaignSaveData, SavedCarryover } from '../types/save';
 import { NavField, computeEnemySteering } from './ai';
 import { AudioEngine } from './audio';
 import { InputManager } from './input';
-import { isPointBlocked, resolveObstacleCollisions, rnd } from './math';
+import { isOnBridge, isPointBlocked, resolveObstacleCollisions, rnd } from './math';
 import { IsometricRenderer, type AimPreviewState } from './renderer';
 import {
   exportCampaignSaveJson,
@@ -31,6 +31,7 @@ import {
   saveCampaignSave,
 } from './save';
 import { loadSettings, saveSettings } from './settings';
+import { getGroundWorldZ, getTerrainHeight, getWalkableSupportOffsetZ } from './terrain';
 import { buildWorld } from './world';
 
 export class KazzarGame {
@@ -69,9 +70,12 @@ export class KazzarGame {
   private killStreakTimer = 0;
   private inLowHpState = false;
   private firstPersonPitch = 0;
+  private sniperScoped = false;
 
   private cameraX = 0;
   private cameraY = 0;
+  private cameraLeadX = 0;
+  private cameraLeadY = 0;
   private cameraAngle = 0;
   private targetCameraAngle = 0;
   private menuShift = 0;
@@ -114,8 +118,9 @@ export class KazzarGame {
     ) => void,
     onNotify?: (message: string) => void,
   ) {
-    this.settings = loadSettings();
     this.campaignSave = loadCampaignSave();
+    this.settings = this.campaignSave.settings ?? loadSettings();
+    saveSettings(this.settings);
     this.renderer = new IsometricRenderer(canvas);
     this.renderer.resize(this.settings);
     this.audio = new AudioEngine();
@@ -155,6 +160,7 @@ export class KazzarGame {
       onInteract: () => this.handleInteract(),
       onGrenade: () => this.throwGrenade(),
       onRotateMap: (dir) => this.rotateCamera(dir),
+      onToggleScope: () => this.toggleSniperScope(),
     });
 
     window.addEventListener('resize', this.handleResize);
@@ -199,15 +205,23 @@ export class KazzarGame {
     this.enterMenu();
   }
 
+  private syncInputPerspective(): void {
+    this.input.setFirstPersonMode(this.state === 'PLAYING' && this.renderer.firstPerson);
+  }
+
   public enterMenu(): void {
     if (this.bossClearTimer) {
       window.clearTimeout(this.bossClearTimer);
       this.bossClearTimer = 0;
     }
     this.state = 'MENU';
+    this.sniperScoped = false;
+    this.cameraLeadX = 0;
+    this.cameraLeadY = 0;
     this.targetCameraAngle = 0;
     this.targetZoom = 1;
     this.input.clearInputs();
+    this.syncInputPerspective();
     this.emitSnapshot();
   }
 
@@ -221,6 +235,7 @@ export class KazzarGame {
     if (this.hasActiveRun && this.state === 'PAUSED') {
       this.state = 'PLAYING';
       this.input.clearInputs();
+      this.syncInputPerspective();
       this.emitSnapshot();
       return;
     }
@@ -291,6 +306,12 @@ export class KazzarGame {
   public importCampaignSave(jsonText: string): boolean {
     try {
       this.campaignSave = importCampaignSaveJson(jsonText);
+      if (this.campaignSave.settings) {
+        this.settings = this.campaignSave.settings;
+        saveSettings(this.settings);
+        this.audio.setMuted(this.settings.muted);
+        this.renderer.resize(this.settings);
+      }
       if (this.state === 'MENU' && !this.hasActiveRun) {
         this.previewLevelInMenu(this.campaignSave.currentLevelId);
       }
@@ -442,11 +463,15 @@ export class KazzarGame {
     this.activeBoss = null;
     this.cameraX = this.player.x;
     this.cameraY = this.player.y;
+    this.cameraLeadX = 0;
+    this.cameraLeadY = 0;
+    this.sniperScoped = false;
     this.cameraAngle = 0;
     this.targetCameraAngle = 0;
     this.state = 'PLAYING';
     this.audio.cancelReload();
     this.input.clearInputs();
+    this.syncInputPerspective();
     this.emitSnapshot();
   }
 
@@ -458,8 +483,43 @@ export class KazzarGame {
   }
 
   public updateSettings(partial: Partial<GameSettings>): void {
-    this.settings = { ...this.settings, ...partial };
+    let next: GameSettings = { ...this.settings, ...partial };
+    if (partial.quality !== undefined && partial.quality !== this.settings.quality) {
+      if (partial.quality === 'low') {
+        next = {
+          ...next,
+          shadows: partial.shadows ?? false,
+          particles: partial.particles ?? false,
+          bloom: partial.bloom ?? false,
+          dynamicLights: partial.dynamicLights ?? false,
+          foliageDetail: partial.foliageDetail ?? false,
+        };
+      } else if (partial.quality === 'medium') {
+        next = {
+          ...next,
+          shadows: partial.shadows ?? true,
+          particles: partial.particles ?? true,
+          bloom: partial.bloom ?? false,
+          dynamicLights: partial.dynamicLights ?? true,
+          foliageDetail: partial.foliageDetail ?? true,
+        };
+      } else {
+        next = {
+          ...next,
+          shadows: partial.shadows ?? true,
+          particles: partial.particles ?? true,
+          bloom: partial.bloom ?? true,
+          dynamicLights: partial.dynamicLights ?? true,
+          foliageDetail: partial.foliageDetail ?? true,
+        };
+      }
+    }
+    this.settings = next;
     saveSettings(this.settings);
+    this.campaignSave = saveCampaignSave({
+      ...this.campaignSave,
+      settings: this.settings,
+    });
     this.audio.setMuted(this.settings.muted);
     this.renderer.resize(this.settings);
     this.emitSnapshot();
@@ -470,6 +530,10 @@ export class KazzarGame {
     this.audio.play('ui');
     this.settings = { ...this.settings, selectedWeapon: weaponId };
     saveSettings(this.settings);
+    this.campaignSave = saveCampaignSave({
+      ...this.campaignSave,
+      settings: this.settings,
+    });
     const targetIdx = Math.max(0, WEAPON_ORDER.indexOf(weaponId));
     if (!this.hasActiveRun) {
       this.player.inventory.weapons = this.buildLoadoutWeapons(weaponId);
@@ -483,6 +547,9 @@ export class KazzarGame {
         this.player.inventory.activeWeaponIndex = targetIdx;
       }
       this.player.reloadTimer = 0;
+      if (weaponId !== 'sniper_tatica') {
+        this.sniperScoped = false;
+      }
       this.audio.cancelReload();
       this.onNotify?.(`${WEAPONS[weaponId].name} equipada!`);
     }
@@ -494,18 +561,41 @@ export class KazzarGame {
     this.selectWeaponSlot(index);
   }
 
+  public toggleSniperScope(): void {
+    if (this.state !== 'PLAYING') return;
+    const { def } = this.getActiveWeapon();
+    if (def.id !== 'sniper_tatica') {
+      if (this.sniperScoped) {
+        this.sniperScoped = false;
+        this.emitSnapshot();
+      }
+      return;
+    }
+    if (this.player.reloadTimer > 0 || this.player.swapTimer > 0) {
+      this.sniperScoped = false;
+      this.emitSnapshot();
+      return;
+    }
+    this.sniperScoped = !this.sniperScoped;
+    this.audio.play('ui');
+    this.emitSnapshot();
+  }
+
   private handleEscape(): void {
     this.audio.unlock();
     if (this.state === 'INTRO') {
       this.skipIntro();
     } else if (this.state === 'PLAYING') {
       this.state = 'PAUSED';
+      this.sniperScoped = false;
       this.input.clearInputs();
+      this.syncInputPerspective();
       this.audio.play('ui');
       this.emitSnapshot();
     } else if (this.state === 'PAUSED') {
       this.state = 'PLAYING';
       this.input.clearInputs();
+      this.syncInputPerspective();
       this.audio.play('ui');
       this.emitSnapshot();
     }
@@ -614,6 +704,7 @@ export class KazzarGame {
     this.player.reloadTimer = 0;
     this.player.swapDuration = nextDef.swapTime;
     this.player.swapTimer = nextDef.swapTime;
+    this.sniperScoped = false;
     this.audio.cancelReload();
     this.audio.play('ui');
     this.emitSnapshot();
@@ -639,6 +730,7 @@ export class KazzarGame {
       instance.ammoInMag < def.magSize &&
       instance.reserveAmmo > 0
     ) {
+      this.sniperScoped = false;
       this.player.reloadDuration = def.reloadTime;
       this.player.reloadTimer = def.reloadTime;
       this.audio.scheduleReload(def.id, def.reloadTime);
@@ -670,7 +762,8 @@ export class KazzarGame {
   private triggerJump(): void {
     if (this.state !== 'PLAYING') return;
     const p = this.player;
-    if (p.jumpZ <= 0.1 && p.stamina >= 8) {
+    const supportZ = getWalkableSupportOffsetZ(this.world, p.x, p.y, p.jumpZ, p.r);
+    if (p.jumpZ <= supportZ + 0.6 && p.stamina >= 8) {
       p.jumpVz = 245;
       p.crouching = false;
       p.stamina = Math.max(0, p.stamina - 8);
@@ -699,8 +792,8 @@ export class KazzarGame {
     const GRAVITY = 520;
     const MAX_THROW_DIST = 520;
     const MIN_THROW_DIST = 26;
-    const z0 = 18 + p.jumpZ;
-    const zLand = 2;
+    const pGroundZ = getTerrainHeight(this.world, p.x, p.y);
+    const z0 = pGroundZ + 18 + p.jumpZ;
 
     let targetX = p.x + Math.cos(p.ang) * 240;
     let targetY = p.y + Math.sin(p.ang) * 240;
@@ -729,11 +822,12 @@ export class KazzarGame {
         }
       }
     } else if (this.input.hasMouseMoved()) {
-      const aim = this.renderer.screenToWorldAim(this.input.mouse.x, this.input.mouse.y, true);
+      const aim = this.renderer.screenToWorldAim(this.input.mouse.x, this.input.mouse.y, true, pGroundZ);
       targetX = aim.x;
       targetY = aim.y;
     }
 
+    const zLand = getTerrainHeight(this.world, targetX, targetY) + 2;
     const toTargetX = targetX - p.x;
     const toTargetY = targetY - p.y;
     const centerDist = Math.hypot(toTargetX, toTargetY);
@@ -746,9 +840,11 @@ export class KazzarGame {
     const throwDist = Math.max(12, clampedDist);
 
     const tRatio = Math.min(1, throwDist / MAX_THROW_DIST);
-    const vz = 115 + tRatio * 185;
-    const dz = Math.max(0, z0 - zLand);
-    const tFlight = (vz + Math.sqrt(vz * vz + 2 * GRAVITY * dz)) / GRAVITY;
+    const heightGain = Math.max(0, zLand - z0);
+    const baseVz = 115 + tRatio * 185;
+    const vz = heightGain > 0 ? Math.max(baseVz, Math.sqrt(2 * GRAVITY * (heightGain + 30))) : baseVz;
+    const dz = z0 - zLand;
+    const tFlight = (vz + Math.sqrt(Math.max(1, vz * vz + 2 * GRAVITY * dz))) / GRAVITY;
     const vHoriz = (throwDist * 0.96) / Math.max(0.15, tFlight);
 
     this.grenades.push({
@@ -937,21 +1033,22 @@ export class KazzarGame {
       this.cameraY = this.level.spawn.y + 130 + Math.cos(timeSec * 0.1) * 120 + shiftOffY;
     } else if (this.state === 'PLAYING') {
       this.updatePlaying(dt);
-      this.cameraX = this.player.x + shiftOffX;
-      this.cameraY = this.player.y + shiftOffY;
+      this.cameraX = this.player.x + shiftOffX + (this.renderer.firstPerson ? 0 : this.cameraLeadX);
+      this.cameraY = this.player.y + shiftOffY + (this.renderer.firstPerson ? 0 : this.cameraLeadY);
     } else if (this.state === 'PAUSED' || this.state === 'VICTORY' || this.state === 'GAMEOVER') {
       this.cameraX = this.player.x + shiftOffX;
       this.cameraY = this.player.y + shiftOffY;
     }
 
-    // Smooth roof transparency when player enters any building
+    // Smooth roof transparency when player enters any building (keep solid if standing on top of roof)
     const playerInRun = this.state === 'PLAYING' || this.state === 'PAUSED';
     for (const b of this.world.buildings) {
       const inside =
         playerInRun &&
         Math.abs(this.player.x - b.x) < b.hw + 2 &&
         Math.abs(this.player.y - b.y) < b.hd + 2;
-      const targetAlpha = inside ? 0.05 : 1;
+      const onRoof = this.player.jumpZ >= b.h - 8;
+      const targetAlpha = inside && !onRoof ? 0.05 : 1;
       b.roofAlpha += (targetAlpha - b.roofAlpha) * Math.min(1, dt * 10);
     }
 
@@ -997,6 +1094,7 @@ export class KazzarGame {
       settings: this.settings,
       aimPreview: this.aimPreview,
       firstPersonPitch: this.firstPersonPitch,
+      sniperScoped: this.sniperScoped,
     });
 
     if (this.state === 'PLAYING') {
@@ -1024,16 +1122,17 @@ export class KazzarGame {
 
     const p = this.player;
     p.grenadeCooldown = Math.max(0, p.grenadeCooldown - dt);
-    const move = this.input.getMoveVector();
+    const move = this.input.getMoveVector(this.renderer.firstPerson);
 
     const prevJumpZ = p.jumpZ;
-    if (p.jumpZ > 0 || p.jumpVz !== 0) {
+    const preSupportZ = getWalkableSupportOffsetZ(this.world, p.x, p.y, p.jumpZ, p.r);
+    if (p.jumpZ > preSupportZ || p.jumpVz !== 0) {
       p.jumpZ += p.jumpVz * dt;
       p.jumpVz -= 620 * dt;
-      if (p.jumpZ <= 0) {
-        p.jumpZ = 0;
+      if (p.jumpZ <= preSupportZ && p.jumpVz <= 0) {
+        p.jumpZ = preSupportZ;
         p.jumpVz = 0;
-        if (prevJumpZ > 2) {
+        if (prevJumpZ - preSupportZ > 2) {
           this.audio.play('land');
         }
       }
@@ -1098,6 +1197,19 @@ export class KazzarGame {
       this.world.streamHalfW,
       this.world.bridges,
     );
+    const postSupportZ = getWalkableSupportOffsetZ(this.world, p.x, p.y, p.jumpZ, p.r);
+    if (p.jumpZ < postSupportZ && postSupportZ - p.jumpZ <= 3) {
+      p.jumpZ = postSupportZ;
+      p.jumpVz = 0;
+    } else if (p.jumpZ <= postSupportZ && p.jumpVz < 0) {
+      p.jumpZ = postSupportZ;
+      p.jumpVz = 0;
+      if (prevJumpZ - postSupportZ > 2) {
+        this.audio.play('land');
+      }
+    } else if (p.jumpZ > postSupportZ && p.jumpVz === 0) {
+      p.jumpVz = -18;
+    }
     this.stats.distanceMeters += Math.hypot(p.x - prevX, p.y - prevY) * 0.05;
 
     // Ambient smoke from damaged/wrecked vehicles and embers from fires
@@ -1110,7 +1222,7 @@ export class KazzarGame {
             this.particles.push({
               x: v.x + rnd(-8, 8),
               y: v.y + rnd(-8, 8),
-              z: v.h * 0.85,
+              z: getTerrainHeight(this.world, v.x, v.y) + v.h * 0.85,
               vx: rnd(-10, 10),
               vy: rnd(-8, 8),
               vz: rnd(28, 52),
@@ -1128,7 +1240,7 @@ export class KazzarGame {
             this.particles.push({
               x: f.x + rnd(-6, 6),
               y: f.y + rnd(-6, 6),
-              z: f.z + 10,
+              z: getTerrainHeight(this.world, f.x, f.y) + f.z + 10,
               vx: rnd(-14, 14),
               vy: rnd(-14, 14),
               vz: rnd(40, 80),
@@ -1155,46 +1267,82 @@ export class KazzarGame {
     }
 
     // Aim via mobile twin-stick + smart auto-aim/assist, or desktop mouse ground raycast
+    const activeWeaponCheck = this.getActiveWeapon().def.id;
+    if (
+      this.sniperScoped &&
+      (activeWeaponCheck !== 'sniper_tatica' || p.reloadTimer > 0 || p.swapTimer > 0)
+    ) {
+      this.sniperScoped = false;
+    }
+
     const baseCamAng = Math.PI / 4 + this.cameraAngle;
     const shiftRightX = Math.sin(baseCamAng);
     const shiftRightY = -Math.cos(baseCamAng);
+    const leadX = this.renderer.firstPerson ? 0 : this.cameraLeadX;
+    const leadY = this.renderer.firstPerson ? 0 : this.cameraLeadY;
     this.renderer.updateCamera(
-      p.x - shiftRightX * this.menuShift,
-      p.y - shiftRightY * this.menuShift,
+      p.x - shiftRightX * this.menuShift + leadX,
+      p.y - shiftRightY * this.menuShift + leadY,
       this.zoom,
       0,
       this.cameraAngle,
       p,
       this.firstPersonPitch,
+      this.sniperScoped,
     );
 
     const touchAim = this.input.getAimInput();
     this.aimPreview = { active: false, length: 0 };
     this.touchAimHoldTimer = Math.max(0, this.touchAimHoldTimer - dt);
+    const pGroundZ = getGroundWorldZ(this.world, p.x, p.y);
+    let desktopAimTarget: { x: number; y: number } | null = null;
+    let headTarget: { enemyId: number; x: number; y: number; dist: number } | null = null;
 
     if (this.renderer.firstPerson) {
+      const lookSens = this.sniperScoped ? 0.42 : 1.0;
       const delta = this.input.consumeMouseDelta();
       if (Math.abs(delta.dx) > 0 || Math.abs(delta.dy) > 0) {
-        p.ang += delta.dx * 0.0034;
-        this.firstPersonPitch = Math.max(-0.65, Math.min(0.65, this.firstPersonPitch - delta.dy * 0.003));
+        p.ang += delta.dx * 0.0028 * lookSens;
+        this.firstPersonPitch = Math.max(
+          -0.72,
+          Math.min(0.72, this.firstPersonPitch - delta.dy * 0.0024 * lookSens),
+        );
       }
 
-      if (this.input.keys['arrowleft']) p.ang -= 2.6 * dt;
-      if (this.input.keys['arrowright']) p.ang += 2.6 * dt;
-      if (this.input.keys['arrowup']) this.firstPersonPitch = Math.min(0.65, this.firstPersonPitch + 1.8 * dt);
-      if (this.input.keys['arrowdown']) this.firstPersonPitch = Math.max(-0.65, this.firstPersonPitch - 1.8 * dt);
+      // Edge-turn fallback on desktop when sandboxed iframe blocks Pointer Lock
+      if (!this.input.isPointerLocked() && !this.input.isTouchAimMode() && this.input.hasMouseMoved()) {
+        const { nx } = this.input.getNormalizedMousePos();
+        if (Math.abs(nx) > 0.82) {
+          const edgeRatio = (Math.abs(nx) - 0.82) / 0.18;
+          p.ang += Math.sign(nx) * edgeRatio * 2.6 * lookSens * dt;
+        }
+      }
+
+      // Mobile touch-drag look (swipe on right screen half or drag fire button)
+      const touchLook = this.input.consumeTouchLookDelta();
+      if (touchLook.dx !== 0 || touchLook.dy !== 0) {
+        p.ang += touchLook.dx * 0.0055 * lookSens;
+        this.firstPersonPitch = Math.max(
+          -0.72,
+          Math.min(0.72, this.firstPersonPitch - touchLook.dy * 0.0045 * lookSens),
+        );
+      }
+
+      if (this.input.keys['arrowleft']) p.ang -= 2.6 * lookSens * dt;
+      if (this.input.keys['arrowright']) p.ang += 2.6 * lookSens * dt;
+      if (this.input.keys['arrowup'])
+        this.firstPersonPitch = Math.min(0.72, this.firstPersonPitch + 1.8 * lookSens * dt);
+      if (this.input.keys['arrowdown'])
+        this.firstPersonPitch = Math.max(-0.72, this.firstPersonPitch - 1.8 * lookSens * dt);
 
       if (touchAim.active && touchAim.dragging) {
-        p.ang += touchAim.x * dt * 3.4;
-        this.firstPersonPitch = Math.max(-0.65, Math.min(0.65, this.firstPersonPitch - touchAim.y * dt * 2.2));
+        p.ang += touchAim.x * dt * 3.4 * lookSens;
+        this.firstPersonPitch = Math.max(
+          -0.72,
+          Math.min(0.72, this.firstPersonPitch - touchAim.y * dt * 2.2 * lookSens),
+        );
       }
-
-      this.aimPreview = {
-        active: true,
-        length: 460,
-        targetX: p.x + Math.cos(p.ang) * 460,
-        targetY: p.y + Math.sin(p.ang) * 460,
-      };
+      // Keep aimPreview inactive in 1st person so red ground laser & ring stay hidden
     } else if (this.input.isTouchAimMode() || touchAim.active || touchAim.down) {
       if (touchAim.dragging) {
         const fwdX = -Math.cos(baseCamAng);
@@ -1277,12 +1425,47 @@ export class KazzarGame {
       }
     } else {
       this.input.consumeMouseDelta();
-      const aim = this.renderer.screenToWorldAim(
+      headTarget = this.renderer.getThirdPersonHeadTarget(
         this.input.mouse.x,
         this.input.mouse.y,
+        this.world.enemies,
+        this.world,
       );
-      p.ang = Math.atan2(aim.y - p.y, aim.x - p.x);
+      if (headTarget) {
+        desktopAimTarget = { x: headTarget.x, y: headTarget.y };
+        p.ang = Math.atan2(headTarget.y - p.y, headTarget.x - p.x);
+      } else {
+        const aim = this.renderer.screenToWorldAim(
+          this.input.mouse.x,
+          this.input.mouse.y,
+          false,
+          pGroundZ + p.jumpZ,
+        );
+        desktopAimTarget = aim;
+        p.ang = Math.atan2(aim.y - p.y, aim.x - p.x);
+      }
     }
+
+    // Smooth tactical camera look-ahead in 3rd-person sniper scope
+    let targetLeadX = 0;
+    let targetLeadY = 0;
+    if (this.sniperScoped && !this.renderer.firstPerson) {
+      if (desktopAimTarget) {
+        const dx = (desktopAimTarget.x - p.x) * 0.28;
+        const dy = (desktopAimTarget.y - p.y) * 0.28;
+        const d = Math.hypot(dx, dy);
+        const cap = 155;
+        const s = d > cap ? cap / d : 1;
+        targetLeadX = dx * s;
+        targetLeadY = dy * s;
+      } else {
+        targetLeadX = Math.cos(p.ang) * 115;
+        targetLeadY = Math.sin(p.ang) * 115;
+      }
+    }
+    const leadSpeed = this.sniperScoped ? 7.5 : 9.5;
+    this.cameraLeadX += (targetLeadX - this.cameraLeadX) * Math.min(1, dt * leadSpeed);
+    this.cameraLeadY += (targetLeadY - this.cameraLeadY) * Math.min(1, dt * leadSpeed);
 
     p.fireCooldown -= dt;
     p.muzzleFlash -= dt;
@@ -1308,21 +1491,87 @@ export class KazzarGame {
         this.audio.playShot(weaponDef.id);
         this.stats.shotsFired++;
 
-        const spreadFactor = p.crouching ? 0.65 : 1.0;
-        for (let i = 0; i < weaponDef.pellets; i++) {
-          const ang = p.ang + rnd(-weaponDef.spread * spreadFactor, weaponDef.spread * spreadFactor);
-          this.bullets.push({
-            x: p.x + Math.cos(ang) * weaponDef.muzzleLength,
-            y: p.y + Math.sin(ang) * weaponDef.muzzleLength,
-            vx: Math.cos(ang) * weaponDef.bulletSpeed,
-            vy: Math.sin(ang) * weaponDef.bulletSpeed,
-            life: weaponDef.bulletLife,
-            maxLife: weaponDef.bulletLife,
-            damage: weaponDef.damage,
-            impulse: weaponDef.hitImpulse,
-            fromEnemy: false,
-            color: weaponDef.color,
-          });
+        const spreadFactor = (p.crouching ? 0.65 : 1.0) * (this.sniperScoped ? 0.16 : 1.0);
+        if (this.renderer.firstPerson) {
+          const startZ = pGroundZ + (p.crouching ? 17 : 30) + p.jumpZ;
+          for (let i = 0; i < weaponDef.pellets; i++) {
+            const ang = p.ang + rnd(-weaponDef.spread * spreadFactor, weaponDef.spread * spreadFactor);
+            const pitch = Math.max(
+              -0.72,
+              Math.min(
+                0.72,
+                this.firstPersonPitch + rnd(-weaponDef.spread * spreadFactor * 0.65, weaponDef.spread * spreadFactor * 0.65),
+              ),
+            );
+            const cosP = Math.cos(pitch);
+            const sinP = Math.sin(pitch);
+            this.bullets.push({
+              x: p.x + Math.cos(ang) * cosP * weaponDef.muzzleLength,
+              y: p.y + Math.sin(ang) * cosP * weaponDef.muzzleLength,
+              z: startZ + sinP * weaponDef.muzzleLength,
+              vx: Math.cos(ang) * cosP * weaponDef.bulletSpeed,
+              vy: Math.sin(ang) * cosP * weaponDef.bulletSpeed,
+              vz: sinP * weaponDef.bulletSpeed,
+              life: weaponDef.bulletLife,
+              maxLife: weaponDef.bulletLife,
+              damage: weaponDef.damage,
+              impulse: weaponDef.hitImpulse,
+              fromEnemy: false,
+              color: weaponDef.color,
+            });
+          }
+        } else if (this.world.hasRelief) {
+          const aimX =
+            this.aimPreview.targetX ??
+            desktopAimTarget?.x ??
+            p.x + Math.cos(p.ang) * 320;
+          const aimY =
+            this.aimPreview.targetY ??
+            desktopAimTarget?.y ??
+            p.y + Math.sin(p.ang) * 320;
+          const startZ = pGroundZ + (p.crouching ? 12 : 17.6) + p.jumpZ;
+          const targetZ = getGroundWorldZ(this.world, aimX, aimY) + (headTarget ? 29 : 17.6);
+          const aimDist = Math.max(45, Math.hypot(aimX - p.x, aimY - p.y));
+          const basePitch = Math.max(-0.65, Math.min(0.65, Math.atan2(targetZ - startZ, aimDist)));
+          const cosP = Math.cos(basePitch);
+          const sinP = Math.sin(basePitch);
+          for (let i = 0; i < weaponDef.pellets; i++) {
+            const ang = p.ang + rnd(-weaponDef.spread * spreadFactor, weaponDef.spread * spreadFactor);
+            this.bullets.push({
+              x: p.x + Math.cos(ang) * cosP * weaponDef.muzzleLength,
+              y: p.y + Math.sin(ang) * cosP * weaponDef.muzzleLength,
+              z: startZ + sinP * weaponDef.muzzleLength,
+              vx: Math.cos(ang) * cosP * weaponDef.bulletSpeed,
+              vy: Math.sin(ang) * cosP * weaponDef.bulletSpeed,
+              vz: sinP * weaponDef.bulletSpeed,
+              life: weaponDef.bulletLife,
+              maxLife: weaponDef.bulletLife,
+              damage: weaponDef.damage,
+              impulse: weaponDef.hitImpulse,
+              fromEnemy: false,
+              color: weaponDef.color,
+              headshotTargetId: headTarget?.enemyId,
+              headshotMult: headTarget ? 1.75 : undefined,
+            });
+          }
+        } else {
+          for (let i = 0; i < weaponDef.pellets; i++) {
+            const ang = p.ang + rnd(-weaponDef.spread * spreadFactor, weaponDef.spread * spreadFactor);
+            this.bullets.push({
+              x: p.x + Math.cos(ang) * weaponDef.muzzleLength,
+              y: p.y + Math.sin(ang) * weaponDef.muzzleLength,
+              vx: Math.cos(ang) * weaponDef.bulletSpeed,
+              vy: Math.sin(ang) * weaponDef.bulletSpeed,
+              life: weaponDef.bulletLife,
+              maxLife: weaponDef.bulletLife,
+              damage: weaponDef.damage,
+              impulse: weaponDef.hitImpulse,
+              fromEnemy: false,
+              color: weaponDef.color,
+              headshotTargetId: headTarget?.enemyId,
+              headshotMult: headTarget ? 1.75 : undefined,
+            });
+          }
         }
 
         for (const e of this.world.enemies) {
@@ -1369,6 +1618,19 @@ export class KazzarGame {
     const py = this.player.y;
     const dist = Math.hypot(tx - px, ty - py);
     const steps = Math.max(2, Math.min(12, Math.floor(dist / 36)));
+    if (this.world.hasRelief) {
+      const zA = getTerrainHeight(this.world, px, py) + 18;
+      const zB = getTerrainHeight(this.world, tx, ty) + 18;
+      for (let i = 1; i < steps; i++) {
+        const frac = i / steps;
+        const sx = px + (tx - px) * frac;
+        const sy = py + (ty - py) * frac;
+        const rayZ = zA + (zB - zA) * frac;
+        if (getTerrainHeight(this.world, sx, sy) > rayZ - 2) return false;
+        if (isPointBlocked(sx, sy, this.world.obstacles, rayZ, this.world)) return false;
+      }
+      return true;
+    }
     for (let i = 1; i < steps; i++) {
       const frac = i / steps;
       const sx = px + (tx - px) * frac;
@@ -1428,47 +1690,110 @@ export class KazzarGame {
       if (b.fromEnemy) {
         b.x += b.vx * dt;
         b.y += b.vy * dt;
+        if (b.z !== undefined && b.vz !== undefined) {
+          b.z += b.vz * dt;
+        }
         b.life -= dt;
-        if (this.tryHitDestructible(b.x, b.y, Math.max(1, Math.round(b.damage * 0.2)))) {
+        const groundAtB = getGroundWorldZ(this.world, b.x, b.y);
+        if (b.z !== undefined && b.z <= groundAtB + 0.5) {
           b.life = 0;
-        } else if (isPointBlocked(b.x, b.y, this.world.obstacles)) {
+          this.spawnBurst(b.x, b.y, groundAtB + 2, 4, '#d9986a', true);
+        } else if (
+          (b.z === undefined || b.z <= groundAtB + 42) &&
+          this.tryHitDestructible(b.x, b.y, Math.max(1, Math.round(b.damage * 0.2)))
+        ) {
           b.life = 0;
-          this.spawnBurst(b.x, b.y, 16, 4, '#d9986a');
+        } else if (isPointBlocked(b.x, b.y, this.world.obstacles, b.z, this.world)) {
+          b.life = 0;
+          this.spawnBurst(
+            b.x,
+            b.y,
+            b.z !== undefined ? Math.max(groundAtB + 4, b.z) : 16,
+            4,
+            '#d9986a',
+            b.z !== undefined,
+          );
         } else if (Math.hypot(b.x - p.x, b.y - p.y) < p.r + 3) {
-          b.life = 0;
-          this.damagePlayer(b.damage, 6, 0.3);
+          const pGroundZ = getGroundWorldZ(this.world, p.x, p.y);
+          const localZ = b.z !== undefined ? b.z - pGroundZ : undefined;
+          const pMaxZ = (p.crouching ? 24 : 38) + p.jumpZ;
+          const pMinZ = p.jumpZ - 4;
+          if (localZ === undefined || (localZ >= pMinZ && localZ <= pMaxZ)) {
+            b.life = 0;
+            this.damagePlayer(b.damage, 6, 0.3);
+          }
         }
         continue;
       }
 
-      // Player bullet substeps for crisp hit detection
+      // Player bullet substeps for crisp hit detection (supports 3D pitch & terrain relief)
       for (let s = 0; s < 4 && b.life > 0; s++) {
         b.x += (b.vx * dt) / 4;
         b.y += (b.vy * dt) / 4;
-        if (this.tryHitDestructible(b.x, b.y, Math.max(1, Math.round(b.damage * 0.1)))) {
+        const groundAtB = getGroundWorldZ(this.world, b.x, b.y);
+        if (b.z !== undefined && b.vz !== undefined) {
+          b.z += (b.vz * dt) / 4;
+          if (b.z <= groundAtB + 0.5) {
+            b.life = 0;
+            this.spawnBurst(b.x, b.y, groundAtB + 2, 4, '#c9c2a0', true);
+            break;
+          }
+        }
+        if (
+          (b.z === undefined || b.z <= groundAtB + 42) &&
+          this.tryHitDestructible(b.x, b.y, Math.max(1, Math.round(b.damage * 0.1)))
+        ) {
           b.life = 0;
           break;
         }
-        if (isPointBlocked(b.x, b.y, this.world.obstacles)) {
+        if (isPointBlocked(b.x, b.y, this.world.obstacles, b.z, this.world)) {
           b.life = 0;
-          this.spawnBurst(b.x, b.y, 16, 4, '#c9c2a0');
+          this.spawnBurst(
+            b.x,
+            b.y,
+            b.z !== undefined ? Math.max(groundAtB + 4, b.z) : 16,
+            4,
+            '#c9c2a0',
+            b.z !== undefined,
+          );
           this.audio.play('tink', {
             spatial: { x: b.x, y: b.y, family: 'impact' },
           });
           break;
         }
         for (const e of this.world.enemies) {
+          const maxHitZ = e.isBoss ? 58 : e.kind === 'tank' ? 48 : 38;
+          const enemyGroundZ = getGroundWorldZ(this.world, e.x, e.y);
+          const localZ = b.z !== undefined ? b.z - enemyGroundZ : undefined;
+          if (localZ !== undefined && (localZ < -4 || localZ > maxHitZ)) continue;
           if (e.hp > 0 && Math.hypot(e.x - b.x, e.y - b.y) < e.r + 4) {
-            e.hp -= b.damage;
-            e.hitFlash = 0.11;
+            const headMinZ = e.isBoss ? 42 : e.kind === 'tank' ? 33 : 25;
+            const isHeadshot =
+              b.headshotTargetId === e.id ||
+              (localZ !== undefined && localZ >= headMinZ);
+            const dmgMult = isHeadshot ? (b.headshotMult ?? 1.75) : 1;
+            const actualDmg = b.damage * dmgMult;
+            e.hp -= actualDmg;
+            e.hitFlash = isHeadshot ? 0.16 : 0.11;
             e.alerted = true;
             const imp = (b.impulse ?? 0.01) * (e.isBoss ? 0.25 : 1.0);
             e.x += b.vx * imp;
             e.y += b.vy * imp;
             b.life = 0;
             this.stats.hitsLanded++;
-            this.stats.damageDealt += b.damage;
-            this.spawnBurst(b.x, b.y, 16, 6, '#a8322a');
+            this.stats.damageDealt += actualDmg;
+            const burstZ = b.z !== undefined ? Math.max(groundAtB + 6, b.z) : 16;
+            this.spawnBurst(
+              b.x,
+              b.y,
+              burstZ,
+              isHeadshot ? 9 : 6,
+              isHeadshot ? '#ffe066' : '#a8322a',
+              b.z !== undefined,
+            );
+            if (isHeadshot) {
+              this.spawnBurst(b.x, b.y, burstZ + 4, 5, '#c82820', b.z !== undefined);
+            }
 
             if (e.hp <= 0) {
               this.handleEnemyKilled(e.x, e.y, e.r, e.kind);
@@ -1480,6 +1805,8 @@ export class KazzarGame {
         }
         if (b.life > 0) {
           for (const f of this.world.fauna) {
+            const localZ = b.z !== undefined ? b.z - getGroundWorldZ(this.world, f.x, f.y) : undefined;
+            if (localZ !== undefined && (localZ < -4 || localZ > 28)) continue;
             if (f.hp > 0 && Math.hypot(f.x - b.x, f.y - b.y) < f.r + 5) {
               f.hp -= b.damage;
               f.hitFlash = 0.12;
@@ -1491,7 +1818,14 @@ export class KazzarGame {
               b.life = 0;
               this.stats.hitsLanded++;
               this.stats.damageDealt += b.damage;
-              this.spawnBurst(b.x, b.y, 14, 6, '#a8322a');
+              this.spawnBurst(
+                b.x,
+                b.y,
+                b.z !== undefined ? Math.max(groundAtB + 4, b.z) : 14,
+                6,
+                '#a8322a',
+                b.z !== undefined,
+              );
 
               if (f.hp <= 0) {
                 this.handleFaunaKilled(f.x, f.y, f.r);
@@ -1517,13 +1851,14 @@ export class KazzarGame {
       g.fuse -= dt;
       const nextX = g.x + g.vx * dt;
       const nextY = g.y + g.vy * dt;
+      const groundAtG = getTerrainHeight(this.world, g.x, g.y);
 
       if (
         nextX < 10 ||
         nextX > ww - 10 ||
         nextY < 10 ||
         nextY > ww - 10 ||
-        (g.z < 36 && isPointBlocked(nextX, nextY, this.world.obstacles))
+        (g.z - groundAtG < 36 && isPointBlocked(nextX, nextY, this.world.obstacles, g.z, this.world))
       ) {
         g.vx *= -0.45;
         g.vy *= -0.45;
@@ -1537,8 +1872,9 @@ export class KazzarGame {
       const prevVz = g.vz;
       g.vz -= 520 * dt;
       g.z += (prevVz + g.vz) * 0.5 * dt;
-      if (g.z <= 2) {
-        g.z = 2;
+      const groundNow = getTerrainHeight(this.world, g.x, g.y);
+      if (g.z <= groundNow + 2) {
+        g.z = groundNow + 2;
         if (Math.abs(g.vz) > 45) {
           g.vz = Math.abs(g.vz) * 0.28;
           g.vx *= 0.24;
@@ -1691,7 +2027,10 @@ export class KazzarGame {
       spatial: {
         x: ex,
         y: ey,
-        family: kind === 'boss_alfa' || kind === 'boss_beta' ? 'boss' : 'enemy',
+        family:
+          kind === 'boss_alfa' || kind === 'boss_beta' || kind === 'boss_omega'
+            ? 'boss'
+            : 'enemy',
         occluded: !this.hasLineOfSightToTarget(ex, ey),
       },
     });
@@ -1707,7 +2046,11 @@ export class KazzarGame {
 
     if (this.level.hasBoss) {
       const bossKind = this.level.bossConfig?.kind ?? 'boss_alfa';
-      const isBossKill = kind === bossKind || kind === 'boss_alfa' || kind === 'boss_beta';
+      const isBossKill =
+        kind === bossKind ||
+        kind === 'boss_alfa' ||
+        kind === 'boss_beta' ||
+        kind === 'boss_omega';
       if (isBossKill) {
         this.activeBoss = null;
         this.sectorCleared = true;
@@ -1847,17 +2190,41 @@ export class KazzarGame {
           e.fireCooldown = rnd(minCd, maxCd);
           const ang = e.ang + rnd(-0.08, 0.08);
           const projSpeed = def.projectileSpeed ?? 480;
-          this.bullets.push({
-            x: e.x + Math.cos(ang) * 20,
-            y: e.y + Math.sin(ang) * 20,
-            vx: Math.cos(ang) * projSpeed,
-            vy: Math.sin(ang) * projSpeed,
-            life: 1.4,
-            maxLife: 1.4,
-            damage: def.projectileDamage ?? 8,
-            fromEnemy: true,
-            color: '#ff6a4a',
-          });
+          if (this.world.hasRelief) {
+            const eGroundZ = getTerrainHeight(this.world, e.x, e.y);
+            const pGroundZ = getTerrainHeight(this.world, p.x, p.y);
+            const startZ = eGroundZ + 18;
+            const targetZ = pGroundZ + (p.crouching ? 12 : 18) + p.jumpZ;
+            const aimDist = Math.max(40, dist);
+            const pitch = Math.max(-0.65, Math.min(0.65, Math.atan2(targetZ - startZ, aimDist)));
+            const cosP = Math.cos(pitch);
+            const sinP = Math.sin(pitch);
+            this.bullets.push({
+              x: e.x + Math.cos(ang) * cosP * 20,
+              y: e.y + Math.sin(ang) * cosP * 20,
+              z: startZ + sinP * 20,
+              vx: Math.cos(ang) * cosP * projSpeed,
+              vy: Math.sin(ang) * cosP * projSpeed,
+              vz: sinP * projSpeed,
+              life: 1.4,
+              maxLife: 1.4,
+              damage: def.projectileDamage ?? 8,
+              fromEnemy: true,
+              color: '#ff6a4a',
+            });
+          } else {
+            this.bullets.push({
+              x: e.x + Math.cos(ang) * 20,
+              y: e.y + Math.sin(ang) * 20,
+              vx: Math.cos(ang) * projSpeed,
+              vy: Math.sin(ang) * projSpeed,
+              life: 1.4,
+              maxLife: 1.4,
+              damage: def.projectileDamage ?? 8,
+              fromEnemy: true,
+              color: '#ff6a4a',
+            });
+          }
           this.audio.play('efire', {
             spatial: {
               x: e.x,
@@ -2001,8 +2368,11 @@ export class KazzarGame {
       const nx = x + Math.cos(ang) * probe;
       const ny = y + Math.sin(ang) * probe;
       if (nx < r + 10 || nx > ww - r - 10 || ny < r + 10 || ny > ww - r - 10) continue;
-      if (this.world.streamHalfW > 0 && Math.abs(ny - this.world.streamY) < this.world.streamHalfW + r + 8) continue;
-      if (!isPointBlocked(nx, ny, this.world.obstacles)) return ang;
+      const inStreamBand =
+        this.world.streamHalfW > 0 &&
+        Math.abs(ny - this.world.streamY) < this.world.streamHalfW + r + 8;
+      if (inStreamBand && !isOnBridge(nx, ny, this.world.bridges)) continue;
+      if (!isPointBlocked(nx, ny, this.world.obstacles, undefined, this.world)) return ang;
     }
     return desiredAng + 0.8;
   }
@@ -2034,8 +2404,9 @@ export class KazzarGame {
       pt.y += pt.vy * dt;
       pt.z += pt.vz * dt;
       pt.vz -= 420 * dt;
-      if (pt.z < 0) {
-        pt.z = 0;
+      const groundZ = getTerrainHeight(this.world, pt.x, pt.y);
+      if (pt.z < groundZ) {
+        pt.z = groundZ;
         pt.vz = 0;
         pt.vx *= 0.5;
         pt.vy *= 0.5;
@@ -2118,6 +2489,7 @@ export class KazzarGame {
 
   private advanceToNextSector(nextLevelId: string): void {
     this.hasActiveRun = false;
+    this.sniperScoped = false;
     this.input.clearInputs();
     this.audio.play('win');
 
@@ -2183,8 +2555,10 @@ export class KazzarGame {
 
     this.state = victory ? 'VICTORY' : 'GAMEOVER';
     this.hasActiveRun = false;
+    this.sniperScoped = false;
     this.audio.cancelReload();
     this.input.clearInputs();
+    this.syncInputPerspective();
     this.audio.play(victory ? 'win' : 'lose');
     this.emitSnapshot();
 
@@ -2198,7 +2572,15 @@ export class KazzarGame {
     }
   }
 
-  private spawnBurst(x: number, y: number, z: number, count: number, color: string): void {
+  private spawnBurst(
+    x: number,
+    y: number,
+    z: number,
+    count: number,
+    color: string,
+    isWorldZ = false,
+  ): void {
+    const worldZ = isWorldZ ? z : getTerrainHeight(this.world, x, y) + z;
     for (let i = 0; i < count; i++) {
       const ang = rnd(0, Math.PI * 2);
       const spd = rnd(30, 130);
@@ -2206,7 +2588,7 @@ export class KazzarGame {
       this.particles.push({
         x,
         y,
-        z,
+        z: worldZ,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd,
         vz: rnd(40, 140),
@@ -2292,6 +2674,7 @@ export class KazzarGame {
       campaignNotice,
       stageIndex: this.level.stageIndex,
       firstPerson: this.renderer.firstPerson,
+      sniperScoped: this.sniperScoped,
       campaign: (() => {
         const savedLevel = getLevelById(this.campaignSave.currentLevelId);
         return {
@@ -2312,10 +2695,13 @@ export class KazzarGame {
 
   public togglePerspective(): void {
     this.renderer.firstPerson = !this.renderer.firstPerson;
+    this.firstPersonPitch = 0;
     this.input.consumeMouseDelta();
+    this.input.consumeTouchLookDelta();
+    this.syncInputPerspective();
     this.audio.play('ui');
     const msg = this.renderer.firstPerson
-      ? 'Modo 1ª Pessoa Ativado (Tecla 0)'
+      ? 'Modo 1ª Pessoa Ativado — Clique para travar mira (Tecla 0)'
       : 'Modo 3ª Pessoa - Isométrico (Tecla 0)';
     this.onNotify?.(msg);
     this.emitSnapshot();

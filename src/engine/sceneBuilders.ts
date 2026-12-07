@@ -19,6 +19,7 @@ import type {
   WorldData,
 } from '../types/game';
 import { createRng, getBuildingWalls } from './math';
+import { getGroundWorldZ, getTerrainHeight } from './terrain';
 import { buildOrganicTerrainMaps, type TextureLibrary } from './textures';
 import { clearOccludableAssets, spawnAsset } from './assetSpawner';
 
@@ -124,6 +125,7 @@ export interface BuiltWorldScene {
   extractionRingMat: THREE.MeshStandardMaterial;
   extractionProgressRing: THREE.Mesh;
   terrainMat: THREE.MeshStandardMaterial;
+  tufts: THREE.InstancedMesh;
   fenceDebugGroup: THREE.Group;
   waterUniforms: WaterUniforms;
   dispose: () => void;
@@ -250,7 +252,7 @@ export function buildWeaponMesh(
     addPart(new THREE.BoxGeometry(0.22 * s, 0.068 * s, 0.08 * s), woodPumpMat, 0.4, 0.002, 0);
     addPart(new THREE.BoxGeometry(0.05 * s, 0.028 * s, 0.036 * s), steelMat, 0.18, 0.082, 0);
     addPart(new THREE.BoxGeometry(0.02 * s, 0.022 * s, 0.02 * s), brassAccentMat, 0.75, 0.078, 0);
-  } else {
+  } else if (weaponId === 'rifle_assalto') {
     // 3. Carabina VX (modular automatic 5.56 assault carbine)
     addPart(new THREE.BoxGeometry(0.25 * s, 0.118 * s, 0.062 * s), polymerMat, -0.135, 0.002, 0);
     addPart(new THREE.BoxGeometry(0.03 * s, 0.13 * s, 0.068 * s), darkSteelMat, -0.255, 0.0, 0);
@@ -264,6 +266,25 @@ export function buildWeaponMesh(
     addPart(new THREE.BoxGeometry(0.115 * s, 0.064 * s, 0.062 * s), darkSteelMat, 0.13, 0.114, 0);
     addPart(new THREE.BoxGeometry(0.026 * s, 0.042 * s, 0.044 * s), opticLensMat, 0.185, 0.116, 0);
     addPart(new THREE.BoxGeometry(0.026 * s, 0.042 * s, 0.044 * s), opticLensMat, 0.075, 0.116, 0);
+  } else {
+    // 4. Sniper SR-7 (long-barrel precision 7.62 bolt-action rifle)
+    addPart(new THREE.BoxGeometry(0.32 * s, 0.115 * s, 0.062 * s), polymerMat, -0.175, -0.004, 0);
+    addPart(new THREE.BoxGeometry(0.08 * s, 0.036 * s, 0.064 * s), darkSteelMat, -0.16, 0.066, 0);
+    addPart(new THREE.BoxGeometry(0.03 * s, 0.132 * s, 0.068 * s), darkSteelMat, -0.335, -0.008, 0);
+    addPart(new THREE.BoxGeometry(0.086 * s, 0.145 * s, 0.054 * s), polymerMat, 0.03, -0.062, 0, 0, 0, 0.24);
+    addPart(new THREE.BoxGeometry(0.32 * s, 0.098 * s, 0.076 * s), darkSteelMat, 0.13, 0.022, 0);
+    addPart(new THREE.BoxGeometry(0.11 * s, 0.145 * s, 0.048 * s), darkSteelMat, 0.19, -0.082, 0, 0, 0, -0.08);
+    addPart(new THREE.BoxGeometry(0.36 * s, 0.072 * s, 0.072 * s), polymerMat, 0.44, 0.016, 0);
+    addPart(new THREE.CylinderGeometry(0.022 * s, 0.025 * s, 0.56 * s, 10), steelMat, 0.72, 0.028, 0, 0, 0, Math.PI / 2);
+    addPart(new THREE.CylinderGeometry(0.032 * s, 0.028 * s, 0.095 * s, 10), darkSteelMat, 1.01, 0.028, 0, 0, 0, Math.PI / 2);
+    addPart(new THREE.CylinderGeometry(0.012 * s, 0.012 * s, 0.22 * s, 6), darkSteelMat, 0.52, -0.032, -0.042, 0, 0, Math.PI / 2);
+    addPart(new THREE.CylinderGeometry(0.012 * s, 0.012 * s, 0.22 * s, 6), darkSteelMat, 0.52, -0.032, 0.042, 0, 0, Math.PI / 2);
+    addPart(new THREE.BoxGeometry(0.032 * s, 0.044 * s, 0.044 * s), darkSteelMat, 0.09, 0.09, 0);
+    addPart(new THREE.BoxGeometry(0.032 * s, 0.044 * s, 0.044 * s), darkSteelMat, 0.23, 0.09, 0);
+    addPart(new THREE.CylinderGeometry(0.034 * s, 0.032 * s, 0.32 * s, 10), darkSteelMat, 0.16, 0.125, 0, 0, 0, Math.PI / 2);
+    addPart(new THREE.CylinderGeometry(0.042 * s, 0.034 * s, 0.075 * s, 10), darkSteelMat, 0.34, 0.125, 0, 0, 0, Math.PI / 2);
+    addPart(new THREE.CylinderGeometry(0.038 * s, 0.038 * s, 0.012 * s, 10), opticLensMat, 0.38, 0.125, 0, 0, 0, Math.PI / 2);
+    addPart(new THREE.CylinderGeometry(0.03 * s, 0.03 * s, 0.012 * s, 10), opticLensMat, 0.0, 0.125, 0, 0, 0, Math.PI / 2);
   }
 
   return group;
@@ -282,12 +303,28 @@ export function buildCharacterRig(
     hasWeapon: boolean;
     isPlayer: boolean;
     isTank: boolean;
+    variantSeed?: number;
   },
 ): CharacterRig {
   const root = new THREE.Group();
   const s = opts.scale;
   const hitMaterials: THREE.MeshStandardMaterial[] = [];
   const baseEmissives: THREE.Color[] = [];
+
+  const vRng =
+    !opts.isPlayer && opts.variantSeed !== undefined
+      ? createRng(opts.variantSeed * 7919 + 17)
+      : null;
+  const varyRgb = (rgb: [number, number, number], spread = 32): [number, number, number] => {
+    if (!vRng) return rgb;
+    const shift = Math.round((vRng() - 0.5) * spread);
+    const tint = Math.round((vRng() - 0.5) * (spread * 0.55));
+    return [
+      Math.max(12, Math.min(245, rgb[0] + shift + tint)),
+      Math.max(12, Math.min(245, rgb[1] + shift)),
+      Math.max(12, Math.min(245, rgb[2] + shift - tint)),
+    ];
+  };
 
   const mkMat = (
     rgb: [number, number, number],
@@ -316,10 +353,10 @@ export function buildCharacterRig(
     return m;
   };
 
-  const legMat = mkMat(opts.palette.legs, 0.9, 0.02);
+  const legMat = mkMat(varyRgb(opts.palette.legs, 36), 0.9, 0.02);
   const bootMat = mkMat([34, 32, 30], 0.86, 0.08);
-  const topMat = mkMat(opts.palette.top, 0.9, 0.03);
-  const skinMat = mkMat(opts.palette.skin, 0.86, 0.01);
+  const topMat = mkMat(varyRgb(opts.palette.top, 44), 0.9, 0.03);
+  const skinMat = mkMat(varyRgb(opts.palette.skin, 28), 0.86, 0.01);
 
   // Soft contact shadow decal under feet
   const shadowDecal = new THREE.Mesh(
@@ -360,8 +397,10 @@ export function buildCharacterRig(
   torso.position.y = 0.64 * s;
   root.add(torso);
 
+  const chestWScale = vRng ? 0.94 + vRng() * 0.14 : 1;
+  const chestHScale = vRng ? 0.96 + vRng() * 0.10 : 1;
   const chest = new THREE.Mesh(
-    new THREE.BoxGeometry(0.42 * s, 0.62 * s, 0.64 * s),
+    new THREE.BoxGeometry(0.42 * s * chestWScale, 0.62 * s * chestHScale, 0.64 * s * chestWScale),
     topMat,
   );
   chest.position.y = 0.32 * s;
@@ -386,12 +425,33 @@ export function buildCharacterRig(
     pack.position.set(-0.28 * s, 0.34 * s, 0);
     pack.castShadow = true;
     torso.add(pack);
-  } else if (opts.isTank && opts.palette.accent) {
-    const growthMat = mkMat(opts.palette.accent, 0.45, 0.08);
-    const hump = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28 * s, 1), growthMat);
-    hump.position.set(-0.08 * s, 0.54 * s, -0.22 * s);
-    hump.castShadow = true;
-    torso.add(hump);
+  } else {
+    const vIdx = opts.variantSeed !== undefined ? Math.abs(opts.variantSeed) : 0;
+    if (opts.isTank && opts.palette.accent) {
+      const growthMat = mkMat(varyRgb(opts.palette.accent, 34), 0.45, 0.08);
+      const hump = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28 * s, 1), growthMat);
+      hump.position.set(-0.08 * s, 0.54 * s, (vIdx % 2 === 0 ? -0.22 : 0.22) * s);
+      hump.castShadow = true;
+      torso.add(hump);
+    } else if (vRng) {
+      const gearMat = mkMat(varyRgb([62, 58, 50], 26), 0.82, 0.1);
+      if (vIdx % 3 === 0) {
+        const pack = new THREE.Mesh(new THREE.BoxGeometry(0.2 * s, 0.38 * s, 0.38 * s), gearMat);
+        pack.position.set(-0.26 * s, 0.34 * s, 0);
+        pack.castShadow = true;
+        torso.add(pack);
+      } else if (vIdx % 3 === 1) {
+        const chestRig = new THREE.Mesh(new THREE.BoxGeometry(0.46 * s, 0.28 * s, 0.66 * s), gearMat);
+        chestRig.position.set(0.02 * s, 0.36 * s, 0);
+        chestRig.castShadow = true;
+        torso.add(chestRig);
+      } else {
+        const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.28 * s, 0.22 * s, 0.26 * s), gearMat);
+        pauldron.position.set(0, 0.56 * s, (vIdx % 2 === 0 ? -0.34 : 0.34) * s);
+        pauldron.castShadow = true;
+        torso.add(pauldron);
+      }
+    }
   }
 
   // Head + Helmet/Cap
@@ -400,15 +460,34 @@ export function buildCharacterRig(
   head.castShadow = true;
   torso.add(head);
 
-  if (opts.palette.hat) {
-    const hatMat = mkMat(opts.palette.hat, 0.62, 0.18);
-    const helmet = new THREE.Mesh(
-      new THREE.SphereGeometry(0.245 * s, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.58),
-      hatMat,
-    );
-    helmet.position.set(0.02 * s, 0.85 * s, 0);
-    helmet.castShadow = true;
-    torso.add(helmet);
+  const headVariant = !opts.isPlayer && opts.variantSeed !== undefined ? Math.abs(opts.variantSeed) % 4 : -1;
+  if (opts.palette.hat || headVariant === 1 || headVariant === 2) {
+    const hatBase: [number, number, number] = opts.palette.hat ?? [68, 72, 62];
+    const hatMat = mkMat(varyRgb(hatBase, 34), 0.62, 0.18);
+    if (headVariant === 2) {
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.22 * s, 0.23 * s, 0.14 * s, 10), hatMat);
+      cap.position.set(0.02 * s, 0.94 * s, 0);
+      cap.castShadow = true;
+      torso.add(cap);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.18 * s, 0.03 * s, 0.26 * s), hatMat);
+      visor.position.set(0.2 * s, 0.88 * s, 0);
+      torso.add(visor);
+    } else if (headVariant !== 3) {
+      const helmet = new THREE.Mesh(
+        new THREE.SphereGeometry(0.245 * s, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.58),
+        hatMat,
+      );
+      helmet.position.set(0.02 * s, 0.85 * s, 0);
+      helmet.castShadow = true;
+      torso.add(helmet);
+    }
+  }
+  if (headVariant === 3) {
+    const collarMat = mkMat(varyRgb([96, 62, 52], 30), 0.88, 0.04);
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.22 * s, 0.07 * s, 6, 10), collarMat);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.set(0.01 * s, 0.64 * s, 0);
+    torso.add(collar);
   }
 
   if (!opts.isPlayer) {
@@ -452,17 +531,20 @@ export function buildCharacterRig(
     const pistolGroup = buildWeaponMesh('pistola_k9', s, true);
     const shotgunGroup = buildWeaponMesh('escopeta_tatica', s, true);
     const rifleGroup = buildWeaponMesh('rifle_assalto', s, true);
+    const sniperGroup = buildWeaponMesh('sniper_tatica', s, true);
 
     if (opts.isPlayer) {
       weaponGroups = {
         pistola_k9: pistolGroup,
         escopeta_tatica: shotgunGroup,
         rifle_assalto: rifleGroup,
+        sniper_tatica: sniperGroup,
       };
       pistolGroup.visible = true;
       shotgunGroup.visible = false;
       rifleGroup.visible = false;
-      weaponPivot.add(pistolGroup, shotgunGroup, rifleGroup);
+      sniperGroup.visible = false;
+      weaponPivot.add(pistolGroup, shotgunGroup, rifleGroup, sniperGroup);
 
       const flashMat = new THREE.MeshBasicMaterial({
         color: 0xffe48a,
@@ -553,11 +635,14 @@ export function buildWorldScene(
     return item;
   };
 
-  // 1. Continuous Organic Terrain (Zero Checkerboard)
+  const groundY = (x: number, y: number): number => getTerrainHeight(world, x, y) * S;
+
+  // 1. Continuous Organic Terrain (Zero Checkerboard + Full 3D Relief on relief maps)
   const terrainMaps = buildOrganicTerrainMaps(world, anisotropy, extentMeters, worldMeters);
   disposables.push(terrainMaps.map, terrainMaps.bumpMap, terrainMaps.roughnessMap);
 
-  const terrainGeo = track(new THREE.PlaneGeometry(extentMeters, extentMeters, 110, 110));
+  const terrainSegs = world.hasRelief ? 120 : 96;
+  const terrainGeo = track(new THREE.PlaneGeometry(extentMeters, extentMeters, terrainSegs, terrainSegs));
   terrainGeo.rotateX(-Math.PI / 2);
 
   const hasStream = world.streamHalfW > 0;
@@ -567,14 +652,17 @@ export function buildWorldScene(
   for (let i = 0; i < posAttr.count; i++) {
     const vx = posAttr.getX(i) + worldMeters * 0.5;
     const vz = posAttr.getZ(i) + worldMeters * 0.5;
-    const distStream = hasStream ? Math.abs(vz - streamZ) : 9999;
     let vy = 0;
-    if (hasStream && distStream < streamHalfZM + 1.2) {
-      const t = Math.max(0, 1 - distStream / (streamHalfZM + 1.2));
-      vy = -0.38 * (t * t);
+    if (world.hasRelief) {
+      vy = getTerrainHeight(world, vx / S, vz / S) * S;
     } else {
-      // Subtle micro-undulation outside road/buildings
-      vy = Math.sin(vx * 0.14) * Math.cos(vz * 0.14) * 0.06;
+      const distStream = hasStream ? Math.abs(vz - streamZ) : 9999;
+      if (hasStream && distStream < streamHalfZM + 1.2) {
+        const t = Math.max(0, 1 - distStream / (streamHalfZM + 1.2));
+        vy = -0.38 * (t * t);
+      } else {
+        vy = Math.sin(vx * 0.14) * Math.cos(vz * 0.14) * 0.06;
+      }
     }
     posAttr.setY(i, vy);
   }
@@ -740,7 +828,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     );
     applyOutdoorWaterShader(waterMat, false);
     const waterMesh = new THREE.Mesh(waterGeo, waterMat);
-    waterMesh.position.set(worldMeters * 0.5, -0.09, streamZ);
+    waterMesh.position.set(worldMeters * 0.5, world.hasRelief ? -10 * S : -0.09, streamZ);
     waterMesh.receiveShadow = true;
     root.add(waterMesh);
   }
@@ -768,7 +856,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
   puddleGeo.rotateX(-Math.PI / 2);
   for (const pd of world.puddles) {
     const m = new THREE.Mesh(puddleGeo, puddleMat);
-    m.position.set(pd.x * S, 0.026, pd.y * S);
+    m.position.set(pd.x * S, groundY(pd.x, pd.y) + 0.026, pd.y * S);
     m.scale.set(pd.rx * S, 1, pd.ry * S);
     m.rotation.y = -pd.rot;
     m.receiveShadow = true;
@@ -909,10 +997,13 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     }
   }
 
-  // 6. Bridges over the Creek
+  // 6. Bridges over the Creek / Canyon Gorge
   for (const br of world.bridges) {
     const brGroup = new THREE.Group();
-    brGroup.position.set(br.x * S, 0, br.y * S);
+    const brY = world.hasRelief
+      ? Math.max(groundY(br.x, br.y - br.hd - 10), groundY(br.x, br.y + br.hd + 10))
+      : 0;
+    brGroup.position.set(br.x * S, brY, br.y * S);
     const bDeckMat = br.kind === 'rail' ? woodMat : concreteMat;
     const deck = new THREE.Mesh(
       track(new THREE.BoxGeometry(br.hw * 2 * S, 0.24, br.hd * 2 * S)),
@@ -923,7 +1014,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     deck.receiveShadow = true;
     brGroup.add(deck);
 
-    // Side guardrails + vertical posts
+    // Side guardrails + canyon bridge piers into water
     const railSideGeo = track(new THREE.BoxGeometry(0.18, 0.68, br.hd * 2 * S));
     for (const sx of [-1, 1]) {
       const sideBeam = new THREE.Mesh(railSideGeo, concreteMat);
@@ -931,6 +1022,17 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       sideBeam.castShadow = true;
       sideBeam.receiveShadow = true;
       brGroup.add(sideBeam);
+    }
+    if (world.hasRelief) {
+      const pierGeo = track(new THREE.BoxGeometry(0.65, 1.8, 0.65));
+      for (const sx of [-1, 1]) {
+        for (const sz of [-0.55, 0, 0.55]) {
+          const pier = new THREE.Mesh(pierGeo, concreteMat);
+          pier.position.set(sx * (br.hw * S - 0.45), -0.85, sz * br.hd * S);
+          pier.castShadow = true;
+          brGroup.add(pier);
+        }
+      }
     }
     root.add(brGroup);
   }
@@ -945,6 +1047,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
 
   for (const b of world.buildings) {
     const bGroup = new THREE.Group();
+    bGroup.position.y = groundY(b.x, b.y);
     const roofGroup = new THREE.Group();
     const roofMaterials: THREE.MeshStandardMaterial[] = [];
     const frontMaterials: THREE.MeshStandardMaterial[] = [];
@@ -1181,7 +1284,8 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     if (o.type !== 'tree') continue;
     const t = o as TreeObstacle;
     const tGroup = new THREE.Group();
-    tGroup.position.set(t.x * S, 0, t.y * S);
+    const elev = getTerrainHeight(world, t.x, t.y);
+    tGroup.position.set(t.x * S, elev * S, t.y * S);
     root.add(tGroup);
 
     const mixSeed = treeIdx++ + Math.floor(t.seed);
@@ -1192,9 +1296,15 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
           ? treeIdx % 3 === 0
             ? 'arvore'
             : 'arvoremorta'
-          : treeIdx % 6 === 0
-            ? 'arvoremorta'
-            : 'arvore';
+          : layout === 'canyon_coast'
+            ? elev < 32 && treeIdx % 2 === 0
+              ? 'coqueiro'
+              : treeIdx % 2 === 0
+                ? 'arvoremorta'
+                : 'arvore'
+            : treeIdx % 6 === 0
+              ? 'arvoremorta'
+              : 'arvore';
 
     spawnAsset(
       tGroup,
@@ -1206,6 +1316,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
         rot: t.seed * 0.1,
         seed: mixSeed,
         gameplayCoords: false,
+        castShadow: !isMobile && !isSoftwareGl,
       },
     ).then((res) => {
       if (res) {
@@ -1235,12 +1346,23 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
   const glassMat = track(new THREE.MeshStandardMaterial({ color: 0x1e2c32, roughness: 0.12, metalness: 0.4 }));
   const charredMat = track(new THREE.MeshStandardMaterial({ color: 0x262220, map: libs.rustMetal.map, roughness: 0.94, metalness: 0.25 }));
 
+  const rockMat = track(
+    new THREE.MeshStandardMaterial({
+      color: isSnow ? 0x9aa2a8 : layout === 'canyon_coast' ? 0x9c6042 : 0x727067,
+      map: libs.concrete.map,
+      bumpMap: libs.concrete.bumpMap,
+      bumpScale: 0.14,
+      roughness: 0.94,
+    }),
+  );
+  const yellowRimMat = track(new THREE.MeshStandardMaterial({ color: 0xc29e3c, roughness: 0.7 }));
+
   let siloIdx = 0;
   for (const o of world.obstacles) {
     if (o.type === 'crate') {
       const c = o as CrateObstacle;
       const g = new THREE.Group();
-      g.position.set(c.x * S, 0, c.y * S);
+      g.position.set(c.x * S, groundY(c.x, c.y), c.y * S);
       if (c.useGlb) {
         const rot = c.rot ?? 0;
         spawnAsset(
@@ -1280,7 +1402,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     } else if (o.type === 'silo') {
       const silo = o as SiloObstacle;
       const g = new THREE.Group();
-      g.position.set(silo.x * S, 0, silo.y * S);
+      g.position.set(silo.x * S, groundY(silo.x, silo.y), silo.y * S);
       const currentSiloSeed = siloIdx++;
       spawnAsset(
         g,
@@ -1301,15 +1423,6 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       root.add(g);
     } else if (o.type === 'rock') {
       const r = o as RockObstacle;
-      const rockMat = track(
-        new THREE.MeshStandardMaterial({
-          color: isSnow ? 0x9aa2a8 : 0x727067,
-          map: libs.concrete.map,
-          bumpMap: libs.concrete.bumpMap,
-          bumpScale: 0.14,
-          roughness: 0.94,
-        }),
-      );
       const g = new THREE.Group();
       const count = r.variant === 'cluster' ? 3 : 1;
       for (let i = 0; i < count; i++) {
@@ -1330,12 +1443,12 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
         stone.receiveShadow = true;
         g.add(stone);
       }
-      g.position.set(r.x * S, 0, r.y * S);
+      g.position.set(r.x * S, groundY(r.x, r.y), r.y * S);
       root.add(g);
     } else if (o.type === 'vehicle') {
       const v = o as VehicleObstacle;
       const vGroup = new THREE.Group();
-      vGroup.position.set(v.x * S, 0, v.y * S);
+      vGroup.position.set(v.x * S, groundY(v.x, v.y), v.y * S);
 
       const intactGroup = new THREE.Group();
       const wreckGroup = new THREE.Group();
@@ -1482,7 +1595,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     } else if (o.type === 'barrel') {
       const br = o as BarrelObstacle;
       const bGroup = new THREE.Group();
-      bGroup.position.set(br.x * S, 0, br.y * S);
+      bGroup.position.set(br.x * S, groundY(br.x, br.y), br.y * S);
 
       const intactGroup = new THREE.Group();
       const bRad = br.r * S;
@@ -1506,7 +1619,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
 
       const rimGeo = track(new THREE.TorusGeometry(bRad + 0.02, 0.03, 6, 12));
       for (const ry of [0.12, bH * 0.5, bH - 0.05]) {
-        const rim = new THREE.Mesh(rimGeo, br.explosive && Math.abs(ry - bH * 0.5) < 0.1 ? track(new THREE.MeshStandardMaterial({ color: 0xc29e3c, roughness: 0.7 })) : charredMat);
+        const rim = new THREE.Mesh(rimGeo, br.explosive && Math.abs(ry - bH * 0.5) < 0.1 ? yellowRimMat : charredMat);
         rim.rotation.x = Math.PI / 2;
         rim.position.y = ry;
         intactGroup.add(rim);
@@ -1535,7 +1648,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     } else if (o.type === 'pole') {
       const p = o as PoleObstacle;
       const pg = new THREE.Group();
-      pg.position.set(p.x * S, 0, p.y * S);
+      pg.position.set(p.x * S, groundY(p.x, p.y), p.y * S);
       const ph = p.h * S;
 
       const post = new THREE.Mesh(track(new THREE.CylinderGeometry(0.11, 0.15, ph, 7)), woodMat);
@@ -1578,7 +1691,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
   const fires: FireRig[] = [];
   for (const f of world.fires) {
     const fg = new THREE.Group();
-    fg.position.set(f.x * S, 0, f.y * S);
+    fg.position.set(f.x * S, groundY(f.x, f.y), f.y * S);
 
     spawnAsset(
       fg,
@@ -1618,11 +1731,17 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
   // 11. Scattered Clutter (Rubble, Trash, Tires + GLB troncogrande & troncos) + Extra GLB Props + Boat
   for (const cl of world.clutter) {
     if (cl.kind === 'troncogrande' || cl.kind === 'troncos') {
-      spawnAsset(root, world.obstacles, cl.kind, { x: cl.x, y: cl.y }, { rot: -cl.rot, seed: cl.seed });
+      spawnAsset(
+        root,
+        world.obstacles,
+        cl.kind,
+        { x: cl.x, y: cl.y, z: groundY(cl.x, cl.y) },
+        { rot: -cl.rot, seed: cl.seed },
+      );
       continue;
     }
     const cg = new THREE.Group();
-    cg.position.set(cl.x * S, 0, cl.y * S);
+    cg.position.set(cl.x * S, groundY(cl.x, cl.y), cl.y * S);
     cg.rotation.y = -cl.rot;
     if (cl.kind === 'rubble') {
       for (let i = 0; i < 3; i++) {
@@ -1909,6 +2028,135 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
         });
       }
     }
+  } else if (layout === 'canyon_coast') {
+    // Sector 04 — Serra do Cânion (elevated plateau strongholds, windmill bluff, oasis palm groves, sunken gorge fleet)
+    const canyonLandmarks: Array<{ kind: string; x: number; y: number; rot: number; seed?: number }> = [
+      { kind: 'prediofechado', x: 1410, y: 960, rot: 0.15, seed: 0 },
+      { kind: 'caixadagua', x: 1760, y: 960, rot: -0.4, seed: 0 },
+      { kind: 'moinho', x: 720, y: 2240, rot: 0.35, seed: 0 },
+      { kind: 'casafechada', x: 870, y: 2140, rot: -0.3, seed: 0 },
+      { kind: 'celeirofechado', x: 2460, y: 2480, rot: Math.PI / 2, seed: 0 },
+      { kind: 'poco', x: 2280, y: 2460, rot: 0.2, seed: 0 },
+      { kind: 'prediofechado', x: 2500, y: 1080, rot: -Math.PI / 2, seed: 2 },
+      { kind: 'caixadagua', x: 2660, y: 1080, rot: 0.5, seed: 0 },
+      { kind: 'casafechada', x: 1120, y: 1450, rot: 0, seed: 0 },
+      { kind: 'casafechada', x: 2080, y: 1890, rot: Math.PI, seed: 0 },
+      { kind: 'prediofechado', x: 2710, y: 490, rot: Math.PI * 0.75, seed: 3 },
+    ];
+    for (const clm of canyonLandmarks) {
+      spawnAsset(
+        root,
+        world.obstacles,
+        clm.kind,
+        { x: clm.x, y: clm.y, z: groundY(clm.x, clm.y) },
+        { rot: clm.rot, seed: clm.seed },
+      );
+    }
+
+    // Lush palm tree groves (coqueiro1-2) along both banks of the sunken oasis river
+    const palmSpots: Array<{ x: number; y: number; seed: number }> = [
+      { x: 280, y: world.streamY - 125, seed: 1 },
+      { x: 430, y: world.streamY + 130, seed: 2 },
+      { x: 860, y: world.streamY - 132, seed: 3 },
+      { x: 960, y: world.streamY + 128, seed: 4 },
+      { x: 1260, y: world.streamY + 134, seed: 5 },
+      { x: 1380, y: world.streamY - 135, seed: 6 },
+      { x: 1840, y: world.streamY - 132, seed: 7 },
+      { x: 1940, y: world.streamY + 128, seed: 8 },
+      { x: 2280, y: world.streamY - 130, seed: 9 },
+      { x: 2360, y: world.streamY + 132, seed: 10 },
+      { x: 2790, y: world.streamY - 128, seed: 11 },
+      { x: 2920, y: world.streamY + 130, seed: 12 },
+    ];
+    for (const ps of palmSpots) {
+      if (isPropSpotClear(ps.x, ps.y, 26)) {
+        spawnAsset(
+          root,
+          world.obstacles,
+          'coqueiro',
+          { x: ps.x, y: ps.y, z: groundY(ps.x, ps.y) },
+          { rot: ps.seed * 0.85, seed: ps.seed, castShadow: !isMobile && !isSoftwareGl },
+        );
+      }
+    }
+
+    // Pass-through dry desert brush terraces (milharal1-5) around oasis banks & valley landing
+    const terraceCenters = [
+      { cx: 520, cy: 2560 },
+      { cx: 1280, cy: 1980 },
+      { cx: 2140, cy: 2180 },
+    ];
+    terraceCenters.forEach((tc, cIdx) => {
+      for (let gx = -1; gx <= 1; gx++) {
+        for (let gy = -1; gy <= 1; gy++) {
+          const mx = tc.cx + gx * 48;
+          const my = tc.cy + gy * 48;
+          spawnAsset(
+            root,
+            null,
+            'milharal',
+            { x: mx, y: my, z: groundY(mx, my) },
+            { rot: (gx + gy + cIdx) * 0.7, seed: cIdx * 13 + gx * 3 + gy },
+          );
+        }
+      }
+    });
+
+    const canyonProps: Array<{ kind: string; x: number; y: number; rot: number; margin: number; seed?: number }> = [
+      { kind: 'carroca', x: 380, y: 2790, rot: 0.45, margin: 34, seed: 0 },
+      { kind: 'carroca', x: 960, y: 2240, rot: -0.6, margin: 34, seed: 1 },
+      { kind: 'carroca', x: 2360, y: 2540, rot: 1.1, margin: 34, seed: 2 },
+      { kind: 'bau', x: 640, y: 1810, rot: 0.2, margin: 20, seed: 0 },
+      { kind: 'bau', x: 1520, y: 1040, rot: -0.3, margin: 20, seed: 1 },
+      { kind: 'bau', x: 2580, y: 1030, rot: 0.5, margin: 20, seed: 0 },
+      { kind: 'bau', x: 2780, y: 420, rot: -0.2, margin: 20, seed: 1 },
+      { kind: 'banco', x: 790, y: 2210, rot: 0.2, margin: 20, seed: 0 },
+      { kind: 'banco', x: 1580, y: 1120, rot: Math.PI / 2, margin: 20, seed: 1 },
+      { kind: 'cerca', x: 1040, y: 1480, rot: 0, margin: 28 },
+      { kind: 'cerca', x: 2140, y: 1840, rot: 0, margin: 28 },
+      { kind: 'placaatencao', x: 580, y: 1850, rot: 0, margin: 18 },
+      { kind: 'placaatencao', x: 1540, y: 1470, rot: Math.PI, margin: 18 },
+      { kind: 'placapare', x: 2510, y: 1840, rot: 0, margin: 18 },
+    ];
+    for (const cp of canyonProps) {
+      if (isPropSpotClear(cp.x, cp.y, cp.margin)) {
+        spawnAsset(
+          root,
+          world.obstacles,
+          cp.kind,
+          { x: cp.x, y: cp.y, z: groundY(cp.x, cp.y) },
+          { rot: cp.rot, seed: cp.seed },
+        );
+      }
+    }
+
+    // Boats & skiffs anchored in the sunken oasis gorge between bridges (bridges at x = 640, 1600, 2560)
+    if (hasStream) {
+      const oasisFleet: Array<{ kind: 'barco' | 'bote'; x: number; y: number; rot: number; seed: number }> = [
+        { kind: 'barco', x: 320, y: world.streamY + 8, rot: 0.16, seed: 1 },
+        { kind: 'barco', x: 1120, y: world.streamY - 12, rot: -0.22, seed: 2 },
+        { kind: 'barco', x: 2080, y: world.streamY + 14, rot: 0.24, seed: 3 },
+        { kind: 'bote', x: 1040, y: world.streamY + 40, rot: -0.32, seed: 4 },
+        { kind: 'bote', x: 2880, y: world.streamY - 10, rot: 0.4, seed: 5 },
+      ];
+      for (const ship of oasisFleet) {
+        spawnAsset(
+          root,
+          null,
+          ship.kind,
+          { x: ship.x, y: ship.y, z: -10 * S - 0.10 },
+          { rot: ship.rot, seed: ship.seed },
+        ).then((res) => {
+          if (res) {
+            floatingProps.push({
+              group: res.group,
+              baseY: res.group.position.y,
+              seed: ship.seed * 0.9,
+            });
+          }
+        });
+      }
+    }
   }
 
   // Roadside & center-map weathered wooden fences (InstancedMesh built directly from FenceObstacle colliders for 1:1 parity)
@@ -1941,13 +2189,14 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
 
     for (const f of fenceObstacles) {
       const fx = f.x * S;
+      const fy = groundY(f.x, f.y);
       const fz = f.y * S;
       const fyRot = -f.rot;
       const panelSpanM = (f.hw * 2 * S) / Math.max(1, f.panels);
       const startLocalX = -f.hw * S;
 
       fenceBaseMat4.makeRotationY(fyRot);
-      fenceBaseMat4.setPosition(fx, 0, fz);
+      fenceBaseMat4.setPosition(fx, fy, fz);
 
       for (let i = 0; i <= f.panels; i++) {
         localMat4.makeTranslation(startLocalX + i * panelSpanM, 0.55, 0);
@@ -1966,7 +2215,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       const dbgBoxGeo = track(new THREE.BoxGeometry(f.hw * 2 * S, f.h * S, f.hd * 2 * S));
       const dbgEdgeGeo = track(new THREE.EdgesGeometry(dbgBoxGeo));
       const dbgLines = new THREE.LineSegments(dbgEdgeGeo, debugLineMat);
-      dbgLines.position.set(fx, (f.h * S) * 0.5, fz);
+      dbgLines.position.set(fx, fy + (f.h * S) * 0.5, fz);
       dbgLines.rotation.y = fyRot;
       fenceDebugGroup.add(dbgLines);
     }
@@ -1983,12 +2232,25 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
   tuftGeo.translate(0, 0.25, 0);
   const tuftMat = track(
     new THREE.MeshStandardMaterial({
-      color: isSnow ? 0x9aa8b0 : layout === 'industrial' ? 0x3e4236 : 0x5c683d,
+      color: isSnow
+        ? 0x9aa8b0
+        : layout === 'industrial'
+          ? 0x3e4236
+          : layout === 'canyon_coast'
+            ? 0x7d7444
+            : 0x5c683d,
       roughness: 0.92,
     }),
   );
   const tuftRng = createRng(9123);
-  const tuftCount = layout === 'industrial' ? 140 : layout === 'hydro_plant' ? 280 : 360;
+  const tuftCount =
+    layout === 'industrial'
+      ? 120
+      : layout === 'hydro_plant'
+        ? 200
+        : layout === 'canyon_coast'
+          ? 220
+          : 240;
   const tufts = new THREE.InstancedMesh(tuftGeo, tuftMat, tuftCount);
   const cTmp = new THREE.Color();
   let placedTufts = 0;
@@ -2002,7 +2264,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     ) {
       continue;
     }
-    dummy.position.set(wx, 0, wz);
+    dummy.position.set(wx, groundY(wx / S, wz / S), wz);
     dummy.rotation.set(tuftRng() * 0.25 - 0.12, tuftRng() * Math.PI * 2, tuftRng() * 0.25 - 0.12);
     const sc = 0.65 + tuftRng() * 0.85;
     dummy.scale.set(sc, sc * (0.7 + tuftRng() * 0.6), sc);
@@ -2012,6 +2274,8 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       cTmp.setHSL(0.55 + tuftRng() * 0.04, 0.10, 0.56 + tuftRng() * 0.14);
     } else if (layout === 'industrial') {
       cTmp.setHSL(0.14 + tuftRng() * 0.05, 0.18, 0.20 + tuftRng() * 0.10);
+    } else if (layout === 'canyon_coast') {
+      cTmp.setHSL(0.11 + tuftRng() * 0.06, 0.34, 0.32 + tuftRng() * 0.14);
     } else {
       cTmp.setHSL(0.22 + tuftRng() * 0.06, 0.30, 0.28 + tuftRng() * 0.14);
     }
@@ -2026,6 +2290,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
   // 12. Extraction Zone Pad + Beacons
   const ex = world.config.extraction.x * S;
   const ez = world.config.extraction.y * S;
+  const extBaseY = groundY(world.config.extraction.x, world.config.extraction.y);
   const er = world.config.extractionRadius * S;
   const extractionRingMat = track(
     new THREE.MeshStandardMaterial({
@@ -2040,7 +2305,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     extractionRingMat,
   );
   padRing.rotation.x = -Math.PI / 2;
-  padRing.position.set(ex, 0.04, ez);
+  padRing.position.set(ex, extBaseY + 0.04, ez);
   root.add(padRing);
 
   const extractionProgressRing = new THREE.Mesh(
@@ -2055,7 +2320,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     ),
   );
   extractionProgressRing.rotation.x = -Math.PI / 2;
-  extractionProgressRing.position.set(ex, 0.048, ez);
+  extractionProgressRing.position.set(ex, extBaseY + 0.048, ez);
   extractionProgressRing.visible = false;
   root.add(extractionProgressRing);
 
@@ -2072,7 +2337,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     );
     extractionBeacons.push(bMat);
     const beacon = new THREE.Mesh(track(new THREE.CylinderGeometry(0.14, 0.18, 0.35, 8)), bMat);
-    beacon.position.set(ex + Math.cos(a) * er, 0.18, ez + Math.sin(a) * er);
+    beacon.position.set(ex + Math.cos(a) * er, extBaseY + 0.18, ez + Math.sin(a) * er);
     beacon.castShadow = true;
     root.add(beacon);
   }
@@ -2105,7 +2370,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       c2.position.y = 0.2;
       pg.add(c1, c2);
     }
-    pg.position.set(k.x * S, 0.35, k.y * S);
+    pg.position.set(k.x * S, groundY(k.x, k.y) + 0.35, k.y * S);
     root.add(pg);
     pickupMeshes.set(k.id, pg);
   };
@@ -2122,9 +2387,14 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       palette: def.palette,
       hasWeapon: def.hasWeapon,
       isPlayer: false,
-      isTank: e.kind === 'tank',
+      isTank:
+        e.kind === 'tank' ||
+        e.kind === 'boss_alfa' ||
+        e.kind === 'boss_beta' ||
+        e.kind === 'boss_omega',
+      variantSeed: e.isBoss ? undefined : e.id,
     });
-    rig.root.position.set(e.x * S, 0, e.y * S);
+    rig.root.position.set(e.x * S, getGroundWorldZ(world, e.x, e.y) * S, e.y * S);
     root.add(rig.root);
     enemyRigs.set(e.id, rig);
   }
@@ -2133,7 +2403,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
   const faunaRigs = new Map<number, FaunaRig>();
   for (const f of world.fauna) {
     const fRoot = new THREE.Group();
-    fRoot.position.set(f.x * S, 0, f.y * S);
+    fRoot.position.set(f.x * S, getGroundWorldZ(world, f.x, f.y) * S, f.y * S);
     const modelGroup = new THREE.Group();
     fRoot.add(modelGroup);
 
@@ -2253,7 +2523,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
           rigObj.runAction = mixer.clipAction(runClip);
         }
       } else {
-        // Fallback articulated bone cycling (e.g. leao.glb without dedicated Walk/Gallop clip)
+        // Fallback articulated bone cycling (GLTFLoader strips dots from Blender names like FrontUpperLeg.L -> FrontUpperLegL)
         const legSpecs: Array<{ name: string; phaseOffset: number; amp: number }> = [
           { name: 'FrontUpperLeg.L', phaseOffset: 0, amp: 0.48 },
           { name: 'FrontLowerLeg.L', phaseOffset: -0.65, amp: 0.38 },
@@ -2263,10 +2533,26 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
           { name: 'FrontLowerLeg.R', phaseOffset: Math.PI - 0.65, amp: 0.38 },
           { name: 'BackUpperLeg.R', phaseOffset: 0, amp: 0.45 },
           { name: 'BackLowerLeg.R', phaseOffset: -0.65, amp: 0.34 },
+          { name: 'FrontShoulder.L', phaseOffset: 0, amp: 0.24 },
+          { name: 'FrontShoulder.R', phaseOffset: Math.PI, amp: 0.24 },
+          { name: 'BackLeg.L', phaseOffset: Math.PI, amp: 0.42 },
+          { name: 'BackLeg.R', phaseOffset: 0, amp: 0.42 },
+          { name: 'FrontLeg.L', phaseOffset: 0, amp: 0.44 },
+          { name: 'FrontLeg.R', phaseOffset: Math.PI, amp: 0.44 },
         ];
+        const findBone = (target: string): THREE.Object3D | undefined => {
+          const stripped = target.replace(/\./g, '');
+          let found: THREE.Object3D | undefined;
+          res.group.traverse((obj) => {
+            if (!found && (obj.name === target || obj.name === stripped)) {
+              found = obj;
+            }
+          });
+          return found;
+        };
         const worldQ = new THREE.Quaternion();
         for (const spec of legSpecs) {
-          const bone = res.group.getObjectByName(spec.name);
+          const bone = findBone(spec.name);
           if (!bone) continue;
           bone.getWorldQuaternion(worldQ);
           const localAxis = new THREE.Vector3(0, 0, 1)
@@ -2317,9 +2603,12 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     for (let i = 0; i < segPerSide; i++) {
       const c = (i + 0.5) * segSpan;
       const pCoord = i * segSpan;
+      const postX = horizontal ? pCoord : fixedCoord;
+      const postZ = horizontal ? fixedCoord : pCoord;
+      const postGroundY = groundY(postX / S, postZ / S);
 
       // Always add concrete post at segment start
-      dummy.position.set(horizontal ? pCoord : fixedCoord, 1.16, horizontal ? fixedCoord : pCoord);
+      dummy.position.set(postX, postGroundY + 1.16, postZ);
       dummy.rotation.set(0, horizontal ? 0 : Math.PI / 2, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
@@ -2332,18 +2621,24 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
           (hasStream && Math.abs(c - streamZ) < streamHalfZM + 0.8);
       if (isOpening) continue;
 
-      dummy.position.set(horizontal ? c : fixedCoord, 1.0, horizontal ? fixedCoord : c);
+      const segX = horizontal ? c : fixedCoord;
+      const segZ = horizontal ? fixedCoord : c;
+      const segGroundY = groundY(segX / S, segZ / S);
+
+      dummy.position.set(segX, segGroundY + 1.0, segZ);
       dummy.rotation.set(0, horizontal ? 0 : Math.PI / 2, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       panelTransforms.push(dummy.matrix.clone());
 
-      dummy.position.set(horizontal ? c : fixedCoord, 2.24, horizontal ? fixedCoord : c);
+      dummy.position.set(segX, segGroundY + 2.24, segZ);
       dummy.updateMatrix();
       wireTransforms.push(dummy.matrix.clone());
     }
     // End corner post
-    dummy.position.set(horizontal ? worldMeters : fixedCoord, 1.16, horizontal ? fixedCoord : worldMeters);
+    const endX = horizontal ? worldMeters : fixedCoord;
+    const endZ = horizontal ? fixedCoord : worldMeters;
+    dummy.position.set(endX, groundY(endX / S, endZ / S) + 1.16, endZ);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
@@ -2419,14 +2714,15 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
   if (hasStream) {
     const gateBeamGeo = track(new THREE.BoxGeometry(0.32, 1.5, streamHalfZM * 2.1));
     const gateBarGeo = track(new THREE.CylinderGeometry(0.05, 0.05, 1.5, 6));
+    const floodBaseY = world.hasRelief ? -10 * S : 0;
     for (const cx of [-0.35, worldMeters + 0.35]) {
       const beam = new THREE.Mesh(gateBeamGeo, concreteMat);
-      beam.position.set(cx, 1.45, streamZ);
+      beam.position.set(cx, floodBaseY + 1.45, streamZ);
       beam.castShadow = true;
       root.add(beam);
       for (let bz = -streamHalfZM + 0.45; bz <= streamHalfZM - 0.45; bz += 0.55) {
         const bar = new THREE.Mesh(gateBarGeo, steelMat);
-        bar.position.set(cx, 0.55, streamZ + bz);
+        bar.position.set(cx, floodBaseY + 0.55, streamZ + bz);
         root.add(bar);
       }
     }
@@ -2448,6 +2744,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     extractionRingMat,
     extractionProgressRing,
     terrainMat,
+    tufts,
     fenceDebugGroup,
     waterUniforms,
     dispose: () => {
@@ -2461,11 +2758,13 @@ export function syncEnemyRigs(
   enemies: EnemyInstance[],
   cameraQuat: THREE.Quaternion,
   timeSec: number,
+  world?: WorldData,
 ): void {
   const activeIds = new Set<number>();
   for (const e of enemies) {
     activeIds.add(e.id);
     let rig = built.enemyRigs.get(e.id);
+    const baseY = getGroundWorldZ(world, e.x, e.y) * WORLD_SCALE;
 
     if (!rig) {
       const def = ENEMY_DEFS[e.kind];
@@ -2474,14 +2773,19 @@ export function syncEnemyRigs(
         palette: def.palette,
         hasWeapon: def.hasWeapon,
         isPlayer: false,
-        isTank: e.kind === 'tank' || e.kind === 'boss_alfa' || e.kind === 'boss_beta',
+        isTank:
+          e.kind === 'tank' ||
+          e.kind === 'boss_alfa' ||
+          e.kind === 'boss_beta' ||
+          e.kind === 'boss_omega',
+        variantSeed: e.isBoss ? undefined : e.id,
       });
-      rig.root.position.set(e.x * WORLD_SCALE, 0, e.y * WORLD_SCALE);
+      rig.root.position.set(e.x * WORLD_SCALE, baseY, e.y * WORLD_SCALE);
       built.root.add(rig.root);
       built.enemyRigs.set(e.id, rig);
     }
 
-    rig.root.position.set(e.x * WORLD_SCALE, 0, e.y * WORLD_SCALE);
+    rig.root.position.set(e.x * WORLD_SCALE, baseY, e.y * WORLD_SCALE);
     rig.torso.rotation.y = -e.ang;
 
     const stride = e.moving ? Math.sin(e.phase) * 0.58 : 0;
@@ -2532,6 +2836,7 @@ export function syncFaunaRigs(
   fauna: FaunaInstance[],
   cameraQuat: THREE.Quaternion,
   timeSec: number,
+  world?: WorldData,
 ): void {
   const activeIds = new Set<number>();
   for (const f of fauna) {
@@ -2546,7 +2851,8 @@ export function syncFaunaRigs(
         : 0.016;
     rig.lastAnimTime = timeSec;
 
-    rig.root.position.set(f.x * WORLD_SCALE, 0, f.y * WORLD_SCALE);
+    const baseY = getGroundWorldZ(world, f.x, f.y) * WORLD_SCALE;
+    rig.root.position.set(f.x * WORLD_SCALE, baseY, f.y * WORLD_SCALE);
     rig.modelGroup.rotation.y = -f.ang;
 
     if (rig.mixer) {

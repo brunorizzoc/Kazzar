@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { WorldData } from '../types/game';
+import type { WeatherKind, WorldData } from '../types/game';
+import { getTerrainHeight, getTerrainSlope } from './terrain';
 
 export interface PbrTextureSet {
   map: THREE.CanvasTexture;
@@ -18,6 +19,7 @@ export interface TextureLibrary {
   foliage: PbrTextureSet;
   waterNormal: THREE.CanvasTexture;
   waterRoughness: THREE.CanvasTexture;
+  bloodSplatter: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -313,6 +315,7 @@ export function createTextureLibrary(anisotropy: number): TextureLibrary {
   wrCtx.putImageData(wrImg, 0, 0);
   const waterNormal = finalizeTexture(wnCan, false, anisotropy, 8, 2);
   const waterRoughness = finalizeTexture(wrCan, false, anisotropy, 6, 2);
+  const bloodSplatter = createBloodSplatterTexture();
 
   const disposeSet = (s: PbrTextureSet) => {
     s.map.dispose();
@@ -331,6 +334,7 @@ export function createTextureLibrary(anisotropy: number): TextureLibrary {
     foliage,
     waterNormal,
     waterRoughness,
+    bloodSplatter,
     dispose: () => {
       disposeSet(groundDetail);
       disposeSet(asphalt);
@@ -342,8 +346,68 @@ export function createTextureLibrary(anisotropy: number): TextureLibrary {
       disposeSet(foliage);
       waterNormal.dispose();
       waterRoughness.dispose();
+      bloodSplatter.dispose();
     },
   };
+}
+
+function createBloodSplatterTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const [canvas, ctx] = makeCanvas(size);
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  const blobs: Array<[number, number, number]> = [
+    [0, 0, 26],
+    [-16, -9, 18],
+    [18, -7, 17],
+    [14, 15, 19],
+    [-14, 14, 15],
+    [3, -21, 14],
+    [-25, 4, 12],
+    [28, 7, 11],
+    [-5, 25, 12],
+    [34, -14, 6],
+    [-33, -18, 5.5],
+    [29, 26, 6],
+    [-27, 24, 5],
+    [40, 14, 3.8],
+    [-39, 9, 3.5],
+    [14, -36, 4.2],
+    [-16, 36, 4.5],
+  ];
+
+  // Outer coagulated dark crimson rim
+  for (const [ox, oy, r] of blobs) {
+    const grad = ctx.createRadialGradient(cx + ox, cy + oy, r * 0.25, cx + ox, cy + oy, r * 1.12);
+    grad.addColorStop(0, 'rgba(62, 7, 7, 0.88)');
+    grad.addColorStop(0.68, 'rgba(42, 4, 4, 0.78)');
+    grad.addColorStop(1, 'rgba(30, 3, 3, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx + ox, cy + oy, r * 1.12, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Glossy dark arterial core pooling in the center
+  for (let i = 0; i < 6; i++) {
+    const [ox, oy, r] = blobs[i];
+    const grad = ctx.createRadialGradient(cx + ox, cy + oy, 1, cx + ox, cy + oy, r * 0.72);
+    grad.addColorStop(0, 'rgba(114, 12, 11, 0.94)');
+    grad.addColorStop(0.75, 'rgba(84, 8, 8, 0.84)');
+    grad.addColorStop(1, 'rgba(64, 6, 6, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx + ox, cy + oy, r * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /**
@@ -370,6 +434,7 @@ export function buildOrganicTerrainMaps(
   const layout = world.config.layoutType ?? 'perimeter';
   const isIndustrial = layout === 'industrial';
   const isHydro = layout === 'hydro_plant';
+  const isCanyon = layout === 'canyon_coast';
   const ww = world.config.worldSize;
   const marginMeters = (extentMeters - worldMeters) * 0.5;
   const metersPerWorldUnit = worldMeters / ww;
@@ -417,34 +482,68 @@ export function buildOrganicTerrainMaps(
         }
       }
 
-      // Distinct biome terrain palettes
-      let grassR = isHydro || isSnow ? 190 : isIndustrial ? 64 : isWet ? 98 : 124;
-      let grassG = isHydro || isSnow ? 204 : isIndustrial ? 70 : isWet ? 116 : 144;
-      let grassB = isHydro || isSnow ? 216 : isIndustrial ? 62 : isWet ? 82 : 96;
-
-      let dirtR = isHydro || isSnow ? 152 : isIndustrial ? 72 : isWet ? 104 : 138;
-      let dirtG = isHydro || isSnow ? 162 : isIndustrial ? 68 : isWet ? 92 : 120;
-      let dirtB = isHydro || isSnow ? 170 : isIndustrial ? 64 : isWet ? 74 : 94;
-
-      if ((isHydro || isSnow) && macro > 0.36 && mudBank < 0.45) {
-        const snowMix = Math.min(1, (macro - 0.36) * 2.5);
-        grassR += (226 - grassR) * snowMix;
-        grassG += (234 - grassG) * snowMix;
-        grassB += (242 - grassB) * snowMix;
-      }
-
-      const shade = 0.76 + micro * 0.34 + macro * 0.14;
-      const r = (grassR + (dirtR - grassR) * trailWeight) * shade;
-      const g = (grassG + (dirtG - grassG) * trailWeight) * shade;
-      const b = (grassB + (dirtB - grassB) * trailWeight) * shade;
-
-      // Lower roughness on wet mud/rain areas so directional & fire lights glint organically
+      // Distinct biome terrain palettes (with elevation & cliff-slope blending on canyon_coast)
+      let r: number;
+      let g: number;
+      let b: number;
       let rough = 0.88 - trailWeight * 0.12 + (1 - micro) * 0.08;
-      if (isWet || isIndustrial) {
-        const wetness = Math.max(0, macro - 0.32) * (isIndustrial ? 0.85 : 0.75) + mudBank * 0.4;
-        rough = Math.max(0.20, rough - wetness * 0.52);
-      } else if (mudBank > 0.25) {
-        rough = Math.max(0.32, rough - mudBank * 0.45);
+
+      if (isCanyon) {
+        const elev = getTerrainHeight(world, gx, wy);
+        const slope = getTerrainSlope(world, gx, wy).mag;
+        const cliffT = Math.max(0, Math.min(1, (slope - 0.11) * 4.5));
+        const oasisT = Math.max(0, Math.min(1, 1 - (elev + 8) / 28));
+        const highT = Math.max(0, Math.min(1, (elev - 52) / 56));
+
+        // Base valley sand / canyon floor -> highland dry plateau -> red sandstone cliff faces
+        let baseR = 166 + highT * 14 - macro * 18;
+        let baseG = 126 - highT * 10 - macro * 14;
+        let baseB = 82 - highT * 8 - macro * 10;
+
+        // Lush oasis bank moss & damp river sand in sunken canyon channel
+        baseR = baseR + (86 - baseR) * oasisT * 0.72;
+        baseG = baseG + (108 - baseG) * oasisT * 0.72;
+        baseB = baseB + (68 - baseB) * oasisT * 0.72;
+
+        // Terracotta / crimson ochre cliff strata on steeper slopes
+        baseR = baseR + (142 - baseR) * cliffT * 0.85;
+        baseG = baseG + (72 - baseG) * cliffT * 0.85;
+        baseB = baseB + (48 - baseB) * cliffT * 0.85;
+
+        // Compacted ochre dust trails around buildings & spawn
+        const shade = 0.78 + micro * 0.30 + macro * 0.14;
+        r = (baseR + (136 - baseR) * trailWeight * 0.55) * shade;
+        g = (baseG + (102 - baseG) * trailWeight * 0.55) * shade;
+        b = (baseB + (72 - baseB) * trailWeight * 0.55) * shade;
+        rough = Math.max(0.42, rough - mudBank * 0.38);
+      } else {
+        let grassR = isHydro || isSnow ? 190 : isIndustrial ? 64 : isWet ? 98 : 124;
+        let grassG = isHydro || isSnow ? 204 : isIndustrial ? 70 : isWet ? 116 : 144;
+        let grassB = isHydro || isSnow ? 216 : isIndustrial ? 62 : isWet ? 82 : 96;
+
+        const dirtR = isHydro || isSnow ? 152 : isIndustrial ? 72 : isWet ? 104 : 138;
+        const dirtG = isHydro || isSnow ? 162 : isIndustrial ? 68 : isWet ? 92 : 120;
+        const dirtB = isHydro || isSnow ? 170 : isIndustrial ? 64 : isWet ? 74 : 94;
+
+        if ((isHydro || isSnow) && macro > 0.36 && mudBank < 0.45) {
+          const snowMix = Math.min(1, (macro - 0.36) * 2.5);
+          grassR += (226 - grassR) * snowMix;
+          grassG += (234 - grassG) * snowMix;
+          grassB += (242 - grassB) * snowMix;
+        }
+
+        const shade = 0.76 + micro * 0.34 + macro * 0.14;
+        r = (grassR + (dirtR - grassR) * trailWeight) * shade;
+        g = (grassG + (dirtG - grassG) * trailWeight) * shade;
+        b = (grassB + (dirtB - grassB) * trailWeight) * shade;
+
+        // Lower roughness on wet mud/rain areas so directional & fire lights glint organically
+        if (isWet || isIndustrial) {
+          const wetness = Math.max(0, macro - 0.32) * (isIndustrial ? 0.85 : 0.75) + mudBank * 0.4;
+          rough = Math.max(0.20, rough - wetness * 0.52);
+        } else if (mudBank > 0.25) {
+          rough = Math.max(0.32, rough - mudBank * 0.45);
+        }
       }
 
       const idx = (py * size + px) * 4;
@@ -496,16 +595,18 @@ export function createOvercastEnvTexture(): THREE.CanvasTexture {
     const v = y / h; // 0 = zenith, 0.5 = horizon, 1 = nadir
     for (let x = 0; x < w; x++) {
       const u = x / w;
-      const cloud = fbmTile(u, v * 2, 6, 4, 881);
+      const warpU = u + (fbmTile(u, v * 2, 4, 3, 701) - 0.5) * 0.14;
+      const warpV = v * 2 + (fbmTile(u, v * 2, 4, 3, 743) - 0.5) * 0.14;
+      const cloud = fbmTile(warpU, warpV, 6, 4, 881);
       let r: number;
       let g: number;
       let b: number;
 
       if (v < 0.5) {
         const skyT = 1 - v * 2;
-        const baseR = 38 + cloud * 34 + skyT * 14;
-        const baseG = 46 + cloud * 38 + skyT * 18;
-        const baseB = 42 + cloud * 34 + skyT * 20;
+        const baseR = 44 + cloud * 42 + skyT * 18;
+        const baseG = 54 + cloud * 46 + skyT * 22;
+        const baseB = 56 + cloud * 44 + skyT * 24;
         r = baseR;
         g = baseG;
         b = baseB;
@@ -530,5 +631,265 @@ export function createOvercastEnvTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
+}
+
+/**
+ * Generates a rich, seamless 512x256 sky dome texture with domain-warped cumulus/cirrus cloud banks,
+ * cloud ridge lighting, and smooth horizon blending into the scene fog color.
+ */
+export function createSkyDomeTexture(weather: WeatherKind, layoutType: string): THREE.CanvasTexture {
+  const w = 512;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Failed to create sky dome canvas');
+
+  const isSnow = weather === 'snow' || layoutType === 'hydro_plant';
+  const isStorm = weather === 'heavy_rain' || layoutType === 'industrial';
+  const isCanyon = layoutType === 'canyon_coast';
+  const isDrizzle = weather === 'drizzle';
+
+  // Horizon fog target colors matching renderer.applyAtmosphere
+  const fogHex = isSnow
+    ? 0x526b80
+    : isStorm
+      ? 0x222b30
+      : isCanyon
+        ? 0x6b4b39
+        : isDrizzle
+          ? 0x34444c
+          : 0x465b64;
+  const fogR = (fogHex >> 16) & 255;
+  const fogG = (fogHex >> 8) & 255;
+  const fogB = fogHex & 255;
+
+  // Zenith & mid-sky base gradient
+  const zenithR = isSnow ? 62 : isStorm ? 22 : isCanyon ? 68 : isDrizzle ? 42 : 52;
+  const zenithG = isSnow ? 88 : isStorm ? 30 : isCanyon ? 76 : isDrizzle ? 58 : 82;
+  const zenithB = isSnow ? 116 : isStorm ? 38 : isCanyon ? 104 : isDrizzle ? 72 : 108;
+
+  // Cloud lit top and shadowed base colors
+  const cloudLightR = isSnow ? 224 : isStorm ? 116 : isCanyon ? 248 : isDrizzle ? 156 : 228;
+  const cloudLightG = isSnow ? 236 : isStorm ? 128 : isCanyon ? 204 : isDrizzle ? 168 : 222;
+  const cloudLightB = isSnow ? 248 : isStorm ? 138 : isCanyon ? 156 : isDrizzle ? 176 : 208;
+
+  const cloudDarkR = isSnow ? 112 : isStorm ? 46 : isCanyon ? 122 : isDrizzle ? 74 : 96;
+  const cloudDarkG = isSnow ? 130 : isStorm ? 56 : isCanyon ? 88 : isDrizzle ? 88 : 106;
+  const cloudDarkB = isSnow ? 148 : isStorm ? 64 : isCanyon ? 82 : isDrizzle ? 98 : 114;
+
+  const img = ctx.createImageData(w, h);
+  for (let y = 0; y < h; y++) {
+    const v = y / (h - 1); // 0 = zenith, 0.5 = horizon, 1 = nadir
+    const elev = Math.max(0, 1 - v * 2); // 1 at zenith, 0 at horizon
+
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+
+      let r = fogR;
+      let g = fogG;
+      let b = fogB;
+
+      if (v < 0.54) {
+        // Compress noise near horizon for natural perspective foreshortening of cloud deck
+        const perspV = v * (0.85 + (1 - elev) * 1.15);
+        const warpU = u + (fbmTile(u, perspV, 4, 3, 211) - 0.5) * 0.16;
+        const warpV = perspV + (fbmTile(u, perspV, 4, 3, 307) - 0.5) * 0.16;
+
+        const macro = fbmTile(warpU, warpV, 5, 5, 409);
+        const detail = fbmTile(warpU * 2.0 + 0.17, warpV * 2.0, 8, 4, 523);
+        const cirrus = fbmTile(u * 1.5, perspV * 3.0, 6, 3, 641);
+
+        // Offset sample towards sun to approximate volumetric cloud top vs underside shading
+        const sunSample = fbmTile(warpU - 0.018, Math.max(0, warpV - 0.014), 5, 4, 409);
+        const ridge = Math.max(0, Math.min(1, 0.55 + (macro - sunSample) * 4.2));
+
+        const coverageThreshold = isStorm ? 0.32 : isDrizzle ? 0.36 : isSnow ? 0.38 : 0.44;
+        const densityRaw = (macro * 0.68 + detail * 0.32 - coverageThreshold) * 2.6;
+        const cloudAlpha = Math.max(0, Math.min(1, densityRaw));
+        const cirrusAlpha = Math.max(0, (cirrus - 0.52) * 1.15) * (isStorm ? 0.25 : 0.42);
+
+        // Sky background gradient from horizon fog to zenith
+        const skyMix = Math.pow(elev, 0.65);
+        const skyR = fogR + (zenithR - fogR) * skyMix;
+        const skyG = fogG + (zenithG - fogG) * skyMix;
+        const skyB = fogB + (zenithB - fogB) * skyMix;
+
+        // Cloud self-shadowed color
+        const cR = cloudDarkR + (cloudLightR - cloudDarkR) * ridge;
+        const cG = cloudDarkG + (cloudLightG - cloudDarkG) * ridge;
+        const cB = cloudDarkB + (cloudLightB - cloudDarkB) * ridge;
+
+        // Blend cirrus first, then main cumulus deck
+        let outR = skyR + (cloudLightR - skyR) * cirrusAlpha;
+        let outG = skyG + (cloudLightG - skyG) * cirrusAlpha;
+        let outB = skyB + (cloudLightB - skyB) * cirrusAlpha;
+
+        outR = outR + (cR - outR) * cloudAlpha;
+        outG = outG + (cG - outG) * cloudAlpha;
+        outB = outB + (cB - outB) * cloudAlpha;
+
+        // Smoothly fade sky into exact fog color right at the horizon band (v: 0.44 -> 0.54)
+        const horizonFade = v < 0.43 ? 1 : Math.max(0, 1 - (v - 0.43) / 0.11);
+        const smoothHoriz = horizonFade * horizonFade * (3 - 2 * horizonFade);
+        r = fogR + (outR - fogR) * smoothHoriz;
+        g = fogG + (outG - fogG) * smoothHoriz;
+        b = fogB + (outB - fogB) * smoothHoriz;
+      }
+
+      const idx = (y * w + x) * 4;
+      img.data[idx] = Math.max(0, Math.min(255, r | 0));
+      img.data[idx + 1] = Math.max(0, Math.min(255, g | 0));
+      img.data[idx + 2] = Math.max(0, Math.min(255, b | 0));
+      img.data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export interface WeatherSpriteSet {
+  snowCrystal: THREE.CanvasTexture;
+  snowRound: THREE.CanvasTexture;
+  rainStreak: THREE.CanvasTexture;
+  dispose: () => void;
+}
+
+/**
+ * Generates high-detail transparent sprites for precipitation:
+ * - snowCrystal: 6-pointed dendritic crystal snowflake
+ * - snowRound: soft circular/organic snowflake & dust mote
+ * - rainStreak: tapered slanted raindrop streak
+ */
+export function createWeatherSprites(): WeatherSpriteSet {
+  // 1. Detailed 6-pointed Crystal Snowflake (128x128)
+  const cSize = 128;
+  const cCan = document.createElement('canvas');
+  cCan.width = cSize;
+  cCan.height = cSize;
+  const cCtx = cCan.getContext('2d');
+  if (cCtx) {
+    const cx = cSize * 0.5;
+    const cy = cSize * 0.5;
+
+    // Soft icy halo glow
+    const halo = cCtx.createRadialGradient(cx, cy, 4, cx, cy, cSize * 0.46);
+    halo.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+    halo.addColorStop(0.45, 'rgba(235, 246, 255, 0.18)');
+    halo.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    cCtx.fillStyle = halo;
+    cCtx.fillRect(0, 0, cSize, cSize);
+
+    // 6-fold hexagonal crystal arms with dendritic barbs
+    cCtx.save();
+    cCtx.translate(cx, cy);
+    cCtx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+    cCtx.lineCap = 'round';
+    for (let arm = 0; arm < 6; arm++) {
+      cCtx.save();
+      cCtx.rotate((arm * Math.PI) / 3);
+
+      // Main radial spine
+      cCtx.lineWidth = 3.2;
+      cCtx.beginPath();
+      cCtx.moveTo(0, 0);
+      cCtx.lineTo(0, -48);
+      cCtx.stroke();
+
+      // Inner V-barbs
+      cCtx.lineWidth = 2.4;
+      for (const side of [-1, 1]) {
+        cCtx.beginPath();
+        cCtx.moveTo(0, -18);
+        cCtx.lineTo(side * 12, -28);
+        cCtx.stroke();
+
+        // Outer V-barbs
+        cCtx.beginPath();
+        cCtx.moveTo(0, -32);
+        cCtx.lineTo(side * 11, -41);
+        cCtx.stroke();
+      }
+      cCtx.restore();
+    }
+
+    // Center hexagonal core crystal
+    cCtx.fillStyle = 'rgba(255, 255, 255, 0.98)';
+    cCtx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      const px = Math.cos(a) * 7.5;
+      const py = Math.sin(a) * 7.5;
+      if (i === 0) cCtx.moveTo(px, py);
+      else cCtx.lineTo(px, py);
+    }
+    cCtx.closePath();
+    cCtx.fill();
+    cCtx.restore();
+  }
+  const snowCrystal = new THREE.CanvasTexture(cCan);
+  snowCrystal.colorSpace = THREE.SRGBColorSpace;
+  snowCrystal.needsUpdate = true;
+
+  // 2. Soft Round Fluffy Snowflake / Dust Mote (64x64)
+  const rSize = 64;
+  const rCan = document.createElement('canvas');
+  rCan.width = rSize;
+  rCan.height = rSize;
+  const rCtx = rCan.getContext('2d');
+  if (rCtx) {
+    const cx = rSize * 0.5;
+    const grad = rCtx.createRadialGradient(cx, cx, 2, cx, cx, cx - 2);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+    grad.addColorStop(0.38, 'rgba(245, 250, 255, 0.78)');
+    grad.addColorStop(0.72, 'rgba(225, 240, 255, 0.28)');
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    rCtx.fillStyle = grad;
+    rCtx.fillRect(0, 0, rSize, rSize);
+  }
+  const snowRound = new THREE.CanvasTexture(rCan);
+  snowRound.colorSpace = THREE.SRGBColorSpace;
+  snowRound.needsUpdate = true;
+
+  // 3. Raindrop Streak (32x128)
+  const rainCan = document.createElement('canvas');
+  rainCan.width = 32;
+  rainCan.height = 128;
+  const rainCtx = rainCan.getContext('2d');
+  if (rainCtx) {
+    const grad = rainCtx.createLinearGradient(16, 4, 16, 124);
+    grad.addColorStop(0, 'rgba(210, 228, 240, 0)');
+    grad.addColorStop(0.35, 'rgba(210, 228, 240, 0.65)');
+    grad.addColorStop(0.85, 'rgba(230, 244, 255, 0.92)');
+    grad.addColorStop(1, 'rgba(230, 244, 255, 0)');
+    rainCtx.strokeStyle = grad;
+    rainCtx.lineWidth = 3.2;
+    rainCtx.lineCap = 'round';
+    rainCtx.beginPath();
+    rainCtx.moveTo(19, 8);
+    rainCtx.lineTo(13, 120);
+    rainCtx.stroke();
+  }
+  const rainStreak = new THREE.CanvasTexture(rainCan);
+  rainStreak.colorSpace = THREE.SRGBColorSpace;
+  rainStreak.needsUpdate = true;
+
+  return {
+    snowCrystal,
+    snowRound,
+    rainStreak,
+    dispose: () => {
+      snowCrystal.dispose();
+      snowRound.dispose();
+      rainStreak.dispose();
+    },
+  };
 }
 

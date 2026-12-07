@@ -17,8 +17,10 @@ import type {
 } from '../types/game';
 import { DEFAULT_SETTINGS, type GameSettings } from '../types/settings';
 import type { WeaponId } from '../types/weapons';
+import type { EnemyInstance } from '../types/enemies';
 import {
   buildCharacterRig,
+  buildWeaponMesh,
   buildWorldScene,
   syncEnemyRigs,
   syncFaunaRigs,
@@ -26,9 +28,17 @@ import {
   type BuiltWorldScene,
   type CharacterRig,
 } from './sceneBuilders';
-import { createOvercastEnvTexture, createTextureLibrary, type TextureLibrary } from './textures';
+import {
+  createOvercastEnvTexture,
+  createSkyDomeTexture,
+  createTextureLibrary,
+  createWeatherSprites,
+  type TextureLibrary,
+  type WeatherSpriteSet,
+} from './textures';
 import { updateOcclusionFade } from './assetSpawner';
 import { isTouchDevice } from './input';
+import { getGroundWorldZ } from './terrain';
 
 export interface AimPreviewState {
   active: boolean;
@@ -57,6 +67,7 @@ export interface RenderFrameParams {
   settings: GameSettings;
   aimPreview?: AimPreviewState;
   firstPersonPitch?: number;
+  sniperScoped?: boolean;
 }
 
 const MAX_BULLETS = 180;
@@ -130,10 +141,19 @@ export class IsometricRenderer {
   private dynamicWeaponAccentGeo: THREE.BoxGeometry;
   private dynamicWeaponAccentMat: THREE.MeshStandardMaterial;
 
+  // Procedural sky dome with layered clouds
+  private skyDome: THREE.Mesh;
+  private skyDomeMat: THREE.MeshBasicMaterial;
+  private skyTexCache = new Map<string, THREE.CanvasTexture>();
+
   // 3D atmospheric weather particles
+  private weatherSprites: WeatherSpriteSet;
   private weatherPoints: THREE.Points;
   private weatherPositions: Float32Array;
   private weatherMat: THREE.PointsMaterial;
+  private weatherPointsRound: THREE.Points;
+  private weatherRoundPositions: Float32Array;
+  private weatherRoundMat: THREE.PointsMaterial;
   private lastWeatherTime = 0;
 
   // Reusable scratch objects (zero per-frame allocations)
@@ -143,7 +163,22 @@ export class IsometricRenderer {
   private ndc = new THREE.Vector2();
   private aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -16 * WORLD_SCALE);
   private groundAimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -2 * WORLD_SCALE);
+  private dynAimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private aimHit = new THREE.Vector3();
+  private headRaySphere = new THREE.Sphere();
+  private headRayHit = new THREE.Vector3();
+  private camGroundY = 0;
+
+  // 1st-person viewmodel (arms + active weapon attached to camera)
+  private fpWeaponRoot: THREE.Group;
+  private fpWeaponHolder: THREE.Group;
+  private fpWeaponMeshes: Record<WeaponId, THREE.Group>;
+  private fpActiveWeaponId: WeaponId | null = null;
+  private fpMuzzleFlash: THREE.Mesh;
+  private fpRecoilOffset = 0;
+  private fpLastMuzzleActive = false;
+  private currentFpsFov = 75;
+  private currentScopeZoomMul = 1;
 
   public width = window.innerWidth;
   public height = window.innerHeight;
@@ -152,6 +187,9 @@ export class IsometricRenderer {
   private lastQuality: GameSettings['quality'] = DEFAULT_SETTINGS.quality;
   private lastScale: GameSettings['resolutionScale'] = DEFAULT_SETTINGS.resolutionScale;
   private lastShadows: boolean = DEFAULT_SETTINGS.shadows;
+  private lastBloom: boolean = DEFAULT_SETTINGS.bloom;
+  private lastDynamicLights: boolean = DEFAULT_SETTINGS.dynamicLights;
+  private lastFoliageDetail: boolean = DEFAULT_SETTINGS.foliageDetail;
   private debugFenceColliders = false;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -176,8 +214,97 @@ export class IsometricRenderer {
     this.scene.fog = this.fog;
     this.scene.background = new THREE.Color(0x3e525d);
 
+    // Procedural Cloud Sky Dome (visible when looking up in 1st person and angled views)
+    const skyGeo = new THREE.SphereGeometry(185, 32, 20);
+    this.skyDomeMat = new THREE.MeshBasicMaterial({
+      side: THREE.BackSide,
+      fog: false,
+      depthWrite: false,
+    });
+    this.skyDome = new THREE.Mesh(skyGeo, this.skyDomeMat);
+    this.skyDome.renderOrder = -10;
+    this.skyDome.frustumCulled = false;
+    this.scene.add(this.skyDome);
+
     // Narrow-FOV isometric 3D perspective camera (works cleanly with SSAOPass & FogExp2)
     this.camera = new THREE.PerspectiveCamera(26, Math.max(1, this.width) / Math.max(1, this.height), 6, 220);
+    this.scene.add(this.camera);
+
+    // 1st-person viewmodel rig attached to camera (bottom-right tactical posture)
+    this.fpWeaponRoot = new THREE.Group();
+    this.fpWeaponRoot.position.set(0.24, -0.22, -0.44);
+    this.fpWeaponRoot.visible = false;
+    this.camera.add(this.fpWeaponRoot);
+
+    const fpSleeveMat = new THREE.MeshStandardMaterial({
+      color: 0x3b4738,
+      roughness: 0.88,
+      metalness: 0.04,
+      envMapIntensity: 0.3,
+    });
+    const fpGloveMat = new THREE.MeshStandardMaterial({
+      color: 0x202221,
+      roughness: 0.78,
+      metalness: 0.1,
+      envMapIntensity: 0.35,
+    });
+
+    const rightForearm = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.36), fpSleeveMat);
+    rightForearm.position.set(0.06, -0.095, 0.22);
+    rightForearm.rotation.set(0.24, 0.16, 0);
+    rightForearm.frustumCulled = false;
+
+    const rightHand = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.072, 0.1), fpGloveMat);
+    rightHand.position.set(0.0, -0.04, 0.01);
+    rightHand.frustumCulled = false;
+
+    const leftForearm = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.082, 0.38), fpSleeveMat);
+    leftForearm.position.set(-0.22, -0.11, 0.06);
+    leftForearm.rotation.set(0.22, -0.58, 0.18);
+    leftForearm.frustumCulled = false;
+
+    const leftHand = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.068, 0.095), fpGloveMat);
+    leftHand.position.set(-0.02, -0.025, -0.16);
+    leftHand.frustumCulled = false;
+
+    this.fpWeaponRoot.add(rightForearm, rightHand, leftForearm, leftHand);
+
+    this.fpWeaponHolder = new THREE.Group();
+    this.fpWeaponHolder.rotation.y = Math.PI / 2 + 0.035;
+    this.fpWeaponHolder.scale.setScalar(0.5);
+    this.fpWeaponRoot.add(this.fpWeaponHolder);
+
+    const weaponIds: WeaponId[] = ['pistola_k9', 'escopeta_tatica', 'rifle_assalto', 'sniper_tatica'];
+    const fpMeshes = {} as Record<WeaponId, THREE.Group>;
+    for (const wid of weaponIds) {
+      const wg = buildWeaponMesh(wid, 1, false);
+      wg.traverse((child) => {
+        child.frustumCulled = false;
+        if ((child as THREE.Mesh).isMesh) {
+          child.castShadow = false;
+          child.receiveShadow = false;
+        }
+      });
+      wg.visible = wid === 'pistola_k9';
+      this.fpWeaponHolder.add(wg);
+      fpMeshes[wid] = wg;
+    }
+    this.fpWeaponMeshes = fpMeshes;
+
+    this.fpMuzzleFlash = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 8, 6),
+      new THREE.MeshBasicMaterial({
+        color: 0xffe48a,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+      }),
+    );
+    this.fpMuzzleFlash.scale.set(1.8, 0.85, 0.85);
+    this.fpMuzzleFlash.position.set(WEAPONS.pistola_k9.muzzleOffsetX * 0.72, 0.035, 0);
+    this.fpMuzzleFlash.visible = false;
+    this.fpMuzzleFlash.frustumCulled = false;
+    this.fpWeaponHolder.add(this.fpMuzzleFlash);
 
     // Moody post-apocalyptic overcast sky environment reflections (bright daylight overcast)
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -315,12 +442,16 @@ export class IsometricRenderer {
     if (this.particlePool.instanceColor) this.particlePool.instanceColor.needsUpdate = true;
     this.scene.add(this.particlePool);
 
-    const bloodGeo = new THREE.CircleGeometry(1, 10);
+    const bloodGeo = new THREE.PlaneGeometry(2.4, 2.4);
     bloodGeo.rotateX(-Math.PI / 2);
     const bloodMat = new THREE.MeshStandardMaterial({
-      color: 0x52110e,
-      roughness: 0.35,
-      metalness: 0.05,
+      color: 0xffffff,
+      map: this.texLib.bloodSplatter,
+      transparent: true,
+      alphaTest: 0.04,
+      roughness: 0.22,
+      metalness: 0.08,
+      depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -347,25 +478,49 @@ export class IsometricRenderer {
       metalness: 0.4,
     });
 
-    // 3D Precipitation / Dust Points
+    // 3D Precipitation / Dust Points with crisp crystalline & round sprites
+    this.weatherSprites = createWeatherSprites();
     this.weatherPositions = new Float32Array(WEATHER_COUNT * 3);
+    this.weatherRoundPositions = new Float32Array(WEATHER_COUNT * 3);
     for (let i = 0; i < WEATHER_COUNT; i++) {
       this.weatherPositions[i * 3] = (Math.random() - 0.5) * 48;
       this.weatherPositions[i * 3 + 1] = Math.random() * 20;
       this.weatherPositions[i * 3 + 2] = (Math.random() - 0.5) * 48;
+
+      this.weatherRoundPositions[i * 3] = (Math.random() - 0.5) * 48;
+      this.weatherRoundPositions[i * 3 + 1] = Math.random() * 20;
+      this.weatherRoundPositions[i * 3 + 2] = (Math.random() - 0.5) * 48;
     }
     const wGeo = new THREE.BufferGeometry();
     wGeo.setAttribute('position', new THREE.BufferAttribute(this.weatherPositions, 3));
     this.weatherMat = new THREE.PointsMaterial({
       color: 0xc2d0d6,
-      size: 0.16,
+      map: this.weatherSprites.snowRound,
+      size: 0.22,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.7,
+      alphaTest: 0.02,
       depthWrite: false,
     });
     this.weatherPoints = new THREE.Points(wGeo, this.weatherMat);
     this.weatherPoints.frustumCulled = false;
     this.scene.add(this.weatherPoints);
+
+    const wRoundGeo = new THREE.BufferGeometry();
+    wRoundGeo.setAttribute('position', new THREE.BufferAttribute(this.weatherRoundPositions, 3));
+    this.weatherRoundMat = new THREE.PointsMaterial({
+      color: 0xf6fbff,
+      map: this.weatherSprites.snowRound,
+      size: 0.30,
+      transparent: true,
+      opacity: 0.85,
+      alphaTest: 0.02,
+      depthWrite: false,
+    });
+    this.weatherPointsRound = new THREE.Points(wRoundGeo, this.weatherRoundMat);
+    this.weatherPointsRound.frustumCulled = false;
+    this.weatherPointsRound.visible = false;
+    this.scene.add(this.weatherPointsRound);
 
     // Post-processing composer (Desktop GPU only; Mobile & Software WebGL render directly for high FPS)
     if (!this.isSoftwareGl && !this.isMobile) {
@@ -436,6 +591,9 @@ export class IsometricRenderer {
     this.lastQuality = settings.quality;
     this.lastScale = settings.resolutionScale;
     this.lastShadows = settings.shadows;
+    this.lastBloom = settings.bloom;
+    this.lastDynamicLights = settings.dynamicLights;
+    this.lastFoliageDetail = settings.foliageDetail;
 
     const maxDpr = this.isSoftwareGl
       ? 1
@@ -481,7 +639,7 @@ export class IsometricRenderer {
     }
 
     if (this.bloomPass) {
-      this.bloomPass.enabled = settings.quality !== 'low';
+      this.bloomPass.enabled = settings.bloom;
     }
   }
 
@@ -495,23 +653,40 @@ export class IsometricRenderer {
     cameraAngle = 0,
     playerState?: PlayerState,
     firstPersonPitch = 0,
+    sniperScoped = false,
   ): void {
     const sx = shake > 0.01 ? (Math.random() - 0.5) * shake * WORLD_SCALE * 1.4 : 0;
     const sz = shake > 0.01 ? (Math.random() - 0.5) * shake * WORLD_SCALE * 1.4 : 0;
     const tx = cameraX * WORLD_SCALE + sx;
     const tz = cameraY * WORLD_SCALE + sz;
+    const targetGroundY = this.activeWorld
+      ? getGroundWorldZ(this.activeWorld, cameraX, cameraY) * WORLD_SCALE
+      : 0;
 
     if (this.firstPerson) {
-      if (this.camera.fov !== 75 || this.camera.near !== 0.08) {
-        this.camera.fov = 75;
+      const targetFov = sniperScoped ? 25 : 75;
+      if (Math.abs(this.currentFpsFov - targetFov) < 0.08) {
+        this.currentFpsFov = targetFov;
+      } else {
+        this.currentFpsFov += (targetFov - this.currentFpsFov) * 0.28;
+      }
+      this.currentScopeZoomMul += (1 - this.currentScopeZoomMul) * 0.28;
+
+      if (Math.abs(this.camera.fov - this.currentFpsFov) > 0.02 || this.camera.near !== 0.08) {
+        this.camera.fov = this.currentFpsFov;
         this.camera.near = 0.08;
         this.camera.far = 220;
         this.camera.updateProjectionMatrix();
       }
 
       const pAng = playerState ? playerState.ang : 0;
+      const pGroundY =
+        this.activeWorld && playerState
+          ? getGroundWorldZ(this.activeWorld, playerState.x, playerState.y) * WORLD_SCALE
+          : 0;
+      this.camGroundY = pGroundY;
       const jumpY = playerState ? (playerState.jumpZ ?? 0) * WORLD_SCALE : 0;
-      const eyeHeight = (playerState && playerState.crouching ? 0.95 : 1.62) + jumpY;
+      const eyeHeight = pGroundY + (playerState && playerState.crouching ? 0.95 : 1.62) + jumpY;
 
       this.camera.position.set(tx, eyeHeight, tz);
 
@@ -524,6 +699,14 @@ export class IsometricRenderer {
 
       this.camera.lookAt(lookX, lookY, lookZ);
     } else {
+      this.currentFpsFov = 75;
+      const targetMul = sniperScoped ? 1.52 : 1.0;
+      if (Math.abs(this.currentScopeZoomMul - targetMul) < 0.002) {
+        this.currentScopeZoomMul = targetMul;
+      } else {
+        this.currentScopeZoomMul += (targetMul - this.currentScopeZoomMul) * 0.24;
+      }
+
       if (this.camera.fov !== 26 || this.camera.near !== 6.0) {
         this.camera.fov = 26;
         this.camera.near = 6.0;
@@ -531,33 +714,72 @@ export class IsometricRenderer {
         this.camera.updateProjectionMatrix();
       }
 
+      const supportBoost =
+        playerState && Math.abs(playerState.jumpVz) < 8 && (playerState.jumpZ ?? 0) > 6
+          ? (playerState.jumpZ ?? 0) * WORLD_SCALE * 0.65
+          : 0;
+      const desiredGroundY = targetGroundY + supportBoost;
+      if (Math.abs(desiredGroundY - this.camGroundY) > 6) {
+        this.camGroundY = desiredGroundY;
+      } else {
+        this.camGroundY += (desiredGroundY - this.camGroundY) * 0.14;
+      }
+
       const baseAngle = Math.PI / 4 + cameraAngle;
       const radius = Math.hypot(31, 31);
       const camOffX = Math.cos(baseAngle) * radius;
       const camOffZ = Math.sin(baseAngle) * radius;
 
-      this.camera.position.set(tx + camOffX, 37, tz + camOffZ);
-      this.camera.lookAt(tx, 0.5, tz);
+      this.camera.position.set(tx + camOffX, this.camGroundY + 37, tz + camOffZ);
+      this.camera.lookAt(tx, this.camGroundY + 0.5, tz);
     }
 
-    if (Math.abs(this.camera.zoom - zoom) > 0.0005) {
-      this.camera.zoom = zoom;
+    const effectiveZoom = this.firstPerson ? 1 : zoom * this.currentScopeZoomMul;
+    if (Math.abs(this.camera.zoom - effectiveZoom) > 0.0005) {
+      this.camera.zoom = effectiveZoom;
       this.camera.updateProjectionMatrix();
     }
     this.camera.updateMatrixWorld();
 
+    // Keep sky dome centered on camera horizontally so horizon & clouds wrap seamlessly
+    this.skyDome.position.set(tx, this.camGroundY, tz);
+
     // Keep shadow frustum locked cleanly around camera view for crisp long shadows
-    this.sunLight.position.set(tx + 34, 24, tz - 19);
-    this.sunLight.target.position.set(tx, 0, tz);
+    this.sunLight.position.set(tx + 34, this.camGroundY + 24, tz - 19);
+    this.sunLight.target.position.set(tx, this.camGroundY, tz);
     this.sunLight.target.updateMatrixWorld();
   }
 
-  public screenToWorldAim(sx: number, sy: number, groundPlane = false): { x: number; y: number } {
+  public screenToWorldAim(
+    sx: number,
+    sy: number,
+    groundPlane = false,
+    refZ = 0,
+  ): { x: number; y: number } {
     const rect = this.canvas.getBoundingClientRect();
     const w = rect.width || this.width;
     const h = rect.height || this.height;
     this.ndc.set(((sx - rect.left) / w) * 2 - 1, -(((sy - rect.top) / h) * 2 - 1));
     this.raycaster.setFromCamera(this.ndc, this.camera);
+
+    if (this.activeWorld?.hasRelief) {
+      const heightOff = groundPlane ? 2 : 16;
+      this.dynAimPlane.constant = -(refZ + heightOff) * WORLD_SCALE;
+      if (this.raycaster.ray.intersectPlane(this.dynAimPlane, this.aimHit)) {
+        let wx = this.aimHit.x / WORLD_SCALE;
+        let wy = this.aimHit.z / WORLD_SCALE;
+        for (let iter = 0; iter < 3; iter++) {
+          const gH = getGroundWorldZ(this.activeWorld, wx, wy);
+          this.dynAimPlane.constant = -(gH + heightOff) * WORLD_SCALE;
+          if (!this.raycaster.ray.intersectPlane(this.dynAimPlane, this.aimHit)) break;
+          wx = this.aimHit.x / WORLD_SCALE;
+          wy = this.aimHit.z / WORLD_SCALE;
+        }
+        return { x: wx, y: wy };
+      }
+      return { x: 0, y: 0 };
+    }
+
     const plane = groundPlane ? this.groundAimPlane : this.aimPlane;
     if (this.raycaster.ray.intersectPlane(plane, this.aimHit)) {
       return {
@@ -568,12 +790,76 @@ export class IsometricRenderer {
     return { x: 0, y: 0 };
   }
 
+  public getThirdPersonHeadTarget(
+    sx: number,
+    sy: number,
+    enemies: EnemyInstance[],
+    world: WorldData,
+  ): { enemyId: number; x: number; y: number; dist: number } | null {
+    if (this.firstPerson) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const w = rect.width || this.width;
+    const h = rect.height || this.height;
+    this.ndc.set(((sx - rect.left) / w) * 2 - 1, -(((sy - rect.top) / h) * 2 - 1));
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+
+    let best: { enemyId: number; x: number; y: number; dist: number } | null = null;
+    let bestCamDist = Infinity;
+
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (e.hp <= 0) continue;
+      const gY = getGroundWorldZ(world, e.x, e.y) * WORLD_SCALE;
+      const headY = gY + 1.46 * e.sc;
+      const headRad = Math.max(0.32, 0.36 * e.sc);
+      this.headRaySphere.center.set(e.x * WORLD_SCALE, headY, e.y * WORLD_SCALE);
+      this.headRaySphere.radius = headRad;
+
+      if (this.raycaster.ray.intersectSphere(this.headRaySphere, this.headRayHit)) {
+        const camDist = this.headRayHit.distanceToSquared(this.camera.position);
+        if (camDist < bestCamDist) {
+          bestCamDist = camDist;
+          best = {
+            enemyId: e.id,
+            x: e.x,
+            y: e.y,
+            dist: camDist,
+          };
+        }
+      }
+    }
+
+    return best;
+  }
+
   private applyAtmosphere(weather: WeatherKind, layoutType = 'perimeter'): void {
     const key = `${layoutType}:${weather}`;
     if (this.activeAtmosphereKey === key) return;
     this.activeAtmosphereKey = key;
 
-    if (layoutType === 'hydro_plant' || weather === 'snow') {
+    let skyTex = this.skyTexCache.get(key);
+    if (!skyTex) {
+      skyTex = createSkyDomeTexture(weather, layoutType);
+      this.skyTexCache.set(key, skyTex);
+    }
+    this.skyDomeMat.map = skyTex;
+    this.skyDomeMat.needsUpdate = true;
+
+    if (layoutType === 'canyon_coast') {
+      // Sunset scarlet canyon & oasis warmth
+      this.fog.color.setHex(0x6b4b39);
+      this.fog.density = 0.0033;
+      (this.scene.background as THREE.Color).setHex(0x6b4b39);
+      this.hemiLight.color.setHex(0xffe2be);
+      this.hemiLight.groundColor.setHex(0x6b4632);
+      this.hemiLight.intensity = 1.48;
+      this.sunLight.color.setHex(0xffdfb0);
+      this.sunLight.intensity = 4.15;
+      this.weatherMat.map = this.weatherSprites.snowRound;
+      this.weatherMat.color.setHex(0xe5b982);
+      this.weatherMat.size = 0.22;
+      this.weatherMat.opacity = 0.42;
+    } else if (layoutType === 'hydro_plant' || weather === 'snow') {
       // Crisp arctic hydro-dam twilight/frost atmosphere
       this.fog.color.setHex(0x526b80);
       this.fog.density = 0.0040;
@@ -583,9 +869,14 @@ export class IsometricRenderer {
       this.hemiLight.intensity = 1.55;
       this.sunLight.color.setHex(0xf4faff);
       this.sunLight.intensity = 3.45;
+      this.weatherMat.map = this.weatherSprites.snowCrystal;
       this.weatherMat.color.setHex(0xf2f8ff);
-      this.weatherMat.size = 0.25;
-      this.weatherMat.opacity = 0.84;
+      this.weatherMat.size = 0.42;
+      this.weatherMat.opacity = 0.92;
+      this.weatherRoundMat.map = this.weatherSprites.snowRound;
+      this.weatherRoundMat.color.setHex(0xf6fbff);
+      this.weatherRoundMat.size = 0.30;
+      this.weatherRoundMat.opacity = 0.85;
     } else if (layoutType === 'industrial' || weather === 'heavy_rain') {
       // Stormy, oil-stained charcoal industrial complex
       this.fog.color.setHex(0x222b30);
@@ -596,9 +887,10 @@ export class IsometricRenderer {
       this.hemiLight.intensity = 1.06;
       this.sunLight.color.setHex(0xd2dcd8);
       this.sunLight.intensity = 2.65;
-      this.weatherMat.color.setHex(0x9cb4be);
-      this.weatherMat.size = 0.14;
-      this.weatherMat.opacity = 0.68;
+      this.weatherMat.map = this.weatherSprites.rainStreak;
+      this.weatherMat.color.setHex(0xa8c2cc);
+      this.weatherMat.size = 0.55;
+      this.weatherMat.opacity = 0.72;
     } else if (weather === 'drizzle') {
       this.fog.color.setHex(0x34444c);
       this.fog.density = 0.0040;
@@ -608,9 +900,10 @@ export class IsometricRenderer {
       this.hemiLight.intensity = 1.25;
       this.sunLight.color.setHex(0xf0eae0);
       this.sunLight.intensity = 3.2;
-      this.weatherMat.color.setHex(0xa8bcc4);
-      this.weatherMat.size = 0.12;
-      this.weatherMat.opacity = 0.48;
+      this.weatherMat.map = this.weatherSprites.rainStreak;
+      this.weatherMat.color.setHex(0xb0c6ce);
+      this.weatherMat.size = 0.42;
+      this.weatherMat.opacity = 0.54;
     } else {
       // Warm late-afternoon rural quarantine sector
       this.fog.color.setHex(0x465b64);
@@ -621,10 +914,13 @@ export class IsometricRenderer {
       this.hemiLight.intensity = 1.42;
       this.sunLight.color.setHex(0xfff1d2);
       this.sunLight.intensity = 4.0;
+      this.weatherMat.map = this.weatherSprites.snowRound;
       this.weatherMat.color.setHex(0xd6cfad);
-      this.weatherMat.size = 0.11;
-      this.weatherMat.opacity = 0.25;
+      this.weatherMat.size = 0.18;
+      this.weatherMat.opacity = 0.35;
     }
+    this.weatherMat.needsUpdate = true;
+    this.weatherRoundMat.needsUpdate = true;
   }
 
   private ensureWorldBuilt(world: WorldData): BuiltWorldScene {
@@ -645,14 +941,16 @@ export class IsometricRenderer {
     this.scene.add(built.root);
     this.builtWorld = built;
     this.activeWorld = world;
+    this.camGroundY = getGroundWorldZ(world, world.config.spawn.x, world.config.spawn.y) * WORLD_SCALE;
     this.applyAtmosphere(world.weather, world.config.layoutType);
     return built;
   }
 
-  private syncPickups(built: BuiltWorldScene, pickups: Pickup[], timeSec: number): void {
+  private syncPickups(built: BuiltWorldScene, pickups: Pickup[], timeSec: number, world: WorldData): void {
     const activeIds = new Set<number>();
     for (const k of pickups) {
       activeIds.add(k.id);
+      const baseY = getGroundWorldZ(world, k.x, k.y) * WORLD_SCALE;
       let mesh = built.pickupMeshes.get(k.id);
       if (!mesh) {
         mesh = new THREE.Group();
@@ -670,11 +968,11 @@ export class IsometricRenderer {
           box.castShadow = true;
           mesh.add(box);
         }
-        mesh.position.set(k.x * WORLD_SCALE, 0.35, k.y * WORLD_SCALE);
+        mesh.position.set(k.x * WORLD_SCALE, baseY + 0.35, k.y * WORLD_SCALE);
         built.root.add(mesh);
         built.pickupMeshes.set(k.id, mesh);
       }
-      mesh.position.y = (k.kind === 'weapon' ? 0.42 : 0.34) + Math.sin(timeSec * 3.2 + k.id) * 0.08;
+      mesh.position.y = baseY + (k.kind === 'weapon' ? 0.42 : 0.34) + Math.sin(timeSec * 3.2 + k.id) * 0.08;
       mesh.rotation.y = timeSec * (k.kind === 'weapon' ? 1.45 : 1.15) + k.id;
     }
 
@@ -711,14 +1009,26 @@ export class IsometricRenderer {
     if (
       settings.quality !== this.lastQuality ||
       settings.resolutionScale !== this.lastScale ||
-      settings.shadows !== this.lastShadows
+      settings.shadows !== this.lastShadows ||
+      settings.bloom !== this.lastBloom ||
+      settings.dynamicLights !== this.lastDynamicLights ||
+      settings.foliageDetail !== this.lastFoliageDetail
     ) {
       this.resize(settings);
     }
 
     const built = this.ensureWorldBuilt(world);
     this.applyAtmosphere(world.weather, world.config.layoutType);
-    this.updateCamera(cameraX, cameraY, zoom, shake, cameraAngle, player, params.firstPersonPitch ?? 0);
+    this.updateCamera(
+      cameraX,
+      cameraY,
+      zoom,
+      shake,
+      cameraAngle,
+      player,
+      params.firstPersonPitch ?? 0,
+      Boolean(params.sniperScoped),
+    );
     updateOcclusionFade(player.x, player.y);
 
     // 1. Building roof transparency cutaway when entering interiors
@@ -752,13 +1062,39 @@ export class IsometricRenderer {
       bRig.wreckGroup.visible = bRig.data.destroyed;
     }
 
-    // 3. Flickering campfires & sodium streetlamps
+    // 3. Flickering campfires & sodium streetlamps (strictly capped to 3 closest PointLights for high FPS)
+    const focusX = cameraX * WORLD_SCALE;
+    const focusZ = cameraY * WORLD_SCALE;
+    const maxLightDistSq = 28 * 28;
+    const topLights: Array<THREE.PointLight | null> = [null, null, null];
+    const topDists = [Infinity, Infinity, Infinity];
+    const topInts = [0, 0, 0];
+
+    const considerDynamicLight = (light: THREE.PointLight, wx: number, wz: number, targetIntensity: number) => {
+      light.intensity = 0;
+      if (!settings.dynamicLights) return;
+      const dx = wx - focusX;
+      const dz = wz - focusZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq > maxLightDistSq) return;
+      if (distSq < topDists[0]) {
+        topDists[2] = topDists[1]; topLights[2] = topLights[1]; topInts[2] = topInts[1];
+        topDists[1] = topDists[0]; topLights[1] = topLights[0]; topInts[1] = topInts[0];
+        topDists[0] = distSq; topLights[0] = light; topInts[0] = targetIntensity;
+      } else if (distSq < topDists[1]) {
+        topDists[2] = topDists[1]; topLights[2] = topLights[1]; topInts[2] = topInts[1];
+        topDists[1] = distSq; topLights[1] = light; topInts[1] = targetIntensity;
+      } else if (distSq < topDists[2]) {
+        topDists[2] = distSq; topLights[2] = light; topInts[2] = targetIntensity;
+      }
+    };
+
     for (const fRig of built.fires) {
       const flick =
         0.84 +
         Math.sin(timeSec * 14 + fRig.data.x) * 0.14 +
         Math.cos(timeSec * 23 + fRig.data.y) * 0.08;
-      fRig.light.intensity = 9.5 * flick;
+      considerDynamicLight(fRig.light, fRig.data.x * WORLD_SCALE, fRig.data.y * WORLD_SCALE, 9.5 * flick);
       for (let i = 0; i < fRig.flames.length; i++) {
         const fl = fRig.flames[i];
         fl.scale.set(
@@ -769,13 +1105,24 @@ export class IsometricRenderer {
       }
     }
     for (const pLight of built.poleLights) {
-      pLight.light.intensity = 6.2 + Math.sin(timeSec * 24 + pLight.seed) * 0.35;
+      const pPos = pLight.light.parent?.position;
+      considerDynamicLight(
+        pLight.light,
+        pPos ? pPos.x : focusX,
+        pPos ? pPos.z : focusZ,
+        6.2 + Math.sin(timeSec * 24 + pLight.seed) * 0.35,
+      );
+    }
+    for (let k = 0; k < 3; k++) {
+      const tl = topLights[k];
+      if (tl) tl.intensity = topInts[k];
     }
 
-    // 4. Gentle tree canopy wind sway, flowing outdoor water ripples & optional debug bounds
+    // 4. Undergrowth toggle, gentle tree canopy wind sway, flowing outdoor water ripples & optional debug bounds
+    built.tufts.visible = settings.foliageDetail;
     built.fenceDebugGroup.visible = this.debugFenceColliders;
     const windStrength = world.weather === 'heavy_rain' ? 0.045 : 0.018;
-    if (!this.isMobile && settings.quality !== 'low') {
+    if (settings.foliageDetail && !this.isMobile && settings.quality !== 'low') {
       for (const t of built.trees) {
         t.canopyGroup.rotation.z = Math.sin(timeSec * 1.45 + t.seed) * windStrength;
         t.canopyGroup.rotation.x = Math.cos(timeSec * 1.15 + t.seed * 0.7) * windStrength * 0.7;
@@ -807,9 +1154,11 @@ export class IsometricRenderer {
         bm.emissiveIntensity = 2.0 + pul * 1.2;
       }
       this.extractBeaconBeam.visible = true;
+      const exGroundY =
+        getGroundWorldZ(world, world.config.extraction.x, world.config.extraction.y) * WORLD_SCALE;
       this.extractBeaconBeam.position.set(
         world.config.extraction.x * WORLD_SCALE,
-        8,
+        exGroundY + 8,
         world.config.extraction.y * WORLD_SCALE,
       );
       (this.extractBeaconBeam.material as THREE.MeshBasicMaterial).opacity = 0.18 + pul * 0.12;
@@ -829,6 +1178,7 @@ export class IsometricRenderer {
       this.extractBeaconBeam.visible = false;
     }
 
+    const pGroundY = getGroundWorldZ(world, player.x, player.y) * WORLD_SCALE;
     if (sectorCleared && state === 'PLAYING') {
       const dx = world.config.extraction.x - player.x;
       const dy = world.config.extraction.y - player.y;
@@ -838,7 +1188,7 @@ export class IsometricRenderer {
         this.extractArrow.visible = true;
         this.extractArrow.position.set(
           (player.x + Math.cos(ang) * 44) * WORLD_SCALE,
-          1.35,
+          pGroundY + 1.35 + (player.jumpZ ?? 0) * WORLD_SCALE,
           (player.y + Math.sin(ang) * 44) * WORLD_SCALE,
         );
         this.extractArrow.rotation.y = -ang;
@@ -850,16 +1200,19 @@ export class IsometricRenderer {
     }
 
     // 6. Pickups, Enemies, Fauna & Player Rig
-    this.syncPickups(built, world.pickups, timeSec);
-    syncEnemyRigs(built, world.enemies, this.camera.quaternion, timeSec);
-    syncFaunaRigs(built, world.fauna, this.camera.quaternion, timeSec);
+    this.syncPickups(built, world.pickups, timeSec, world);
+    syncEnemyRigs(built, world.enemies, this.camera.quaternion, timeSec, world);
+    syncFaunaRigs(built, world.fauna, this.camera.quaternion, timeSec, world);
+
+    const activeId: WeaponId =
+      player.inventory.weapons[player.inventory.activeWeaponIndex]?.defId ?? 'pistola_k9';
 
     const showPlayer = state !== 'INTRO';
     this.playerRig.root.visible = showPlayer && !this.firstPerson;
     if (this.playerRig.root.visible) {
       const jumpY = (player.jumpZ ?? 0) * WORLD_SCALE;
       const crouchFactor = player.crouching ? 0.72 : 1.0;
-      this.playerRig.root.position.set(player.x * WORLD_SCALE, jumpY, player.y * WORLD_SCALE);
+      this.playerRig.root.position.set(player.x * WORLD_SCALE, pGroundY + jumpY, player.y * WORLD_SCALE);
       this.playerRig.root.rotation.y = -player.ang;
       this.playerRig.torso.rotation.y = 0;
       this.playerRig.torso.scale.set(1, crouchFactor, 1);
@@ -871,8 +1224,6 @@ export class IsometricRenderer {
         (player.crouching ? 0.42 : 0.64) +
         (player.moving && jumpY < 0.05 ? Math.abs(Math.sin(player.phase)) * 0.06 : 0);
 
-      const activeId: WeaponId =
-        player.inventory.weapons[player.inventory.activeWeaponIndex]?.defId ?? 'pistola_k9';
       if (this.playerRig.weaponGroups && this.playerRig.activeWeaponId !== activeId) {
         for (const [wid, grp] of Object.entries(this.playerRig.weaponGroups)) {
           grp.visible = wid === activeId;
@@ -888,7 +1239,7 @@ export class IsometricRenderer {
       }
 
       if (this.playerRig.weaponPivot) {
-        const kick = player.muzzleFlash > 0 ? (activeId === 'escopeta_tatica' ? 0.22 : 0.1) : 0;
+        const kick = player.muzzleFlash > 0 ? (activeId === 'escopeta_tatica' || activeId === 'sniper_tatica' ? 0.22 : 0.1) : 0;
         const swapTilt =
           player.swapTimer > 0 && player.swapDuration > 0
             ? Math.sin((player.swapTimer / player.swapDuration) * Math.PI) * -0.55
@@ -905,18 +1256,30 @@ export class IsometricRenderer {
       if (this.playerRig.muzzleFlash) {
         this.playerRig.muzzleFlash.visible = hasFlash;
         if (hasFlash) {
-          const baseScale = activeId === 'escopeta_tatica' ? 1.35 : activeId === 'rifle_assalto' ? 1.05 : 0.85;
+          const baseScale =
+            activeId === 'escopeta_tatica' || activeId === 'sniper_tatica'
+              ? 1.35
+              : activeId === 'rifle_assalto'
+                ? 1.05
+                : 0.85;
           this.playerRig.muzzleFlash.scale.setScalar(baseScale + Math.random() * 0.42);
         }
       }
       if (this.playerRig.muzzleLight) {
-        this.playerRig.muzzleLight.intensity = hasFlash ? (activeId === 'escopeta_tatica' ? 9.5 : 7.5) : 0;
+        this.playerRig.muzzleLight.intensity =
+          hasFlash && settings.dynamicLights
+            ? activeId === 'escopeta_tatica' || activeId === 'sniper_tatica'
+              ? 9.5
+              : 7.5
+            : 0;
       }
     }
 
-    if (showPlayer && state === 'PLAYING' && aimPreview?.active) {
+    this.updateFirstPersonViewmodel(player, activeId, state, timeSec, Boolean(params.sniperScoped));
+
+    if (!this.firstPerson && showPlayer && state === 'PLAYING' && aimPreview?.active) {
       this.aimLaser.visible = true;
-      this.aimLaser.position.set(player.x * WORLD_SCALE, 0.18, player.y * WORLD_SCALE);
+      this.aimLaser.position.set(player.x * WORLD_SCALE, pGroundY + 0.18, player.y * WORLD_SCALE);
       this.aimLaser.rotation.y = -player.ang;
       this.aimLaser.scale.set(Math.max(1, aimPreview.length * WORLD_SCALE), 1, 1);
       const laserMat = this.aimLaser.material as THREE.MeshBasicMaterial;
@@ -924,9 +1287,10 @@ export class IsometricRenderer {
         laserMat.color.setHex(0xcf5a3e);
         laserMat.opacity = 0.52;
         this.aimTargetRing.visible = true;
+        const targetGroundY = getGroundWorldZ(world, aimPreview.targetX, aimPreview.targetY) * WORLD_SCALE;
         this.aimTargetRing.position.set(
           aimPreview.targetX * WORLD_SCALE,
-          0.14,
+          targetGroundY + 0.14,
           aimPreview.targetY * WORLD_SCALE,
         );
         const pulse = 0.92 + Math.sin(timeSec * 12) * 0.1;
@@ -945,9 +1309,12 @@ export class IsometricRenderer {
     const bCount = Math.min(MAX_BULLETS, bullets.length);
     for (let i = 0; i < bCount; i++) {
       const b = bullets[i];
+      const horizSpd = Math.hypot(b.vx, b.vy);
       const ang = Math.atan2(b.vy, b.vx);
-      this.dummy.position.set(b.x * WORLD_SCALE, 0.88, b.y * WORLD_SCALE);
-      this.dummy.rotation.set(0, -ang, 0);
+      const pitchAng = b.vz !== undefined ? Math.atan2(b.vz, Math.max(1e-4, horizSpd)) : 0;
+      const by = b.z !== undefined ? Math.max(0.06, b.z * WORLD_SCALE) : 0.88;
+      this.dummy.position.set(b.x * WORLD_SCALE, by, b.y * WORLD_SCALE);
+      this.dummy.rotation.set(0, -ang, pitchAng, 'YZX');
       this.dummy.scale.set(b.fromEnemy ? 1.1 : 1.5, 1, 1);
       this.dummy.updateMatrix();
       this.bulletPool.setMatrixAt(i, this.dummy.matrix);
@@ -1001,13 +1368,14 @@ export class IsometricRenderer {
       this.particlePool.count = 0;
     }
 
-    // 9. Instanced Blood Decals
+    // 9. Instanced Blood Decals (organic arterial splatter planes)
     const blCount = Math.min(MAX_BLOOD, blood.length);
     for (let i = 0; i < blCount; i++) {
       const bl = blood[i];
-      this.dummy.position.set(bl.x * WORLD_SCALE, 0.028, bl.y * WORLD_SCALE);
+      const blY = getGroundWorldZ(world, bl.x, bl.y) * WORLD_SCALE + 0.032;
+      this.dummy.position.set(bl.x * WORLD_SCALE, blY, bl.y * WORLD_SCALE);
       this.dummy.rotation.set(0, bl.rot, 0);
-      this.dummy.scale.set(bl.r * WORLD_SCALE * 1.15, 1, bl.r * WORLD_SCALE * 0.9);
+      this.dummy.scale.set(bl.r * WORLD_SCALE * 1.1, 1, bl.r * WORLD_SCALE * 1.1);
       this.dummy.updateMatrix();
       this.bloodPool.setMatrixAt(i, this.dummy.matrix);
     }
@@ -1016,48 +1384,59 @@ export class IsometricRenderer {
       this.bloodPool.instanceMatrix.needsUpdate = true;
     }
 
-    // 10. 3D Atmospheric Precipitation / Dust
+    // 10. Sky cloud drift & 3D Atmospheric Precipitation / Dust
+    this.skyDome.rotation.y = timeSec * 0.004;
+
+    const isSnow = world.weather === 'snow' || world.config.layoutType === 'hydro_plant';
     const showWeather =
       settings.particles &&
-      (world.weather !== 'normal' || settings.quality !== 'low');
+      (world.weather !== 'normal' || isSnow || settings.quality !== 'low');
     this.weatherPoints.visible = showWeather;
+    this.weatherPointsRound.visible = showWeather && isSnow;
+
     if (showWeather) {
       const wdt = this.lastWeatherTime > 0 ? Math.min(0.05, Math.max(0.001, timeSec - this.lastWeatherTime)) : 0.016;
       this.lastWeatherTime = timeSec;
       const cx = cameraX * WORLD_SCALE;
       const cz = cameraY * WORLD_SCALE;
-      this.weatherPoints.position.set(cx, 0, cz);
+      this.weatherPoints.position.set(cx, this.camGroundY, cz);
+      this.weatherPointsRound.position.set(cx, this.camGroundY, cz);
 
       const fallSpeed =
         world.weather === 'heavy_rain'
           ? 24
           : world.weather === 'drizzle'
             ? 15
-            : world.weather === 'snow'
-              ? 2.8
+            : isSnow
+              ? 2.6
               : 0.45;
       const driftX =
         world.weather === 'heavy_rain'
           ? -3.5
           : world.weather === 'drizzle'
             ? -1.6
-            : world.weather === 'snow'
-              ? Math.sin(timeSec * 1.2) * 1.1
+            : isSnow
+              ? Math.sin(timeSec * 1.1) * 1.0
               : Math.cos(timeSec * 0.6) * 0.5;
       const baseCount =
         world.weather === 'heavy_rain'
           ? WEATHER_COUNT
-          : world.weather === 'snow'
-            ? 650
+          : isSnow
+            ? 340
             : world.weather === 'drizzle'
               ? 420
               : 140;
-      const activeCount = this.isMobile ? Math.round(baseCount * 0.4) : baseCount;
+      const activeCount = this.isMobile ? Math.round(baseCount * 0.45) : baseCount;
+      this.weatherPoints.geometry.setDrawRange(0, activeCount);
 
       for (let i = 0; i < activeCount; i++) {
         const idx = i * 3;
-        this.weatherPositions[idx] += driftX * wdt;
-        this.weatherPositions[idx + 1] -= fallSpeed * wdt;
+        const swayX = isSnow ? driftX + Math.sin(timeSec * 1.5 + i * 0.73) * 0.72 : driftX;
+        const swayZ = isSnow ? Math.cos(timeSec * 1.25 + i * 0.51) * 0.55 : 0;
+        const speedMul = isSnow ? 0.76 + (i % 5) * 0.11 : 1;
+        this.weatherPositions[idx] += swayX * wdt;
+        this.weatherPositions[idx + 1] -= fallSpeed * speedMul * wdt;
+        this.weatherPositions[idx + 2] += swayZ * wdt;
         if (this.weatherPositions[idx + 1] < 0) {
           this.weatherPositions[idx] = (Math.random() - 0.5) * 48;
           this.weatherPositions[idx + 1] = 18 + Math.random() * 4;
@@ -1065,6 +1444,26 @@ export class IsometricRenderer {
         }
       }
       (this.weatherPoints.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+
+      if (isSnow) {
+        const roundCount = this.isMobile ? 160 : 380;
+        this.weatherPointsRound.geometry.setDrawRange(0, roundCount);
+        for (let i = 0; i < roundCount; i++) {
+          const idx = i * 3;
+          const swayX = driftX + Math.cos(timeSec * 1.35 + i * 0.61) * 0.85;
+          const swayZ = Math.sin(timeSec * 1.15 + i * 0.89) * 0.65;
+          const speedMul = 0.68 + (i % 6) * 0.10;
+          this.weatherRoundPositions[idx] += swayX * wdt;
+          this.weatherRoundPositions[idx + 1] -= fallSpeed * speedMul * wdt;
+          this.weatherRoundPositions[idx + 2] += swayZ * wdt;
+          if (this.weatherRoundPositions[idx + 1] < 0) {
+            this.weatherRoundPositions[idx] = (Math.random() - 0.5) * 48;
+            this.weatherRoundPositions[idx + 1] = 18 + Math.random() * 4;
+            this.weatherRoundPositions[idx + 2] = (Math.random() - 0.5) * 48;
+          }
+        }
+        (this.weatherPointsRound.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      }
     }
 
     // 11. Lightweight hurt flash vignette
@@ -1072,11 +1471,96 @@ export class IsometricRenderer {
       this.hurtEl.style.opacity = hurtTimer > 0 ? String(Math.min(0.65, hurtTimer * 1.1)) : '0';
     }
 
-    // 12. Render scene (EffectComposer on GPU, direct render on software WebGL)
-    if (this.composer && !this.isSoftwareGl) {
+    // 12. Render scene (EffectComposer only when bloom is enabled on GPU, direct render otherwise for max FPS)
+    if (this.composer && !this.isSoftwareGl && settings.bloom) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
+    }
+  }
+
+  private updateFirstPersonViewmodel(
+    player: PlayerState,
+    activeId: WeaponId,
+    state: GameState,
+    timeSec: number,
+    sniperScoped = false,
+  ): void {
+    const visible = this.firstPerson && state === 'PLAYING' && !sniperScoped;
+    this.fpWeaponRoot.visible = visible;
+    if (!visible) {
+      this.fpMuzzleFlash.visible = false;
+      this.fpRecoilOffset = 0;
+      this.fpLastMuzzleActive = false;
+      return;
+    }
+
+    if (this.fpActiveWeaponId !== activeId) {
+      for (const [wid, grp] of Object.entries(this.fpWeaponMeshes)) {
+        grp.visible = wid === activeId;
+      }
+      this.fpActiveWeaponId = activeId;
+      const wDef = WEAPONS[activeId];
+      this.fpMuzzleFlash.position.set(wDef.muzzleOffsetX * 0.72, 0.035, 0);
+    }
+
+    const hasFlash = player.muzzleFlash > 0;
+    if (hasFlash && !this.fpLastMuzzleActive) {
+      this.fpRecoilOffset =
+        activeId === 'sniper_tatica'
+          ? 0.14
+          : activeId === 'escopeta_tatica'
+            ? 0.12
+            : activeId === 'rifle_assalto'
+              ? 0.055
+              : 0.065;
+    }
+    this.fpLastMuzzleActive = hasFlash;
+    this.fpRecoilOffset *= 0.76;
+
+    const bobAmp = player.moving ? (player.sprinting ? 0.022 : player.crouching ? 0.006 : 0.013) : 0.0025;
+    const bobX = player.moving
+      ? Math.cos(player.phase * 0.5) * bobAmp
+      : Math.sin(timeSec * 1.6) * 0.002;
+    const bobY = player.moving
+      ? Math.abs(Math.sin(player.phase)) * -bobAmp * 1.15
+      : Math.cos(timeSec * 2.1) * 0.0025;
+
+    const swapDrop =
+      player.swapTimer > 0 && player.swapDuration > 0
+        ? Math.sin((player.swapTimer / player.swapDuration) * Math.PI) * -0.18
+        : 0;
+    const reloadTilt =
+      player.reloadTimer > 0 && player.reloadDuration > 0
+        ? Math.sin((player.reloadTimer / player.reloadDuration) * Math.PI) * 0.45
+        : 0;
+    const sprintRoll = player.moving && player.sprinting ? -0.16 : 0;
+    const crouchShiftY = player.crouching ? -0.025 : 0;
+
+    this.fpWeaponRoot.position.set(
+      0.24 + bobX,
+      -0.22 + bobY + swapDrop + crouchShiftY - reloadTilt * 0.16,
+      -0.44 + this.fpRecoilOffset,
+    );
+    this.fpWeaponRoot.rotation.set(
+      this.fpRecoilOffset * 1.45 - reloadTilt * 0.65,
+      reloadTilt * 0.35,
+      sprintRoll + reloadTilt * 0.45,
+    );
+
+    this.fpMuzzleFlash.visible = hasFlash;
+    if (hasFlash) {
+      const fScale =
+        activeId === 'sniper_tatica' || activeId === 'escopeta_tatica'
+          ? 1.45
+          : activeId === 'rifle_assalto'
+            ? 1.1
+            : 0.9;
+      this.fpMuzzleFlash.scale.set(
+        (1.65 + Math.random() * 0.5) * fScale,
+        (0.8 + Math.random() * 0.3) * fScale,
+        (0.8 + Math.random() * 0.3) * fScale,
+      );
     }
   }
 
@@ -1088,6 +1572,28 @@ export class IsometricRenderer {
       this.builtWorld.dispose();
       this.builtWorld = null;
     }
+    this.fpWeaponRoot.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        m.geometry?.dispose();
+        if (Array.isArray(m.material)) {
+          m.material.forEach((mat) => mat.dispose());
+        } else {
+          m.material?.dispose();
+        }
+      }
+    });
+    this.skyDome.geometry.dispose();
+    this.skyDomeMat.dispose();
+    for (const tex of this.skyTexCache.values()) {
+      tex.dispose();
+    }
+    this.skyTexCache.clear();
+    this.weatherPoints.geometry.dispose();
+    this.weatherMat.dispose();
+    this.weatherPointsRound.geometry.dispose();
+    this.weatherRoundMat.dispose();
+    this.weatherSprites.dispose();
     this.texLib.dispose();
     this.envRenderTarget.dispose();
     this.composer?.dispose();
