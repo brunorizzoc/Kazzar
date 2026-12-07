@@ -174,9 +174,17 @@ export function isOnBridge(x: number, y: number, bridges: BridgeRect[]): boolean
   return false;
 }
 
-function isObstacleClearedByJump(o: WorldObstacle, jumpZ: number): boolean {
+function isObstacleClearedByJump(o: WorldObstacle, jumpZ: number, entity?: { x: number; y: number }): boolean {
   if (jumpZ < 8) return false;
   if (o.type === 'building') {
+    if (entity) {
+      const inside =
+        Math.abs(entity.x - o.x) <= o.hw - 2 &&
+        Math.abs(entity.y - o.y) <= o.hd - 2;
+      if (inside && jumpZ < o.h + 2) {
+        return false;
+      }
+    }
     return jumpZ >= o.h - 6;
   }
   if (o.type === 'fence') {
@@ -210,7 +218,7 @@ export function resolveObstacleCollisions(
 
   for (let i = 0; i < obstacles.length; i++) {
     const o = obstacles[i];
-    if (jumpZ > 0 && isObstacleClearedByJump(o, jumpZ)) {
+    if (jumpZ > 0 && isObstacleClearedByJump(o, jumpZ, entity)) {
       continue;
     }
     if (o.type === 'building') {

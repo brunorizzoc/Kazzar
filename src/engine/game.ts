@@ -1129,6 +1129,23 @@ export class KazzarGame {
     if (p.jumpZ > preSupportZ || p.jumpVz !== 0) {
       p.jumpZ += p.jumpVz * dt;
       p.jumpVz -= 620 * dt;
+
+      // Check building ceiling collision when jumping from inside
+      for (const o of this.world.obstacles) {
+        if (o.type === 'building') {
+          if (
+            Math.abs(p.x - o.x) <= o.hw - 4 &&
+            Math.abs(p.y - o.y) <= o.hd - 4
+          ) {
+            const ceilingZ = o.h + 2;
+            if (p.jumpZ >= ceilingZ && prevJumpZ < ceilingZ) {
+              p.jumpZ = ceilingZ;
+              p.jumpVz = -35; // bounce down
+            }
+          }
+        }
+      }
+
       if (p.jumpZ <= preSupportZ && p.jumpVz <= 0) {
         p.jumpZ = preSupportZ;
         p.jumpVz = 0;

@@ -293,12 +293,20 @@ export function getWalkableSupportOffsetZ(
         support = o.h;
       }
     } else if (o.type === 'building') {
-      const roofOverhang = 8;
-      if (
+      const roofOverhang = 6;
+      const inside =
+        Math.abs(x - o.x) <= o.hw - 2 &&
+        Math.abs(y - o.y) <= o.hd - 2;
+      const roofTop = o.h + 5.5;
+      if (inside) {
+        // When inside the building, do NOT snap to roof top unless already standing on the roof (currentRelZ >= o.h)
+        if (currentRelZ >= o.h && roofTop > support) {
+          support = roofTop;
+        }
+      } else if (
         Math.abs(x - o.x) <= o.hw + roofOverhang &&
         Math.abs(y - o.y) <= o.hd + roofOverhang
       ) {
-        const roofTop = o.h + 5.5;
         if (currentRelZ >= roofTop - 10 && roofTop > support) {
           support = roofTop;
         }
