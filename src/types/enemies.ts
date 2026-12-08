@@ -1,4 +1,15 @@
-export type EnemyKind = 'shambler' | 'shooter' | 'tank' | 'boss_alfa' | 'boss_beta' | 'boss_omega' | 'boss_nemesis';
+export type EnemyKind =
+  | 'shambler'
+  | 'runner'
+  | 'bloater'
+  | 'sniper'
+  | 'shield'
+  | 'shooter'
+  | 'tank'
+  | 'boss_alfa'
+  | 'boss_beta'
+  | 'boss_omega'
+  | 'boss_nemesis';
 
 export interface EnemyPalette {
   skin: [number, number, number];
@@ -60,5 +71,15 @@ export interface EnemyInstance {
   isBoss?: boolean;
   isMutated?: boolean;
   bossName?: string;
+  abilityCooldown?: number;
+  telegraphTimer?: number;
+  telegraphX?: number;
+  telegraphY?: number;
+  telegraphAng?: number;
+  dashTimer?: number;
+  dashAng?: number;
+  phaseStage?: 1 | 2;
+  summonTriggered?: boolean;
+  snipeLockTimer?: number;
 }
 

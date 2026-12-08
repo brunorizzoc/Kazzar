@@ -6,7 +6,7 @@ export const LEVEL_SECTOR_02: LevelConfig = {
   name: 'Complexo Industrial',
   subtitle: 'Zona Urbana & Pátio Ferroviário sob Tempestade',
   description:
-    'Sob chuva pesada, elimine 20 mutantes entre locomotivas, vagões e prédios industriais para desbloquear a extração.',
+    'Sob tempestade, destrua os 3 Ninhos Químicos no pátio ferroviário, enfrente Inchados tóxicos e sobreviva à investida do Alvo Alfa.',
   seed: 42,
   worldSize: 2600,
   tileSize: 80,
@@ -20,13 +20,20 @@ export const LEVEL_SECTOR_02: LevelConfig = {
   enemyCount: 20,
   enemyDistribution: [
     { kind: 'shambler', weight: 3 },
+    { kind: 'runner', weight: 2 },
+    { kind: 'bloater', weight: 2 },
     { kind: 'shooter', weight: 2 },
-    { kind: 'tank', weight: 2 },
+    { kind: 'tank', weight: 1 },
   ],
   enemyHpMult: 1.8,
   enemySpeedMult: 1.15,
   enemyScaleMult: 1.14,
   weather: 'heavy_rain',
+  objectives: [
+    { id: 's2_nest_1', kind: 'nest', label: 'Ninho Químico Norte', x: 1120, y: 660, r: 24, hp: 24 },
+    { id: 's2_nest_2', kind: 'nest', label: 'Ninho Químico Central', x: 1475, y: 1320, r: 24, hp: 24 },
+    { id: 's2_nest_3', kind: 'nest', label: 'Ninho Químico Sul', x: 1560, y: 2080, r: 24, hp: 24 },
+  ],
   loadout: {
     startingWeapons: [{ id: 'pistola_k9', reserveAmmo: 90 }],
     startingMedkits: 1,

@@ -925,9 +925,16 @@ export class GameUiController {
       this.touchGrenadeBtn.textContent = `Gran. ${snap.grenades}`;
       this.touchGrenadeBtn.disabled = snap.grenades <= 0;
       this.touchInteractBtn.classList.toggle('is-highlighted', Boolean(snap.interactionPrompt));
-      this.infoText.textContent = snap.boss
+      const baseInfo = snap.boss
         ? `${snap.boss.name.toUpperCase()} ATIVO`
         : `Infectados: ${snap.enemiesRemaining} / ${snap.enemiesTotal}`;
+      const statusTags: string[] = [];
+      if (snap.stealthed) statusTags.push('Furtivo');
+      if (snap.frostSlow) statusTags.push('Congelado');
+      else if (snap.chilled) statusTags.push('Frio');
+      if (snap.isNight) statusTags.push(snap.flashlightOn ? 'Lanterna ON [L]' : 'Lanterna OFF [L]');
+      this.infoText.textContent =
+        statusTags.length > 0 ? `${baseInfo} · ${statusTags.join(' · ')}` : baseInfo;
 
       if (snap.interactionPrompt) {
         this.promptEl.textContent = snap.interactionPrompt;
@@ -936,8 +943,22 @@ export class GameUiController {
         this.promptEl.hidden = true;
       }
 
-      if (snap.boss) {
-        this.objEl.textContent = `⚠ ALERTA: Aniquile ${snap.boss.name}!`;
+      const objTotal = snap.objectivesTotal ?? 0;
+      const objDone = snap.objectivesCompleted ?? 0;
+      const isHoldout = snap.holdoutRemaining !== undefined;
+      this.objEl.classList.toggle('is-holdout', isHoldout);
+      if (isHoldout) {
+        this.objEl.textContent = `⚠ DEFENDA A EXTRAÇÃO: ${snap.holdoutRemaining}s`;
+      } else if (snap.boss) {
+        const objRem = objTotal - objDone;
+        this.objEl.textContent =
+          objRem > 0
+            ? `⚠ ALERTA: Aniquile ${snap.boss.name}! (${objDone}/${objTotal} obj.)`
+            : `⚠ ALERTA: Aniquile ${snap.boss.name}!`;
+      } else if (objTotal > 0 && objDone < objTotal) {
+        this.objEl.textContent = snap.activeObjectiveLabel
+          ? `Objetivos: ${objDone}/${objTotal} · ${snap.activeObjectiveLabel}`
+          : `Objetivos: ${objDone}/${objTotal}`;
       } else if (snap.sectorCleared) {
         this.objEl.textContent = snap.extractionProgress > 0
           ? 'Extraindo… permaneça na zona'
@@ -949,6 +970,7 @@ export class GameUiController {
       this.progEl.hidden = snap.extractionProgress <= 0;
       this.progFill.style.width = `${Math.min(100, snap.extractionProgress * 100)}%`;
     } else {
+      this.objEl.classList.remove('is-holdout');
       this.progEl.hidden = true;
       this.promptEl.hidden = true;
     }
@@ -1015,7 +1037,15 @@ export class GameUiController {
         (st.enemiesByKind.boss_omega ?? 0) +
         (st.enemiesByKind.boss_nemesis ?? 0);
       this.statKills.textContent = `${snap.kills} / ${snap.enemiesTotal}`;
-      this.statKillsSub.textContent = `${st.enemiesByKind.shambler} err. · ${st.enemiesByKind.shooter} atir. · ${st.enemiesByKind.tank} blind.${bossKills > 0 ? ` · ${bossKills} chefe${bossKills > 1 ? 's' : ''}` : ''}`;
+      const killParts: string[] = [`${st.enemiesByKind.shambler} err.`];
+      if ((st.enemiesByKind.runner ?? 0) > 0) killParts.push(`${st.enemiesByKind.runner} corr.`);
+      if ((st.enemiesByKind.bloater ?? 0) > 0) killParts.push(`${st.enemiesByKind.bloater} tox.`);
+      killParts.push(`${st.enemiesByKind.shooter} atir.`);
+      if ((st.enemiesByKind.sniper ?? 0) > 0) killParts.push(`${st.enemiesByKind.sniper} snip.`);
+      if ((st.enemiesByKind.shield ?? 0) > 0) killParts.push(`${st.enemiesByKind.shield} esc.`);
+      killParts.push(`${st.enemiesByKind.tank} blind.`);
+      if (bossKills > 0) killParts.push(`${bossKills} chefe${bossKills > 1 ? 's' : ''}`);
+      this.statKillsSub.textContent = killParts.join(' · ');
 
       this.statAccuracy.textContent = `${accuracy}%`;
       this.statAccuracySub.textContent = `${st.hitsLanded} / ${st.shotsFired} acertos`;

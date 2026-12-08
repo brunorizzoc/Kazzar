@@ -9,6 +9,7 @@ import type {
   Bullet,
   GameState,
   Grenade,
+  HazardZone,
   Particle,
   Pickup,
   PlayerState,
@@ -24,6 +25,7 @@ import {
   buildWorldScene,
   syncEnemyRigs,
   syncFaunaRigs,
+  syncObjectiveRigs,
   WORLD_SCALE,
   type BuiltWorldScene,
   type CharacterRig,
@@ -53,6 +55,8 @@ export interface RenderFrameParams {
   player: PlayerState;
   bullets: Bullet[];
   grenades?: Grenade[];
+  hazards?: HazardZone[];
+  flashlightOn?: boolean;
   particles: Particle[];
   blood: BloodDecal[];
   cameraX: number;
@@ -74,6 +78,8 @@ const MAX_BULLETS = 180;
 const MAX_GRENADES = 24;
 const MAX_PARTICLES = 500;
 const MAX_BLOOD = 80;
+const MAX_HAZARDS = 12;
+const MAX_SNIPER_LASERS = 8;
 const WEATHER_COUNT = 900;
 
 
@@ -130,6 +136,19 @@ export class IsometricRenderer {
   private grenadePool: THREE.InstancedMesh;
   private particlePool: THREE.InstancedMesh;
   private bloodPool: THREE.InstancedMesh;
+
+  // Tactical night flashlight + pooled combat telegraphs & ground hazards
+  private flashlight: THREE.SpotLight;
+  private hazardPool: Array<{
+    group: THREE.Group;
+    fillMat: THREE.MeshBasicMaterial;
+    ringMat: THREE.MeshBasicMaterial;
+  }> = [];
+  private hazardFillGeo: THREE.CircleGeometry;
+  private hazardRingGeo: THREE.RingGeometry;
+  private sniperLaserGeo: THREE.PlaneGeometry;
+  private sniperLaserPool: THREE.Mesh[] = [];
+  private chargeTelegraphMesh: THREE.Mesh;
 
   // Dynamic pickup templates
   private dynamicAmmoGeo: THREE.BoxGeometry;
@@ -461,6 +480,76 @@ export class IsometricRenderer {
     this.bloodPool.receiveShadow = true;
     this.bloodPool.frustumCulled = false;
     this.scene.add(this.bloodPool);
+
+    // Night tactical flashlight (zero-shadow SpotLight for crisp 60 FPS darkness contrast)
+    this.flashlight = new THREE.SpotLight(0xfff3d8, 0, 34, 0.44, 0.5, 1.4);
+    this.flashlight.castShadow = false;
+    this.scene.add(this.flashlight);
+    this.scene.add(this.flashlight.target);
+
+    // Pooled hazard discs (mortar warnings & toxic acid pools)
+    this.hazardFillGeo = new THREE.CircleGeometry(1, 24);
+    this.hazardFillGeo.rotateX(-Math.PI / 2);
+    this.hazardRingGeo = new THREE.RingGeometry(0.84, 1.0, 28);
+    this.hazardRingGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < MAX_HAZARDS; i++) {
+      const grp = new THREE.Group();
+      const fillMat = new THREE.MeshBasicMaterial({
+        color: 0xff4a28,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+      });
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0xff7040,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const fillMesh = new THREE.Mesh(this.hazardFillGeo, fillMat);
+      const ringMesh = new THREE.Mesh(this.hazardRingGeo, ringMat);
+      ringMesh.position.y = 0.012;
+      grp.add(fillMesh, ringMesh);
+      grp.visible = false;
+      this.scene.add(grp);
+      this.hazardPool.push({ group: grp, fillMat, ringMat });
+    }
+
+    // Pooled sniper laser lock telegraphs
+    this.sniperLaserGeo = new THREE.PlaneGeometry(1, 0.055);
+    this.sniperLaserGeo.translate(0.5, 0, 0);
+    this.sniperLaserGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < MAX_SNIPER_LASERS; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xff2238,
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(this.sniperLaserGeo, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.sniperLaserPool.push(mesh);
+    }
+
+    // Boss Alfa rush telegraph strip
+    const chargeGeo = new THREE.PlaneGeometry(22, 1.65);
+    chargeGeo.translate(11, 0, 0);
+    chargeGeo.rotateX(-Math.PI / 2);
+    this.chargeTelegraphMesh = new THREE.Mesh(
+      chargeGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xff3b28,
+        transparent: true,
+        opacity: 0.34,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    this.chargeTelegraphMesh.visible = false;
+    this.scene.add(this.chargeTelegraphMesh);
 
     // Dynamic pickup templates (for enemy ammo drops & field weapon crates)
     this.dynamicAmmoGeo = new THREE.BoxGeometry(0.62, 0.38, 0.42);
@@ -832,20 +921,35 @@ export class IsometricRenderer {
     return best;
   }
 
-  private applyAtmosphere(weather: WeatherKind, layoutType = 'perimeter'): void {
-    const key = `${layoutType}:${weather}`;
+  private applyAtmosphere(weather: WeatherKind, layoutType = 'perimeter', isNight = false): void {
+    const key = `${layoutType}:${weather}:${isNight ? 'night' : 'day'}`;
     if (this.activeAtmosphereKey === key) return;
     this.activeAtmosphereKey = key;
 
     let skyTex = this.skyTexCache.get(key);
     if (!skyTex) {
-      skyTex = createSkyDomeTexture(weather, layoutType);
+      skyTex = createSkyDomeTexture(weather, layoutType, isNight);
       this.skyTexCache.set(key, skyTex);
     }
     this.skyDomeMat.map = skyTex;
     this.skyDomeMat.needsUpdate = true;
 
-    if (layoutType === 'canyon_coast') {
+    if (isNight) {
+      // Sector 05 Night Mode: deep midnight fog, dim moonlight directional key, tactical flashlight visibility
+      this.fog.color.setHex(0x0b1218);
+      this.fog.density = 0.0052;
+      (this.scene.background as THREE.Color).setHex(0x0b1218);
+      this.hemiLight.color.setHex(0x263852);
+      this.hemiLight.groundColor.setHex(0x10141c);
+      this.hemiLight.intensity = 0.34;
+      this.sunLight.color.setHex(0x82a8d8);
+      this.sunLight.intensity = 0.62;
+      this.weatherMat.map =
+        weather === 'snow' ? this.weatherSprites.snowCrystal : this.weatherSprites.rainStreak;
+      this.weatherMat.color.setHex(0x829eb0);
+      this.weatherMat.size = weather === 'heavy_rain' ? 0.52 : 0.42;
+      this.weatherMat.opacity = weather === 'drizzle' || weather === 'heavy_rain' ? 0.5 : 0.25;
+    } else if (layoutType === 'canyon_coast') {
       // Sunset scarlet canyon & oasis warmth
       this.fog.color.setHex(0x6b4b39);
       this.fog.density = 0.0033;
@@ -956,7 +1060,7 @@ export class IsometricRenderer {
     this.builtWorld = built;
     this.activeWorld = world;
     this.camGroundY = getGroundWorldZ(world, world.config.spawn.x, world.config.spawn.y) * WORLD_SCALE;
-    this.applyAtmosphere(world.weather, world.config.layoutType);
+    this.applyAtmosphere(world.weather, world.config.layoutType, Boolean(world.config.isNight));
     return built;
   }
 
@@ -1005,6 +1109,8 @@ export class IsometricRenderer {
       player,
       bullets,
       grenades = [],
+      hazards = [],
+      flashlightOn = true,
       particles,
       blood,
       cameraX,
@@ -1032,7 +1138,7 @@ export class IsometricRenderer {
     }
 
     const built = this.ensureWorldBuilt(world);
-    this.applyAtmosphere(world.weather, world.config.layoutType);
+    this.applyAtmosphere(world.weather, world.config.layoutType, Boolean(world.config.isNight));
     this.updateCamera(
       cameraX,
       cameraY,
@@ -1213,10 +1319,88 @@ export class IsometricRenderer {
       this.extractArrow.visible = false;
     }
 
-    // 6. Pickups, Enemies, Fauna & Player Rig
+    // 6. Pickups, Objectives, Enemies, Fauna & Player Rig
     this.syncPickups(built, world.pickups, timeSec, world);
+    syncObjectiveRigs(built, world.objectives, timeSec);
     syncEnemyRigs(built, world.enemies, this.camera.quaternion, timeSec, world);
     syncFaunaRigs(built, world.fauna, this.camera.quaternion, timeSec, world);
+
+    // Night tactical flashlight + hazards + sniper lasers + boss charge corridor
+    if (Boolean(world.config.isNight) && flashlightOn && state !== 'INTRO') {
+      const flY =
+        pGroundY + (player.jumpZ ?? 0) * WORLD_SCALE + (player.crouching ? 0.95 : 1.55);
+      const pitch = this.firstPerson ? params.firstPersonPitch ?? 0 : -0.1;
+      const cosP = Math.cos(pitch);
+      this.flashlight.position.set(player.x * WORLD_SCALE, flY, player.y * WORLD_SCALE);
+      this.flashlight.target.position.set(
+        player.x * WORLD_SCALE + Math.cos(player.ang) * cosP * 12,
+        flY + Math.sin(pitch) * 12,
+        player.y * WORLD_SCALE + Math.sin(player.ang) * cosP * 12,
+      );
+      this.flashlight.target.updateMatrixWorld();
+      this.flashlight.intensity = 34;
+    } else {
+      this.flashlight.intensity = 0;
+    }
+
+    for (let i = 0; i < MAX_HAZARDS; i++) {
+      const slot = this.hazardPool[i];
+      if (i < hazards.length) {
+        const hz = hazards[i];
+        const hy = getGroundWorldZ(world, hz.x, hz.y) * WORLD_SCALE + 0.055;
+        slot.group.visible = true;
+        slot.group.position.set(hz.x * WORLD_SCALE, hy, hz.y * WORLD_SCALE);
+        slot.group.scale.setScalar(Math.max(0.5, hz.radius * WORLD_SCALE));
+        if (hz.kind === 'mortar') {
+          const prog = 1 - Math.max(0, Math.min(1, hz.timer / Math.max(0.05, hz.maxTimer)));
+          slot.fillMat.color.setHex(0xff3b20);
+          slot.fillMat.opacity = 0.18 + prog * 0.34;
+          slot.ringMat.color.setHex(0xffa436);
+          slot.ringMat.opacity = 0.72 + Math.sin(timeSec * 16) * 0.25;
+        } else {
+          const fade = Math.min(1, hz.timer * 1.4);
+          slot.fillMat.color.setHex(0x62e62c);
+          slot.fillMat.opacity = (0.26 + Math.sin(timeSec * 6 + hz.id) * 0.07) * fade;
+          slot.ringMat.color.setHex(0x9eff52);
+          slot.ringMat.opacity = 0.78 * fade;
+        }
+      } else {
+        slot.group.visible = false;
+      }
+    }
+
+    let laserIdx = 0;
+    for (let i = 0; i < world.enemies.length && laserIdx < MAX_SNIPER_LASERS; i++) {
+      const e = world.enemies[i];
+      if ((e.snipeLockTimer ?? 0) <= 0) continue;
+      const beam = this.sniperLaserPool[laserIdx++];
+      const eY = getGroundWorldZ(world, e.x, e.y) * WORLD_SCALE + 1.15 * e.sc;
+      const dist = Math.min(28, Math.max(6, Math.hypot(player.x - e.x, player.y - e.y) * WORLD_SCALE + 2));
+      beam.visible = true;
+      beam.position.set(e.x * WORLD_SCALE, eY, e.y * WORLD_SCALE);
+      beam.rotation.y = -e.ang;
+      beam.scale.set(dist, 1, 1);
+      (beam.material as THREE.MeshBasicMaterial).opacity =
+        0.55 + Math.abs(Math.sin(timeSec * 18)) * 0.4;
+    }
+    for (let i = laserIdx; i < MAX_SNIPER_LASERS; i++) {
+      this.sniperLaserPool[i].visible = false;
+    }
+
+    let showCharge = false;
+    for (let i = 0; i < world.enemies.length; i++) {
+      const e = world.enemies[i];
+      if ((e.telegraphTimer ?? 0) > 0 && e.telegraphAng !== undefined) {
+        showCharge = true;
+        const eY = getGroundWorldZ(world, e.x, e.y) * WORLD_SCALE + 0.07;
+        this.chargeTelegraphMesh.position.set(e.x * WORLD_SCALE, eY, e.y * WORLD_SCALE);
+        this.chargeTelegraphMesh.rotation.y = -e.telegraphAng;
+        (this.chargeTelegraphMesh.material as THREE.MeshBasicMaterial).opacity =
+          0.26 + Math.abs(Math.sin(timeSec * 20)) * 0.28;
+        break;
+      }
+    }
+    this.chargeTelegraphMesh.visible = showCharge;
 
     const activeId: WeaponId =
       player.inventory.weapons[player.inventory.activeWeaponIndex]?.defId ?? 'pistola_k9';
@@ -1608,6 +1792,18 @@ export class IsometricRenderer {
     this.weatherPointsRound.geometry.dispose();
     this.weatherRoundMat.dispose();
     this.weatherSprites.dispose();
+    this.hazardFillGeo.dispose();
+    this.hazardRingGeo.dispose();
+    for (const h of this.hazardPool) {
+      h.fillMat.dispose();
+      h.ringMat.dispose();
+    }
+    this.sniperLaserGeo.dispose();
+    for (const beam of this.sniperLaserPool) {
+      (beam.material as THREE.Material).dispose();
+    }
+    this.chargeTelegraphMesh.geometry.dispose();
+    (this.chargeTelegraphMesh.material as THREE.Material).dispose();
     this.texLib.dispose();
     this.envRenderTarget.dispose();
     this.composer?.dispose();

@@ -638,7 +638,11 @@ export function createOvercastEnvTexture(): THREE.CanvasTexture {
  * Generates a rich, seamless 512x256 sky dome texture with domain-warped cumulus/cirrus cloud banks,
  * cloud ridge lighting, and smooth horizon blending into the scene fog color.
  */
-export function createSkyDomeTexture(weather: WeatherKind, layoutType: string): THREE.CanvasTexture {
+export function createSkyDomeTexture(
+  weather: WeatherKind,
+  layoutType: string,
+  isNight = false,
+): THREE.CanvasTexture {
   const w = 512;
   const h = 256;
   const canvas = document.createElement('canvas');
@@ -654,34 +658,36 @@ export function createSkyDomeTexture(weather: WeatherKind, layoutType: string): 
   const isDrizzle = weather === 'drizzle';
 
   // Horizon fog target colors matching renderer.applyAtmosphere
-  const fogHex = isSnow
-    ? 0x526b80
-    : isStorm
-      ? 0x222b30
-      : isHarbor
-        ? 0x22333b
-        : isCanyon
-          ? 0x6b4b39
-          : isDrizzle
-            ? 0x34444c
-            : 0x465b64;
+  const fogHex = isNight
+    ? 0x0b1218
+    : isSnow
+      ? 0x526b80
+      : isStorm
+        ? 0x222b30
+        : isHarbor
+          ? 0x22333b
+          : isCanyon
+            ? 0x6b4b39
+            : isDrizzle
+              ? 0x34444c
+              : 0x465b64;
   const fogR = (fogHex >> 16) & 255;
   const fogG = (fogHex >> 8) & 255;
   const fogB = fogHex & 255;
 
   // Zenith & mid-sky base gradient
-  const zenithR = isSnow ? 62 : isStorm ? 22 : isHarbor ? 24 : isCanyon ? 68 : isDrizzle ? 42 : 52;
-  const zenithG = isSnow ? 88 : isStorm ? 30 : isHarbor ? 44 : isCanyon ? 76 : isDrizzle ? 58 : 82;
-  const zenithB = isSnow ? 116 : isStorm ? 38 : isHarbor ? 62 : isCanyon ? 104 : isDrizzle ? 72 : 108;
+  const zenithR = isNight ? 6 : isSnow ? 62 : isStorm ? 22 : isHarbor ? 24 : isCanyon ? 68 : isDrizzle ? 42 : 52;
+  const zenithG = isNight ? 12 : isSnow ? 88 : isStorm ? 30 : isHarbor ? 44 : isCanyon ? 76 : isDrizzle ? 58 : 82;
+  const zenithB = isNight ? 22 : isSnow ? 116 : isStorm ? 38 : isHarbor ? 62 : isCanyon ? 104 : isDrizzle ? 72 : 108;
 
   // Cloud lit top and shadowed base colors
-  const cloudLightR = isSnow ? 224 : isStorm ? 116 : isHarbor ? 148 : isCanyon ? 248 : isDrizzle ? 156 : 228;
-  const cloudLightG = isSnow ? 236 : isStorm ? 128 : isHarbor ? 174 : isCanyon ? 204 : isDrizzle ? 168 : 222;
-  const cloudLightB = isSnow ? 248 : isStorm ? 138 : isHarbor ? 186 : isCanyon ? 156 : isDrizzle ? 176 : 208;
+  const cloudLightR = isNight ? 34 : isSnow ? 224 : isStorm ? 116 : isHarbor ? 148 : isCanyon ? 248 : isDrizzle ? 156 : 228;
+  const cloudLightG = isNight ? 46 : isSnow ? 236 : isStorm ? 128 : isHarbor ? 174 : isCanyon ? 204 : isDrizzle ? 168 : 222;
+  const cloudLightB = isNight ? 68 : isSnow ? 248 : isStorm ? 138 : isHarbor ? 186 : isCanyon ? 156 : isDrizzle ? 176 : 208;
 
-  const cloudDarkR = isSnow ? 112 : isStorm ? 46 : isHarbor ? 52 : isCanyon ? 122 : isDrizzle ? 74 : 96;
-  const cloudDarkG = isSnow ? 130 : isStorm ? 56 : isHarbor ? 72 : isCanyon ? 88 : isDrizzle ? 88 : 106;
-  const cloudDarkB = isSnow ? 148 : isStorm ? 64 : isHarbor ? 84 : isCanyon ? 82 : isDrizzle ? 98 : 114;
+  const cloudDarkR = isNight ? 10 : isSnow ? 112 : isStorm ? 46 : isHarbor ? 52 : isCanyon ? 122 : isDrizzle ? 74 : 96;
+  const cloudDarkG = isNight ? 14 : isSnow ? 130 : isStorm ? 56 : isHarbor ? 72 : isCanyon ? 88 : isDrizzle ? 88 : 106;
+  const cloudDarkB = isNight ? 24 : isSnow ? 148 : isStorm ? 64 : isHarbor ? 84 : isCanyon ? 82 : isDrizzle ? 98 : 114;
 
   const img = ctx.createImageData(w, h);
   for (let y = 0; y < h; y++) {
@@ -709,10 +715,10 @@ export function createSkyDomeTexture(weather: WeatherKind, layoutType: string): 
         const sunSample = fbmTile(warpU - 0.018, Math.max(0, warpV - 0.014), 5, 4, 409);
         const ridge = Math.max(0, Math.min(1, 0.55 + (macro - sunSample) * 4.2));
 
-        const coverageThreshold = isStorm ? 0.32 : isDrizzle ? 0.36 : isSnow ? 0.38 : 0.44;
+        const coverageThreshold = isNight ? 0.41 : isStorm ? 0.32 : isDrizzle ? 0.36 : isSnow ? 0.38 : 0.44;
         const densityRaw = (macro * 0.68 + detail * 0.32 - coverageThreshold) * 2.6;
         const cloudAlpha = Math.max(0, Math.min(1, densityRaw));
-        const cirrusAlpha = Math.max(0, (cirrus - 0.52) * 1.15) * (isStorm ? 0.25 : 0.42);
+        const cirrusAlpha = Math.max(0, (cirrus - 0.52) * 1.15) * (isNight ? 0.22 : isStorm ? 0.25 : 0.42);
 
         // Sky background gradient from horizon fog to zenith
         const skyMix = Math.pow(elev, 0.65);
@@ -729,6 +735,16 @@ export function createSkyDomeTexture(weather: WeatherKind, layoutType: string): 
         let outR = skyR + (cloudLightR - skyR) * cirrusAlpha;
         let outG = skyG + (cloudLightG - skyG) * cirrusAlpha;
         let outB = skyB + (cloudLightB - skyB) * cirrusAlpha;
+
+        if (isNight && v < 0.38 && cloudAlpha < 0.22) {
+          const star = hash2(x, y, 919);
+          if (star > 0.9962) {
+            const twinkle = ((star - 0.9962) / 0.0038) * (1 - cloudAlpha * 3.5);
+            outR += 155 * twinkle;
+            outG += 170 * twinkle;
+            outB += 210 * twinkle;
+          }
+        }
 
         outR = outR + (cR - outR) * cloudAlpha;
         outG = outG + (cG - outG) * cloudAlpha;

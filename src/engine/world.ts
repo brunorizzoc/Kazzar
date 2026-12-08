@@ -14,6 +14,7 @@ import type {
   FireSource,
   GroundTile,
   LevelConfig,
+  MissionObjectiveNode,
   Pickup,
   Puddle,
   RockVariant,
@@ -276,8 +277,16 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       (br) => Math.abs(x - br.x) < br.hw + margin && Math.abs(y - br.y) < br.hd + margin + 65,
     );
 
+  const objectives: MissionObjectiveNode[] = (config.objectives ?? []).map((spec) => ({
+    ...spec,
+    maxHp: spec.hp,
+    completed: false,
+    hitFlash: 0,
+  }));
+
   const onLandmark = (x: number, y: number, margin: number) =>
-    reservedLandmarks.some(([lx, ly, lr]) => Math.hypot(x - lx, y - ly) < lr + margin);
+    reservedLandmarks.some(([lx, ly, lr]) => Math.hypot(x - lx, y - ly) < lr + margin) ||
+    objectives.some((obj) => Math.hypot(x - obj.x, y - obj.y) < obj.r + margin + 24);
 
   const farFromEndpoints = (x: number, y: number, minDist: number) =>
     Math.hypot(x - config.spawn.x, y - config.spawn.y) > minDist &&
@@ -324,6 +333,9 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     }
     for (const [lx, ly, lr] of reservedLandmarks) {
       registerPad(lx, ly, lr + 22, lr + 150);
+    }
+    for (const obj of objectives) {
+      registerPad(obj.x, obj.y, obj.r + 36, obj.r + 140);
     }
   }
 
@@ -1154,6 +1166,60 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     });
   }
 
+  // Guarantee elevated sniper posts (used on canyon overlooks & tactical perches)
+  if (config.sniperPosts && config.sniperPosts.length > 0 && enemies.length > 0) {
+    const def = ENEMY_DEFS.sniper;
+    const hpMult = config.enemyHpMult ?? 1;
+    const speedMult = config.enemySpeedMult ?? 1;
+    const scaleMult = config.enemyScaleMult ?? 1;
+    const isMutated = hpMult > 1.05;
+    config.sniperPosts.forEach((post, postIdx) => {
+      let sx = post.x;
+      let sy = post.y;
+      const isSpotClear = (px: number, py: number) =>
+        !obstacles.some((o) => {
+          if (o.type === 'building' || o.type === 'crate' || o.type === 'vehicle' || o.type === 'fence') {
+            return Math.abs(px - o.x) < o.hw + 22 && Math.abs(py - o.y) < o.hd + 22;
+          }
+          return Math.hypot(px - o.x, py - o.y) < o.r + 22;
+        });
+      if (!isSpotClear(sx, sy)) {
+        for (let a = 0; a < 8; a++) {
+          const ang = (a / 8) * Math.PI * 2;
+          const cx = post.x + Math.cos(ang) * 44;
+          const cy = post.y + Math.sin(ang) * 44;
+          if (isSpotClear(cx, cy)) {
+            sx = cx;
+            sy = cy;
+            break;
+          }
+        }
+      }
+      const replaceIdx = Math.min(enemies.length - 1, postIdx);
+      const targetSlot = enemies[replaceIdx];
+      const hp = Math.round(def.maxHp * hpMult);
+      const speed = rnd(def.speedRange[0] * speedMult, def.speedRange[1] * speedMult);
+      const sc = def.scale * scaleMult;
+      const r = Math.round(def.radius * (1 + (scaleMult - 1) * 0.85));
+      enemies[replaceIdx] = {
+        ...targetSlot,
+        kind: 'sniper',
+        x: sx,
+        y: sy,
+        r,
+        sc,
+        hp,
+        maxHp: hp,
+        speed,
+        detectRadius: def.detectRadius,
+        fireCooldown: rnd(def.fireCooldownRange?.[0] ?? 2.4, def.fireCooldownRange?.[1] ?? 3.4),
+        stuckCheckX: sx,
+        stuckCheckY: sy,
+        isMutated,
+      };
+    });
+  }
+
   // Biome-flavored Fauna pool (5 animals per round)
   const faunaPool: Array<{
     kind: FaunaKind;
@@ -1364,6 +1430,7 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     pickups,
     enemies,
     fauna,
+    objectives,
     dust,
     weatherDrops,
   };

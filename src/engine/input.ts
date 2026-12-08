@@ -14,6 +14,7 @@ export interface InputCallbacks {
   onGrenade?: () => void;
   onRotateMap?: (dir: -1 | 1) => void;
   onToggleScope?: () => void;
+  onToggleFlashlight?: () => void;
 }
 
 export function isTouchDevice(): boolean {
@@ -575,6 +576,8 @@ export class InputManager {
       this.callbacks.onReload();
     } else if (k === 'm') {
       this.callbacks.onToggleMute();
+    } else if (k === 'l') {
+      this.callbacks.onToggleFlashlight?.();
     } else if (k === 'enter') {
       this.callbacks.onConfirm();
     } else if (k === '1' || k === '2' || k === '3' || k === '4') {

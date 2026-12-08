@@ -69,6 +69,10 @@ export interface RunStats {
     shambler: number;
     shooter: number;
     tank: number;
+    runner?: number;
+    bloater?: number;
+    sniper?: number;
+    shield?: number;
     boss_alfa?: number;
     boss_beta?: number;
     boss_omega?: number;
@@ -92,6 +96,7 @@ export interface Bullet {
   color: string;
   headshotTargetId?: number;
   headshotMult?: number;
+  frostSlowSec?: number;
 }
 
 export interface Particle {
@@ -333,6 +338,35 @@ export interface BossConfig {
   spawnPos: Vec2;
 }
 
+export type MissionObjectiveKind = 'radio' | 'nest' | 'turbine' | 'relay' | 'floodgate';
+
+export interface MissionObjectiveSpec {
+  id: string;
+  kind: MissionObjectiveKind;
+  label: string;
+  x: number;
+  y: number;
+  r: number;
+  hp?: number;
+}
+
+export interface MissionObjectiveNode extends MissionObjectiveSpec {
+  maxHp?: number;
+  completed: boolean;
+  hitFlash?: number;
+}
+
+export interface HazardZone {
+  id: number;
+  kind: 'mortar' | 'acid';
+  x: number;
+  y: number;
+  radius: number;
+  timer: number;
+  maxTimer: number;
+  detonated?: boolean;
+}
+
 export interface LevelConfig {
   id: string;
   sectorCode: string;
@@ -364,6 +398,12 @@ export interface LevelConfig {
   hasBoss?: boolean;
   bossSpawnKillCount?: number;
   bossConfig?: BossConfig;
+  objectives?: MissionObjectiveSpec[];
+  isNight?: boolean;
+  extractionHoldoutSeconds?: number;
+  ambientCold?: boolean;
+  cornStealth?: boolean;
+  sniperPosts?: Vec2[];
 }
 
 
@@ -437,6 +477,7 @@ export interface WorldData {
   pickups: Pickup[];
   enemies: EnemyInstance[];
   fauna: FaunaInstance[];
+  objectives: MissionObjectiveNode[];
   dust: DustMote[];
   weatherDrops: WeatherDrop[];
 }
@@ -497,6 +538,16 @@ export interface HudSnapshot {
   stageIndex?: number;
   firstPerson?: boolean;
   sniperScoped?: boolean;
+  objectivesCompleted?: number;
+  objectivesTotal?: number;
+  activeObjectiveLabel?: string;
+  holdoutRemaining?: number;
+  holdoutTotal?: number;
+  isNight?: boolean;
+  flashlightOn?: boolean;
+  chilled?: boolean;
+  stealthed?: boolean;
+  frostSlow?: boolean;
   campaign: CampaignProgressSnapshot;
 }
 

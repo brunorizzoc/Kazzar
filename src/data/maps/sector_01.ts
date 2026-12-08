@@ -6,7 +6,7 @@ export const LEVEL_SECTOR_01: LevelConfig = {
   name: 'Perímetro Rural',
   subtitle: 'Fazenda & Posto de Quarentena Fronteiriço',
   description:
-    'Atravesse os milharais, celeiros e a estrada rural, elimine os 15 infectados e alcance a extração após o riacho.',
+    'Infiltre os milharais agachado para evitar detecção, ative o rádio de emergência no celeiro e elimine os 15 infectados para liberar a extração.',
   seed: 11,
   worldSize: 2400,
   tileSize: 80,
@@ -20,6 +20,7 @@ export const LEVEL_SECTOR_01: LevelConfig = {
   enemyCount: 15,
   enemyDistribution: [
     { kind: 'shambler', weight: 4 },
+    { kind: 'runner', weight: 2 },
     { kind: 'shooter', weight: 1 },
     { kind: 'tank', weight: 1 },
   ],
@@ -27,6 +28,17 @@ export const LEVEL_SECTOR_01: LevelConfig = {
   enemySpeedMult: 1.0,
   enemyScaleMult: 1.0,
   weather: 'normal',
+  cornStealth: true,
+  objectives: [
+    {
+      id: 's1_radio',
+      kind: 'radio',
+      label: 'Transmissor do Celeiro',
+      x: 1020,
+      y: 1180,
+      r: 32,
+    },
+  ],
   loadout: {
     startingWeapons: [{ id: 'pistola_k9', reserveAmmo: 90 }],
     startingMedkits: 1,

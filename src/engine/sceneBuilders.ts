@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ENEMY_DEFS } from '../data/enemies';
 import { WEAPONS } from '../data/weapons';
-import type { EnemyInstance } from '../types/enemies';
+import type { EnemyInstance, EnemyKind } from '../types/enemies';
 import type { WeaponId } from '../types/weapons';
 import type {
   BarrelObstacle,
@@ -10,6 +10,7 @@ import type {
   FaunaInstance,
   FenceObstacle,
   FireSource,
+  MissionObjectiveNode,
   Pickup,
   PoleObstacle,
   RockObstacle,
@@ -109,6 +110,18 @@ export interface FloatingProp {
   seed: number;
 }
 
+export interface ObjectiveRig {
+  data: MissionObjectiveNode;
+  group: THREE.Group;
+  meshGroup: THREE.Group;
+  ringMat: THREE.MeshStandardMaterial;
+  beaconMat: THREE.MeshStandardMaterial;
+  pulseMesh?: THREE.Object3D;
+  spinMesh?: THREE.Object3D;
+  sacMaterials?: THREE.MeshStandardMaterial[];
+  baseSacEmissives?: THREE.Color[];
+}
+
 export interface BuiltWorldScene {
   root: THREE.Group;
   buildings: BuildingRig[];
@@ -121,6 +134,7 @@ export interface BuiltWorldScene {
   pickupMeshes: Map<number, THREE.Group>;
   enemyRigs: Map<number, CharacterRig>;
   faunaRigs: Map<number, FaunaRig>;
+  objectiveRigs: Map<string, ObjectiveRig>;
   extractionBeacons: THREE.MeshStandardMaterial[];
   extractionRingMat: THREE.MeshStandardMaterial;
   extractionProgressRing: THREE.Mesh;
@@ -303,11 +317,13 @@ export function buildCharacterRig(
     hasWeapon: boolean;
     isPlayer: boolean;
     isTank: boolean;
+    enemyKind?: EnemyKind;
     variantSeed?: number;
   },
 ): CharacterRig {
   const root = new THREE.Group();
   const s = opts.scale;
+  const kind = opts.enemyKind;
   const hitMaterials: THREE.MeshStandardMaterial[] = [];
   const baseEmissives: THREE.Color[] = [];
 
@@ -427,7 +443,122 @@ export function buildCharacterRig(
     torso.add(pack);
   } else {
     const vIdx = opts.variantSeed !== undefined ? Math.abs(opts.variantSeed) : 0;
-    if (opts.isTank && opts.palette.accent) {
+
+    if (kind === 'runner') {
+      chest.rotation.z = -0.34;
+      const spineMat = mkMat(opts.palette.accent ?? [176, 48, 36], 0.48, 0.06, 0x8a1c14, 0.35);
+      const spine = new THREE.Mesh(new THREE.BoxGeometry(0.16 * s, 0.48 * s, 0.14 * s), spineMat);
+      spine.position.set(-0.22 * s, 0.36 * s, 0);
+      spine.rotation.z = -0.34;
+      spine.castShadow = true;
+      torso.add(spine);
+    } else if (kind === 'bloater') {
+      chest.visible = false;
+      const bellyMat = mkMat(opts.palette.top, 0.62, 0.04);
+      const belly = new THREE.Mesh(new THREE.SphereGeometry(0.46 * s, 10, 8), bellyMat);
+      belly.scale.set(1.22, 1.02, 1.24);
+      belly.position.set(0.05 * s, 0.34 * s, 0);
+      belly.castShadow = true;
+      belly.receiveShadow = true;
+      torso.add(belly);
+
+      const pustuleMat = new THREE.MeshStandardMaterial({
+        color: 0x8cf03c,
+        emissive: 0x56c828,
+        emissiveIntensity: 1.3,
+        roughness: 0.35,
+      });
+      hitMaterials.push(pustuleMat);
+      baseEmissives.push(pustuleMat.emissive.clone());
+      const spots: Array<[number, number, number, number]> = [
+        [0.42, 0.42, 0.2, 0.12],
+        [0.44, 0.25, -0.22, 0.14],
+        [-0.36, 0.44, 0.24, 0.15],
+        [0.12, 0.52, -0.42, 0.12],
+      ];
+      for (const [px, py, pz, pr] of spots) {
+        const sac = new THREE.Mesh(new THREE.SphereGeometry(pr * s, 7, 6), pustuleMat);
+        sac.position.set(px * s, py * s, pz * s);
+        torso.add(sac);
+      }
+    } else if (kind === 'shield') {
+      const armorVest = new THREE.Mesh(
+        new THREE.BoxGeometry(0.48 * s, 0.56 * s, 0.68 * s),
+        mkMat([56, 62, 68], 0.65, 0.42),
+      );
+      armorVest.position.set(0.02 * s, 0.34 * s, 0);
+      armorVest.castShadow = true;
+      torso.add(armorVest);
+
+      const shieldSteelMat = new THREE.MeshStandardMaterial({
+        color: 0x2c333b,
+        roughness: 0.45,
+        metalness: 0.72,
+      });
+      hitMaterials.push(shieldSteelMat);
+      baseEmissives.push(shieldSteelMat.emissive.clone());
+      const shield = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14 * s, 1.15 * s, 0.88 * s),
+        shieldSteelMat,
+      );
+      shield.position.set(0.44 * s, 0.36 * s, 0);
+      shield.castShadow = true;
+      shield.receiveShadow = true;
+      torso.add(shield);
+
+      const stripe = new THREE.Mesh(
+        new THREE.BoxGeometry(0.16 * s, 0.14 * s, 0.86 * s),
+        mkMat([220, 168, 46], 0.7, 0.12),
+      );
+      stripe.position.set(0.44 * s, 0.14 * s, 0);
+      torso.add(stripe);
+
+      const slit = new THREE.Mesh(
+        new THREE.BoxGeometry(0.16 * s, 0.1 * s, 0.42 * s),
+        new THREE.MeshBasicMaterial({ color: 0x0f1418 }),
+      );
+      slit.position.set(0.44 * s, 0.68 * s, 0);
+      torso.add(slit);
+    } else if (kind === 'sniper') {
+      const cloakMat = mkMat([42, 48, 42], 0.92, 0.04);
+      const cloak = new THREE.Mesh(
+        new THREE.BoxGeometry(0.48 * s, 0.66 * s, 0.68 * s),
+        cloakMat,
+      );
+      cloak.position.set(-0.04 * s, 0.32 * s, 0);
+      cloak.castShadow = true;
+      torso.add(cloak);
+    } else if (kind === 'boss_alfa' || kind === 'boss_beta' || kind === 'boss_omega' || kind === 'boss_nemesis') {
+      const bossColor =
+        kind === 'boss_beta'
+          ? 0x5ee6ff
+          : kind === 'boss_omega'
+            ? 0xf0a030
+            : kind === 'boss_nemesis'
+              ? 0x9c46ff
+              : 0xd8362a;
+      const coreMat = new THREE.MeshStandardMaterial({
+        color: bossColor,
+        emissive: bossColor,
+        emissiveIntensity: 1.4,
+        roughness: 0.35,
+      });
+      hitMaterials.push(coreMat);
+      baseEmissives.push(coreMat.emissive.clone());
+
+      for (const sz of [-0.38, 0.38]) {
+        const pauldron = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.24 * s, 0),
+          mkMat(opts.palette.accent ?? [140, 50, 40], 0.5, 0.25),
+        );
+        pauldron.position.set(0, 0.58 * s, sz * s);
+        pauldron.castShadow = true;
+        torso.add(pauldron);
+      }
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.16 * s, 0), coreMat);
+      core.position.set(0.22 * s, 0.42 * s, 0);
+      torso.add(core);
+    } else if (opts.isTank && opts.palette.accent) {
       const growthMat = mkMat(varyRgb(opts.palette.accent, 34), 0.45, 0.08);
       const hump = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28 * s, 1), growthMat);
       hump.position.set(-0.08 * s, 0.54 * s, (vIdx % 2 === 0 ? -0.22 : 0.22) * s);
@@ -456,12 +587,29 @@ export function buildCharacterRig(
 
   // Head + Helmet/Cap
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.22 * s, 10, 8), skinMat);
-  head.position.set(0.03 * s, 0.82 * s, 0);
+  head.position.set(kind === 'runner' ? 0.14 * s : 0.03 * s, kind === 'runner' ? 0.76 * s : 0.82 * s, 0);
   head.castShadow = true;
   torso.add(head);
 
   const headVariant = !opts.isPlayer && opts.variantSeed !== undefined ? Math.abs(opts.variantSeed) % 4 : -1;
-  if (opts.palette.hat || headVariant === 1 || headVariant === 2) {
+  if (kind === 'sniper') {
+    const hoodMat = mkMat(opts.palette.hat ?? [44, 52, 42], 0.9, 0.05);
+    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.255 * s, 10, 8), hoodMat);
+    hood.position.set(0.01 * s, 0.84 * s, 0);
+    hood.castShadow = true;
+    torso.add(hood);
+    const visor = new THREE.Mesh(
+      new THREE.BoxGeometry(0.1 * s, 0.065 * s, 0.2 * s),
+      new THREE.MeshStandardMaterial({
+        color: 0xff2238,
+        emissive: 0xff2238,
+        emissiveIntensity: 1.9,
+        roughness: 0.2,
+      }),
+    );
+    visor.position.set(0.23 * s, 0.83 * s, 0);
+    torso.add(visor);
+  } else if (opts.palette.hat || headVariant === 1 || headVariant === 2) {
     const hatBase: [number, number, number] = opts.palette.hat ?? [68, 72, 62];
     const hatMat = mkMat(varyRgb(hatBase, 34), 0.62, 0.18);
     if (headVariant === 2) {
@@ -482,7 +630,7 @@ export function buildCharacterRig(
       torso.add(helmet);
     }
   }
-  if (headVariant === 3) {
+  if (headVariant === 3 && kind !== 'sniper') {
     const collarMat = mkMat(varyRgb([96, 62, 52], 30), 0.88, 0.04);
     const collar = new THREE.Mesh(new THREE.TorusGeometry(0.22 * s, 0.07 * s, 6, 10), collarMat);
     collar.rotation.x = Math.PI / 2;
@@ -490,8 +638,17 @@ export function buildCharacterRig(
     torso.add(collar);
   }
 
-  if (!opts.isPlayer) {
-    const eyeCol = opts.isTank ? 0xff4b2b : 0xdcb448;
+  if (!opts.isPlayer && kind !== 'sniper') {
+    const eyeCol =
+      kind === 'boss_beta'
+        ? 0x5ee6ff
+        : kind === 'boss_nemesis'
+          ? 0xc05aff
+          : kind === 'bloater'
+            ? 0x8ef038
+            : opts.isTank || kind === 'runner'
+              ? 0xff4b2b
+              : 0xdcb448;
     const eyeMat = new THREE.MeshStandardMaterial({
       color: eyeCol,
       emissive: eyeCol,
@@ -500,7 +657,7 @@ export function buildCharacterRig(
     });
     for (const ez of [-0.075, 0.075]) {
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032 * s, 6, 6), eyeMat);
-      eye.position.set(0.22 * s, 0.83 * s, ez * s);
+      eye.position.set((kind === 'runner' ? 0.32 : 0.22) * s, (kind === 'runner' ? 0.77 : 0.83) * s, ez * s);
       torso.add(eye);
     }
   }
@@ -560,17 +717,37 @@ export function buildCharacterRig(
       muzzleLight = new THREE.PointLight(0xffb84d, 0, 12, 2);
       muzzleLight.position.set(WEAPONS.pistola_k9.muzzleOffsetX + 0.06, 0.55, 0.04);
       torso.add(muzzleLight);
+    } else if (kind === 'sniper') {
+      weaponPivot.add(sniperGroup);
     } else {
-      // Armed enemies carry a visible carbine/rifle scaled to their body
+      // Armed enemies carry a visible carbine/shotgun scaled to their body
       weaponPivot.add(opts.isTank ? shotgunGroup : rifleGroup);
     }
   } else {
-    // Outstretched infected arms
+    // Outstretched infected arms (+ bloodstained claws on runners)
+    const clawMat =
+      kind === 'runner'
+        ? new THREE.MeshStandardMaterial({
+            color: 0xb0281e,
+            emissive: 0x6a140c,
+            emissiveIntensity: 0.65,
+            roughness: 0.4,
+          })
+        : null;
     for (const az of [-0.34, 0.34]) {
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.54 * s, 0.16 * s, 0.16 * s), skinMat);
-      arm.position.set(0.36 * s, 0.46 * s, az * s);
+      const arm = new THREE.Mesh(
+        new THREE.BoxGeometry((kind === 'runner' ? 0.64 : 0.54) * s, 0.16 * s, 0.16 * s),
+        skinMat,
+      );
+      arm.position.set((kind === 'runner' ? 0.44 : 0.36) * s, 0.46 * s, az * s);
       arm.castShadow = true;
       torso.add(arm);
+      if (clawMat) {
+        const claw = new THREE.Mesh(new THREE.ConeGeometry(0.08 * s, 0.24 * s, 4), clawMat);
+        claw.rotation.z = -Math.PI / 2;
+        claw.position.set(0.8 * s, 0.45 * s, az * s);
+        torso.add(claw);
+      }
     }
   }
 
@@ -2529,6 +2706,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
         e.kind === 'boss_beta' ||
         e.kind === 'boss_omega' ||
         e.kind === 'boss_nemesis',
+      enemyKind: e.kind,
       variantSeed: e.isBoss ? undefined : e.id,
     });
     rig.root.position.set(e.x * S, getGroundWorldZ(world, e.x, e.y) * S, e.y * S);
@@ -2865,6 +3043,191 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     }
   }
 
+  // 15. Interactive & Destructible Sector Objectives
+  const objectiveRigs = new Map<string, ObjectiveRig>();
+  const objDarkSteelMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x384148, roughness: 0.45, metalness: 0.72 }),
+  );
+  const objCabinetMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x4b564e, roughness: 0.65, metalness: 0.25 }),
+  );
+  const objCopperMat = track(
+    new THREE.MeshStandardMaterial({ color: 0xb67238, roughness: 0.38, metalness: 0.78 }),
+  );
+
+  for (const obj of world.objectives) {
+    const og = new THREE.Group();
+    const ox = obj.x * S;
+    const oz = obj.y * S;
+    const oy = groundY(obj.x, obj.y);
+    og.position.set(ox, oy, oz);
+
+    const ringGeo = track(new THREE.RingGeometry(Math.max(0.7, obj.r * S * 0.72), obj.r * S, 28));
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xf0a830,
+        emissive: 0xc27b1a,
+        emissiveIntensity: 1.15,
+        roughness: 0.45,
+        side: THREE.DoubleSide,
+      }),
+    );
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.position.y = 0.045;
+    og.add(ring);
+
+    const meshGroup = new THREE.Group();
+    og.add(meshGroup);
+
+    const beaconMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xf5b842,
+        emissive: 0xe89c28,
+        emissiveIntensity: 2.0,
+        roughness: 0.25,
+      }),
+    );
+    let pulseMesh: THREE.Object3D | undefined;
+    let spinMesh: THREE.Object3D | undefined;
+    const sacMaterials: THREE.MeshStandardMaterial[] = [];
+    const baseSacEmissives: THREE.Color[] = [];
+
+    if (obj.kind === 'radio') {
+      const baseBox = new THREE.Mesh(track(new THREE.BoxGeometry(1.1, 1.05, 0.85)), objCabinetMat);
+      baseBox.position.y = 0.52;
+      baseBox.castShadow = true;
+      baseBox.receiveShadow = true;
+      meshGroup.add(baseBox);
+
+      const mast = new THREE.Mesh(track(new THREE.CylinderGeometry(0.08, 0.12, 3.6, 8)), objDarkSteelMat);
+      mast.position.y = 2.1;
+      mast.castShadow = true;
+      meshGroup.add(mast);
+
+      const dishPivot = new THREE.Group();
+      dishPivot.position.set(0, 3.25, 0);
+      const dish = new THREE.Mesh(
+        track(new THREE.ConeGeometry(0.68, 0.42, 12, 1, true)),
+        objDarkSteelMat,
+      );
+      dish.rotation.x = Math.PI / 2 - 0.35;
+      dishPivot.add(dish);
+      meshGroup.add(dishPivot);
+      spinMesh = dishPivot;
+
+      const tip = new THREE.Mesh(track(new THREE.SphereGeometry(0.18, 8, 8)), beaconMat);
+      tip.position.y = 3.95;
+      meshGroup.add(tip);
+    } else if (obj.kind === 'nest') {
+      const nestCluster = new THREE.Group();
+      const sacOffsets: Array<[number, number, number, number]> = [
+        [0, 0.72, 0, 0.78],
+        [0.65, 0.45, 0.42, 0.46],
+        [-0.62, 0.42, 0.38, 0.44],
+        [0.18, 0.48, -0.64, 0.48],
+      ];
+      for (const [sx, sy, sz, sr] of sacOffsets) {
+        const sMat = track(
+          new THREE.MeshStandardMaterial({
+            color: 0x6ba828,
+            emissive: 0x4ca61c,
+            emissiveIntensity: 1.25,
+            roughness: 0.42,
+          }),
+        );
+        sacMaterials.push(sMat);
+        baseSacEmissives.push(sMat.emissive.clone());
+        const sac = new THREE.Mesh(
+          track(makeDisplacedGeo(new THREE.SphereGeometry(sr, 10, 8), ox + sx * 9, 0.16)),
+          sMat,
+        );
+        sac.position.set(sx, sy, sz);
+        sac.castShadow = true;
+        nestCluster.add(sac);
+      }
+      meshGroup.add(nestCluster);
+      pulseMesh = nestCluster;
+
+      const sporeBulb = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.24, 0)), beaconMat);
+      sporeBulb.position.y = 2.1;
+      og.add(sporeBulb);
+    } else if (obj.kind === 'turbine') {
+      const housing = new THREE.Mesh(track(new THREE.BoxGeometry(1.75, 1.35, 1.25)), objDarkSteelMat);
+      housing.position.y = 0.68;
+      housing.castShadow = true;
+      housing.receiveShadow = true;
+      meshGroup.add(housing);
+
+      const coil = new THREE.Mesh(track(new THREE.CylinderGeometry(0.45, 0.45, 1.4, 12)), objCopperMat);
+      coil.rotation.z = Math.PI / 2;
+      coil.position.set(0, 1.45, 0);
+      coil.castShadow = true;
+      meshGroup.add(coil);
+
+      const rotor = new THREE.Group();
+      rotor.position.set(0.86, 1.45, 0);
+      const bladeGeo = track(new THREE.BoxGeometry(0.08, 1.35, 0.22));
+      const b1 = new THREE.Mesh(bladeGeo, objDarkSteelMat);
+      const b2 = new THREE.Mesh(bladeGeo, objDarkSteelMat);
+      b2.rotation.x = Math.PI / 2;
+      rotor.add(b1, b2);
+      meshGroup.add(rotor);
+      spinMesh = rotor;
+
+      const lamp = new THREE.Mesh(track(new THREE.CylinderGeometry(0.16, 0.16, 0.34, 8)), beaconMat);
+      lamp.position.set(-0.5, 1.56, 0.35);
+      meshGroup.add(lamp);
+    } else if (obj.kind === 'relay') {
+      const consoleBox = new THREE.Mesh(track(new THREE.BoxGeometry(1.2, 1.15, 1.2)), objCabinetMat);
+      consoleBox.position.y = 0.58;
+      consoleBox.castShadow = true;
+      meshGroup.add(consoleBox);
+
+      const tower = new THREE.Mesh(track(new THREE.CylinderGeometry(0.14, 0.28, 3.8, 6)), objDarkSteelMat);
+      tower.position.y = 2.4;
+      tower.castShadow = true;
+      meshGroup.add(tower);
+
+      const bar = new THREE.Mesh(track(new THREE.BoxGeometry(1.5, 0.16, 0.16)), objDarkSteelMat);
+      bar.position.y = 3.55;
+      meshGroup.add(bar);
+      spinMesh = bar;
+
+      const tip = new THREE.Mesh(track(new THREE.SphereGeometry(0.24, 8, 8)), beaconMat);
+      tip.position.y = 4.35;
+      meshGroup.add(tip);
+    } else {
+      // 'floodgate' harbor console
+      const pedestal = new THREE.Mesh(track(new THREE.BoxGeometry(1.25, 1.25, 0.9)), objCabinetMat);
+      pedestal.position.y = 0.62;
+      pedestal.castShadow = true;
+      meshGroup.add(pedestal);
+
+      const wheel = new THREE.Mesh(track(new THREE.TorusGeometry(0.42, 0.08, 6, 12)), objCopperMat);
+      wheel.position.set(0, 1.02, 0.52);
+      meshGroup.add(wheel);
+      spinMesh = wheel;
+
+      const lamp = new THREE.Mesh(track(new THREE.SphereGeometry(0.2, 8, 8)), beaconMat);
+      lamp.position.set(0, 1.52, 0);
+      meshGroup.add(lamp);
+    }
+
+    root.add(og);
+    objectiveRigs.set(obj.id, {
+      data: obj,
+      group: og,
+      meshGroup,
+      ringMat,
+      beaconMat,
+      pulseMesh,
+      spinMesh,
+      sacMaterials,
+      baseSacEmissives,
+    });
+  }
+
   return {
     root,
     buildings,
@@ -2877,6 +3240,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     pickupMeshes,
     enemyRigs,
     faunaRigs,
+    objectiveRigs,
     extractionBeacons,
     extractionRingMat,
     extractionProgressRing,
@@ -2888,6 +3252,67 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       for (const d of disposables) d.dispose();
     },
   };
+}
+
+export function syncObjectiveRigs(
+  built: BuiltWorldScene,
+  objectives: MissionObjectiveNode[],
+  timeSec: number,
+): void {
+  for (const obj of objectives) {
+    const rig = built.objectiveRigs.get(obj.id);
+    if (!rig) continue;
+
+    if (obj.kind === 'nest') {
+      rig.meshGroup.visible = !obj.completed;
+      if (rig.sacMaterials && rig.baseSacEmissives) {
+        const flash = (obj.hitFlash ?? 0) > 0;
+        for (let i = 0; i < rig.sacMaterials.length; i++) {
+          const mat = rig.sacMaterials[i];
+          if (flash) {
+            mat.emissive.setHex(0xffffff);
+            mat.emissiveIntensity = 1.6;
+          } else {
+            mat.emissive.copy(rig.baseSacEmissives[i]);
+            mat.emissiveIntensity = 1.15 + Math.sin(timeSec * 4 + i) * 0.3;
+          }
+        }
+      }
+      if (rig.pulseMesh && !obj.completed) {
+        const p = 1 + Math.sin(timeSec * 3.8 + rig.group.position.x) * 0.06;
+        rig.pulseMesh.scale.set(p, 1 + (p - 1) * 1.4, p);
+      }
+    }
+
+    if (obj.completed) {
+      rig.ringMat.color.setHex(0x56e06a);
+      rig.ringMat.emissive.setHex(0x3ab84c);
+      rig.ringMat.emissiveIntensity = 1.05;
+      rig.beaconMat.color.setHex(0x8ef086);
+      rig.beaconMat.emissive.setHex(0x56e06a);
+      rig.beaconMat.emissiveIntensity = 1.8;
+      if (rig.spinMesh) {
+        if (obj.kind === 'turbine') {
+          rig.spinMesh.rotation.x = timeSec * 4.5;
+        } else if (obj.kind === 'radio' || obj.kind === 'relay') {
+          rig.spinMesh.rotation.y = timeSec * 1.25;
+        } else {
+          rig.spinMesh.rotation.z = timeSec * 1.5;
+        }
+      }
+    } else {
+      const pulse = 0.5 + 0.5 * Math.sin(timeSec * 4.2);
+      rig.ringMat.color.setHex(0xf0a830);
+      rig.ringMat.emissive.setHex(0xc27b1a);
+      rig.ringMat.emissiveIntensity = 0.9 + pulse * 0.9;
+      rig.beaconMat.color.setHex(0xffc94a);
+      rig.beaconMat.emissive.setHex(0xf0921c);
+      rig.beaconMat.emissiveIntensity = 1.5 + pulse * 1.4;
+      if (rig.spinMesh && obj.kind === 'radio') {
+        rig.spinMesh.rotation.y = Math.sin(timeSec * 0.6) * 0.4;
+      }
+    }
+  }
 }
 
 export function syncEnemyRigs(
@@ -2916,6 +3341,7 @@ export function syncEnemyRigs(
           e.kind === 'boss_beta' ||
           e.kind === 'boss_omega' ||
           e.kind === 'boss_nemesis',
+        enemyKind: e.kind,
         variantSeed: e.isBoss ? undefined : e.id,
       });
       rig.root.position.set(e.x * WORLD_SCALE, baseY, e.y * WORLD_SCALE);
@@ -2925,6 +3351,8 @@ export function syncEnemyRigs(
 
     rig.root.position.set(e.x * WORLD_SCALE, baseY, e.y * WORLD_SCALE);
     rig.torso.rotation.y = -e.ang;
+    rig.torso.rotation.z =
+      e.kind === 'boss_alfa' && (e.dashTimer ?? 0) > 0 ? -0.28 : 0;
 
     const stride = e.moving ? Math.sin(e.phase) * 0.58 : 0;
     rig.leftLeg.rotation.z = stride;
@@ -2932,16 +3360,20 @@ export function syncEnemyRigs(
     rig.torso.position.y =
       0.64 * e.sc + (e.moving ? Math.abs(Math.sin(e.phase)) * 0.08 : Math.sin(timeSec * 2 + e.id) * 0.02);
 
-    // Hit flash feedback
+    // Hit flash feedback (+ Boss Nemesis Phase 2 purple aura)
     const flash = e.hitFlash > 0 ? 1 : 0;
+    const nemesisRage = e.kind === 'boss_nemesis' && e.phaseStage === 2;
     for (let i = 0; i < rig.hitMaterials.length; i++) {
       const m = rig.hitMaterials[i];
       if (flash > 0) {
         m.emissive.setHex(0xffffff);
         m.emissiveIntensity = 0.85;
+      } else if (nemesisRage) {
+        m.emissive.setHex(0x661a99);
+        m.emissiveIntensity = 0.45;
       } else {
         m.emissive.copy(rig.baseEmissives[i]);
-        m.emissiveIntensity = 0;
+        m.emissiveIntensity = rig.baseEmissives[i].getHex() !== 0 ? 1.1 : 0;
       }
     }
 

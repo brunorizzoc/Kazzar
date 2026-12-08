@@ -6,8 +6,10 @@ import type {
   Bullet,
   GameState,
   Grenade,
+  HazardZone,
   HudSnapshot,
   LevelConfig,
+  MissionObjectiveNode,
   Particle,
   PlayerState,
   RunStats,
@@ -100,6 +102,16 @@ export class KazzarGame {
   private bossSpawned = false;
   private bossClearTimer = 0;
   private commonEnemiesKilledInSector = 0;
+  private hazards: HazardZone[] = [];
+  private nextHazardId = 1;
+  private nextDynamicEnemyId = 5000;
+  private frostSlowTimer = 0;
+  private acidTickTimer = 0;
+  private playerStealthed = false;
+  private playerChilled = false;
+  private flashlightOn = true;
+  private holdoutStarted = false;
+  private holdoutSpawnTimer = 0;
   private lastSnapshot: HudSnapshot | null = null;
   private onShowLore?: (
     loreId: string,
@@ -161,6 +173,7 @@ export class KazzarGame {
       onGrenade: () => this.throwGrenade(),
       onRotateMap: (dir) => this.rotateCamera(dir),
       onToggleScope: () => this.toggleSniperScope(),
+      onToggleFlashlight: () => this.toggleFlashlight(),
     });
 
     window.addEventListener('resize', this.handleResize);
@@ -461,6 +474,16 @@ export class KazzarGame {
     this.commonEnemiesKilledInSector = 0;
     this.bossSpawned = false;
     this.activeBoss = null;
+    this.hazards = [];
+    this.nextHazardId = 1;
+    this.nextDynamicEnemyId = 5000;
+    this.frostSlowTimer = 0;
+    this.acidTickTimer = 0;
+    this.playerStealthed = false;
+    this.playerChilled = false;
+    this.flashlightOn = Boolean(this.level.isNight);
+    this.holdoutStarted = false;
+    this.holdoutSpawnTimer = 0;
     this.cameraX = this.player.x;
     this.cameraY = this.player.y;
     this.cameraLeadX = 0;
@@ -581,6 +604,13 @@ export class KazzarGame {
     this.emitSnapshot();
   }
 
+  private toggleFlashlight(): void {
+    if (this.state !== 'PLAYING' || !this.level.isNight) return;
+    this.flashlightOn = !this.flashlightOn;
+    this.audio.play('ui');
+    this.emitSnapshot();
+  }
+
   private handleEscape(): void {
     this.audio.unlock();
     if (this.state === 'INTRO') {
@@ -622,6 +652,10 @@ export class KazzarGame {
         shambler: 0,
         shooter: 0,
         tank: 0,
+        runner: 0,
+        bloater: 0,
+        sniper: 0,
+        shield: 0,
       },
     };
   }
@@ -927,6 +961,26 @@ export class KazzarGame {
     });
     if (collected) return;
 
+    // 1b. Activate interactive mission objective (radio, turbine, relay, floodgate)
+    for (const obj of this.world.objectives) {
+      if (obj.completed || obj.kind === 'nest') continue;
+      if (Math.hypot(p.x - obj.x, p.y - obj.y) < obj.r + 36) {
+        obj.completed = true;
+        this.audio.play('win');
+        this.spawnBurst(obj.x, obj.y, 26, 20, '#6ae062');
+        const doneCount = this.world.objectives.filter((o) => o.completed).length;
+        const totalCount = this.world.objectives.length;
+        if (doneCount >= totalCount) {
+          this.onNotify?.(`Todos os objetivos concluídos (${doneCount}/${totalCount})!`);
+        } else {
+          this.onNotify?.(`${obj.label} concluído (${doneCount}/${totalCount})`);
+        }
+        this.checkImmediateSectorClear();
+        this.emitSnapshot();
+        return;
+      }
+    }
+
     // 2. Search nearby crate for supplies
     for (const o of this.world.obstacles) {
       if (o.type !== 'crate') continue;
@@ -1095,6 +1149,8 @@ export class KazzarGame {
       aimPreview: this.aimPreview,
       firstPersonPitch: this.firstPersonPitch,
       sniperScoped: this.sniperScoped,
+      hazards: this.hazards,
+      flashlightOn: this.flashlightOn,
     });
 
     if (this.state === 'PLAYING') {
@@ -1122,6 +1178,38 @@ export class KazzarGame {
 
     const p = this.player;
     p.grenadeCooldown = Math.max(0, p.grenadeCooldown - dt);
+    this.frostSlowTimer = Math.max(0, this.frostSlowTimer - dt);
+
+    // Cornfield crouch stealth (Setor 01) & Arctic hydro chill / campfire warmth (Setor 03)
+    const CORN_CENTERS: ReadonlyArray<readonly [number, number]> = [
+      [560, 2040],
+      [1420, 2040],
+      [1260, 910],
+    ];
+    this.playerStealthed =
+      Boolean(this.level.cornStealth) &&
+      p.crouching &&
+      CORN_CENTERS.some(([cx, cy]) => Math.hypot(p.x - cx, p.y - cy) < 88);
+
+    const nearWarmFire = this.world.fires.some((f) => Math.hypot(p.x - f.x, p.y - f.y) < 135);
+    this.playerChilled =
+      Boolean(this.level.ambientCold) &&
+      !nearWarmFire &&
+      Math.abs(p.y - this.world.streamY) < this.world.streamHalfW + 175;
+    const staminaRegenMult = this.level.ambientCold
+      ? nearWarmFire
+        ? 1.35
+        : this.playerChilled
+          ? 0.55
+          : 1.0
+      : 1.0;
+
+    for (const obj of this.world.objectives) {
+      if (obj.hitFlash && obj.hitFlash > 0) {
+        obj.hitFlash = Math.max(0, obj.hitFlash - dt);
+      }
+    }
+
     const move = this.input.getMoveVector(this.renderer.firstPerson);
 
     const prevJumpZ = p.jumpZ;
@@ -1182,7 +1270,8 @@ export class KazzarGame {
       moveWorldAng = Math.atan2(wy, wx);
       const canSprint = move.sprinting && p.stamina > 0 && !p.tired && !p.crouching;
       p.sprinting = canSprint;
-      const baseSpeed = canSprint ? 285 : p.crouching ? 118 : 175;
+      const frostMult = this.frostSlowTimer > 0 ? 0.68 : 1.0;
+      const baseSpeed = (canSprint ? 285 : p.crouching ? 118 : 175) * frostMult;
       p.x += (wx / len) * baseSpeed * dt;
       p.y += (wy / len) * baseSpeed * dt;
       p.moving = true;
@@ -1202,7 +1291,7 @@ export class KazzarGame {
 
     if (!p.sprinting || !p.moving) {
       p.sprinting = false;
-      p.stamina = Math.min(p.maxStamina, p.stamina + 16 * dt);
+      p.stamina = Math.min(p.maxStamina, p.stamina + 16 * staminaRegenMult * dt);
       if (p.tired && p.stamina > 25) p.tired = false;
     }
 
@@ -1608,6 +1697,7 @@ export class KazzarGame {
 
     this.updateBullets(dt);
     this.updateGrenades(dt);
+    this.updateHazards(dt);
     this.updateEnemies(dt);
     this.updateFauna(dt);
     this.updateParticles(dt);
@@ -1737,6 +1827,9 @@ export class KazzarGame {
           const pMinZ = p.jumpZ - 4;
           if (localZ === undefined || (localZ >= pMinZ && localZ <= pMaxZ)) {
             b.life = 0;
+            if (b.frostSlowSec && b.frostSlowSec > 0) {
+              this.frostSlowTimer = Math.max(this.frostSlowTimer, b.frostSlowSec);
+            }
             this.damagePlayer(b.damage, 6, 0.3);
           }
         }
@@ -1755,6 +1848,13 @@ export class KazzarGame {
             this.spawnBurst(b.x, b.y, groundAtB + 2, 4, '#c9c2a0', true);
             break;
           }
+        }
+        if (
+          (b.z === undefined || b.z <= groundAtB + 42) &&
+          this.tryHitObjectiveNest(b.x, b.y, b.damage)
+        ) {
+          b.life = 0;
+          break;
         }
         if (
           (b.z === undefined || b.z <= groundAtB + 42) &&
@@ -1788,6 +1888,28 @@ export class KazzarGame {
             const isHeadshot =
               b.headshotTargetId === e.id ||
               (localZ !== undefined && localZ >= headMinZ);
+
+            // Riot shield frontal deflection (headshots or flanking shots bypass shield)
+            if (e.kind === 'shield' && !isHeadshot) {
+              const incomingAng = Math.atan2(b.y - e.y, b.x - e.x);
+              const shieldDiff = Math.abs(this.normalizeAngleDiff(incomingAng, e.ang));
+              if (shieldDiff < 1.05) {
+                const chipDmg = Math.max(0.18, b.damage * 0.1);
+                e.hp -= chipDmg;
+                e.alerted = true;
+                b.life = 0;
+                this.stats.hitsLanded++;
+                this.stats.damageDealt += chipDmg;
+                const burstZ = b.z !== undefined ? Math.max(groundAtB + 6, b.z) : 18;
+                this.spawnBurst(b.x, b.y, burstZ, 6, '#ffd966', b.z !== undefined);
+                this.audio.play('tink', { spatial: { x: e.x, y: e.y, family: 'impact' } });
+                if (e.hp <= 0) {
+                  this.handleEnemyKilled(e.x, e.y, e.r, e.kind);
+                }
+                break;
+              }
+            }
+
             const dmgMult = isHeadshot ? (b.headshotMult ?? 1.75) : 1;
             const actualDmg = b.damage * dmgMult;
             e.hp -= actualDmg;
@@ -1950,6 +2072,112 @@ export class KazzarGame {
     return false;
   }
 
+  private areAllObjectivesCompleted(): boolean {
+    return this.world.objectives.length === 0 || this.world.objectives.every((o) => o.completed);
+  }
+
+  private checkImmediateSectorClear(): void {
+    if (this.sectorCleared) return;
+    if (!this.areAllObjectivesCompleted()) return;
+    if (this.level.hasBoss) {
+      if (this.bossSpawned && !this.activeBoss && this.world.enemies.length === 0) {
+        this.sectorCleared = true;
+        this.audio.play('win');
+        this.onNotify?.('Setor liberado! Dirija-se à zona de extração.');
+      }
+    } else if (this.world.enemies.length === 0) {
+      this.sectorCleared = true;
+      this.audio.play('win');
+      this.onNotify?.('Setor liberado! Dirija-se à zona de extração.');
+    }
+  }
+
+  private completeNestObjective(obj: MissionObjectiveNode): void {
+    if (obj.completed) return;
+    obj.completed = true;
+    obj.hp = 0;
+    this.audio.play('explosion', { spatial: { x: obj.x, y: obj.y, family: 'explosion' } });
+    this.spawnBurst(obj.x, obj.y, 22, 24, '#92e854');
+    this.spawnBurst(obj.x, obj.y, 16, 14, '#df4b24');
+    this.world.pickups.push({
+      id: this.nextPickupId++,
+      x: obj.x,
+      y: obj.y,
+      kind: Math.random() < 0.5 ? 'medkit' : 'ammo',
+      amount: 25,
+    });
+    const done = this.world.objectives.filter((o) => o.completed).length;
+    const total = this.world.objectives.length;
+    if (done >= total) {
+      this.onNotify?.(`Todos os ninhos biológicos destruídos (${done}/${total})!`);
+    } else {
+      this.onNotify?.(`Ninho destruído! (${done}/${total})`);
+    }
+    this.checkImmediateSectorClear();
+    this.emitSnapshot();
+  }
+
+  private tryHitObjectiveNest(bx: number, by: number, dmg: number): boolean {
+    for (const obj of this.world.objectives) {
+      if (obj.kind !== 'nest' || obj.completed) continue;
+      if (Math.hypot(bx - obj.x, by - obj.y) <= obj.r + 5) {
+        obj.hp = Math.max(0, (obj.hp ?? 24) - dmg);
+        obj.hitFlash = 0.14;
+        this.spawnBurst(bx, by, 14, 5, '#92e854');
+        this.audio.playConfirm('hit');
+        if (obj.hp <= 0) {
+          this.completeNestObjective(obj);
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private updateHazards(dt: number): void {
+    const p = this.player;
+    this.acidTickTimer = Math.max(0, this.acidTickTimer - dt);
+    for (const h of this.hazards) {
+      h.timer -= dt;
+      if (h.kind === 'mortar') {
+        if (h.timer <= 0 && !h.detonated) {
+          h.detonated = true;
+          this.audio.play('explosion', { spatial: { x: h.x, y: h.y, family: 'explosion' } });
+          this.shake = Math.max(this.shake, 11);
+          this.spawnBurst(h.x, h.y, 16, 22, '#ff7a30');
+          this.spawnBurst(h.x, h.y, 24, 12, '#4c4640');
+          const dp = Math.hypot(p.x - h.x, p.y - h.y);
+          if (dp < h.radius) {
+            const pDmg = Math.round(26 * (1 - (dp / h.radius) * 0.45));
+            if (pDmg > 0) this.damagePlayer(pDmg, 10, 0.34);
+          }
+          for (const e of this.world.enemies) {
+            if (e.hp <= 0 || e.isBoss) continue;
+            if (Math.hypot(e.x - h.x, e.y - h.y) < h.radius) {
+              e.hp -= 12;
+              e.hitFlash = 0.14;
+              if (e.hp <= 0) {
+                this.handleEnemyKilled(e.x, e.y, e.r, e.kind);
+              }
+            }
+          }
+        }
+      } else if (h.kind === 'acid' && h.timer > 0) {
+        if (
+          Math.hypot(p.x - h.x, p.y - h.y) < h.radius &&
+          p.jumpZ < 10 &&
+          this.acidTickTimer <= 0
+        ) {
+          this.acidTickTimer = 0.45;
+          this.damagePlayer(6, 3, 0.16);
+        }
+      }
+    }
+    this.hazards = this.hazards.filter(
+      (h) => (h.kind === 'mortar' ? !h.detonated : h.timer > 0),
+    );
+  }
+
   private triggerExplosion(x: number, y: number, radius: number, damage: number): void {
     this.stats.explosionsTriggered++;
     this.audio.play('explosion', {
@@ -1959,6 +2187,19 @@ export class KazzarGame {
     this.spawnBurst(x, y, 16, 26, '#ff9830');
     this.spawnBurst(x, y, 22, 16, '#df4b24');
     this.spawnBurst(x, y, 26, 14, '#44423f');
+
+    for (const obj of this.world.objectives) {
+      if (obj.kind !== 'nest' || obj.completed) continue;
+      const d = Math.hypot(obj.x - x, obj.y - y);
+      if (d < radius + obj.r) {
+        const dmg = Math.round(damage * (1 - (d / (radius + obj.r)) * 0.45));
+        obj.hp = Math.max(0, (obj.hp ?? 24) - dmg);
+        obj.hitFlash = 0.16;
+        if (obj.hp <= 0) {
+          this.completeNestObjective(obj);
+        }
+      }
+    }
 
     for (const e of this.world.enemies) {
       if (e.hp <= 0) continue;
@@ -2038,7 +2279,7 @@ export class KazzarGame {
       rot: rnd(0, Math.PI * 2),
     });
     if (this.blood.length > 70) this.blood.shift();
-    this.spawnBurst(ex, ey, 20, 14, '#8a2a22');
+    this.spawnBurst(ex, ey, 20, 14, kind === 'bloater' ? '#8ef052' : '#8a2a22');
     this.audio.playConfirm('kill');
     this.audio.play('die', {
       spatial: {
@@ -2054,6 +2295,31 @@ export class KazzarGame {
         occluded: !this.hasLineOfSightToTarget(ex, ey),
       },
     });
+
+    // Bloater toxic acid-spore detonation on death
+    if (kind === 'bloater') {
+      const blastRad = 135;
+      this.audio.play('explosion', { spatial: { x: ex, y: ey, family: 'explosion' } });
+      this.shake = Math.max(this.shake, 9);
+      this.spawnBurst(ex, ey, 18, 22, '#8ef052');
+      this.spawnBurst(ex, ey, 24, 14, '#4ea628');
+      const dp = Math.hypot(this.player.x - ex, this.player.y - ey);
+      if (dp < blastRad) {
+        const dmg = Math.round(24 * (1 - dp / (blastRad * 1.4)));
+        if (dmg > 0) this.damagePlayer(dmg, 9, 0.32);
+      }
+      for (const other of this.world.enemies) {
+        if (other.hp <= 0) continue;
+        if (Math.hypot(other.x - ex, other.y - ey) < 125) {
+          other.hp -= 3.5;
+          other.hitFlash = 0.14;
+          if (other.hp <= 0) {
+            this.handleEnemyKilled(other.x, other.y, other.r, other.kind);
+          }
+        }
+      }
+    }
+
     if (Math.random() < 0.4) {
       this.world.pickups.push({
         id: this.nextPickupId++,
@@ -2074,12 +2340,16 @@ export class KazzarGame {
         kind === 'boss_nemesis';
       if (isBossKill) {
         this.activeBoss = null;
-        this.sectorCleared = true;
         this.audio.play('win');
         this.shake = 0.65;
         this.spawnBurst(ex, ey, 35, 45, '#ff3b30');
         this.spawnBurst(ex, ey, 35, 35, '#ffcc00');
-        this.onNotify?.('Chefe aniquilado! Dirija-se à zona de extração para finalizar a fase.');
+        if (this.areAllObjectivesCompleted()) {
+          this.sectorCleared = true;
+          this.onNotify?.('Chefe aniquilado! Dirija-se à zona de extração para finalizar a fase.');
+        } else {
+          this.onNotify?.('Chefe aniquilado! Conclua os objetivos restantes para liberar a extração.');
+        }
       } else {
         this.commonEnemiesKilledInSector++;
         const triggerKills = this.level.bossSpawnKillCount ?? this.level.enemyCount;
@@ -2158,6 +2428,227 @@ export class KazzarGame {
     });
   }
 
+  private spawnReinforcementEnemy(kind: EnemyKind, x: number, y: number): void {
+    const def = ENEMY_DEFS[kind] ?? ENEMY_DEFS.shambler;
+    const hpMult = this.level.enemyHpMult ?? 1;
+    const speedMult = this.level.enemySpeedMult ?? 1;
+    const scaleMult = this.level.enemyScaleMult ?? 1;
+    const sc = def.scale * scaleMult;
+    const enemy: EnemyInstance = {
+      id: this.nextDynamicEnemyId++,
+      kind,
+      x,
+      y,
+      r: def.radius * scaleMult,
+      sc,
+      hp: Math.max(1, Math.round(def.maxHp * hpMult)),
+      maxHp: Math.max(1, Math.round(def.maxHp * hpMult)),
+      speed: rnd(def.speedRange[0], def.speedRange[1]) * speedMult,
+      detectRadius: def.detectRadius * 1.4,
+      alerted: true,
+      hasGrowled: false,
+      attackCooldown: 0,
+      fireCooldown: rnd(0.5, 1.3),
+      hitFlash: 0,
+      ang: Math.atan2(this.player.y - y, this.player.x - x),
+      wanderTimer: 0,
+      wanderAngle: 0,
+      wandering: false,
+      phase: 0,
+      moving: false,
+      flankSide: Math.random() < 0.5 ? 1 : -1,
+      flankPhase: rnd(0, Math.PI * 2),
+      unstuckTimer: 0,
+      unstuckAngle: 0,
+      stuckCheckX: x,
+      stuckCheckY: y,
+      stuckElapsed: 0,
+      losClear: false,
+    };
+    this.world.enemies.push(enemy);
+    this.enemiesTotal++;
+  }
+
+  private updateBossAbility(e: EnemyInstance, dist: number, dt: number): void {
+    if (!e.isBoss || !e.alerted) return;
+    const p = this.player;
+
+    if (e.kind === 'boss_alfa') {
+      if (e.dashTimer && e.dashTimer > 0) {
+        e.dashTimer = Math.max(0, e.dashTimer - dt);
+        // Smash destructible cover (crates, fences, barrels) in dash path
+        let navDirty = false;
+        for (let i = this.world.obstacles.length - 1; i >= 0; i--) {
+          const o = this.world.obstacles[i];
+          if (o.type === 'crate' || o.type === 'fence') {
+            if (Math.hypot(e.x - o.x, e.y - o.y) < e.r + Math.max(o.hw, o.hd) + 12) {
+              this.spawnBurst(o.x, o.y, 18, 12, '#8b6a46');
+              this.audio.play('tink', { spatial: { x: o.x, y: o.y, family: 'impact' } });
+              this.world.obstacles.splice(i, 1);
+              navDirty = true;
+            }
+          } else if (o.type === 'barrel' && !o.destroyed) {
+            if (Math.hypot(e.x - o.x, e.y - o.y) < e.r + o.r + 12) {
+              o.destroyed = true;
+              navDirty = true;
+              if (o.explosive) this.triggerExplosion(o.x, o.y, 145, 95);
+            }
+          }
+        }
+        if (navDirty) this.navField.rebuildWalkability(this.world);
+        if (dist < p.r + e.r + 8 && e.attackCooldown <= 0) {
+          e.attackCooldown = 0.65;
+          this.damagePlayer(26, 11, 0.38);
+        }
+        return;
+      }
+
+      if (e.telegraphTimer && e.telegraphTimer > 0) {
+        e.telegraphTimer = Math.max(0, e.telegraphTimer - dt);
+        if (e.telegraphTimer <= 0) {
+          e.dashTimer = 0.44;
+          e.dashAng = e.telegraphAng ?? Math.atan2(p.y - e.y, p.x - e.x);
+          this.audio.play('boss_roar', { spatial: { x: e.x, y: e.y, family: 'boss' } });
+        }
+        return;
+      }
+
+      e.abilityCooldown = (e.abilityCooldown ?? 4.2) - dt;
+      if (e.abilityCooldown <= 0 && e.losClear && dist < 430 && dist > 85) {
+        e.abilityCooldown = 5.4;
+        e.telegraphTimer = 0.85;
+        e.telegraphAng = Math.atan2(p.y - e.y, p.x - e.x);
+      }
+      return;
+    }
+
+    if (e.kind === 'boss_beta') {
+      e.abilityCooldown = (e.abilityCooldown ?? 3.2) - dt;
+      if (e.abilityCooldown <= 0 && e.losClear && dist < 590) {
+        e.abilityCooldown = 3.8;
+        const baseAng = Math.atan2(p.y - e.y, p.x - e.x);
+        const projSpeed = 460;
+        const eGroundZ = this.world.hasRelief ? getTerrainHeight(this.world, e.x, e.y) : 0;
+        const pGroundZ = this.world.hasRelief ? getTerrainHeight(this.world, p.x, p.y) : 0;
+        const startZ = eGroundZ + 22;
+        const targetZ = pGroundZ + (p.crouching ? 12 : 18) + p.jumpZ;
+        const pitch = this.world.hasRelief
+          ? Math.max(-0.6, Math.min(0.6, Math.atan2(targetZ - startZ, Math.max(40, dist))))
+          : 0;
+        const cosP = Math.cos(pitch);
+        const sinP = Math.sin(pitch);
+
+        for (const offset of [-0.24, 0, 0.24]) {
+          const ang = baseAng + offset;
+          this.bullets.push({
+            x: e.x + Math.cos(ang) * cosP * 24,
+            y: e.y + Math.sin(ang) * cosP * 24,
+            z: this.world.hasRelief ? startZ + sinP * 24 : undefined,
+            vx: Math.cos(ang) * cosP * projSpeed,
+            vy: Math.sin(ang) * cosP * projSpeed,
+            vz: this.world.hasRelief ? sinP * projSpeed : undefined,
+            life: 1.5,
+            maxLife: 1.5,
+            damage: 14,
+            fromEnemy: true,
+            color: '#5ee6ff',
+            frostSlowSec: 2.8,
+          });
+        }
+        this.audio.play('efire', { spatial: { x: e.x, y: e.y, family: 'boss' } });
+      }
+      return;
+    }
+
+    if (e.kind === 'boss_omega') {
+      if (!e.summonTriggered && e.hp <= e.maxHp * 0.65) {
+        e.summonTriggered = true;
+        this.audio.play('boss_roar', { spatial: { x: e.x, y: e.y, family: 'boss' } });
+        this.onNotify?.('⚠ Alvo Ômega convocou lobos mutantes!');
+        for (const sign of [-1, 1]) {
+          const sx = Math.max(60, Math.min(this.level.worldSize - 60, e.x + sign * 85));
+          const sy = Math.max(60, Math.min(this.level.worldSize - 60, e.y + 45));
+          this.world.fauna.push({
+            id: this.nextDynamicEnemyId++,
+            kind: 'lobo',
+            x: sx,
+            y: sy,
+            r: 13,
+            hp: 10,
+            maxHp: 10,
+            speed: 148,
+            ang: Math.atan2(p.y - sy, p.x - sx),
+            phase: 0,
+            moving: false,
+            hostile: true,
+            alerted: true,
+            wanderAng: 0,
+            wanderTimer: 0,
+            fleeTimer: 0,
+            attackCooldown: 0,
+            hitFlash: 0,
+            scale: 1.0,
+            seed: this.nextDynamicEnemyId * 37,
+          });
+        }
+      }
+
+      e.abilityCooldown = (e.abilityCooldown ?? 3.6) - dt;
+      if (e.abilityCooldown <= 0 && dist < 740) {
+        e.abilityCooldown = 4.6;
+        for (let i = 0; i < 2; i++) {
+          const jx = i === 0 ? 0 : rnd(-95, 95);
+          const jy = i === 0 ? 0 : rnd(-95, 95);
+          this.hazards.push({
+            id: this.nextHazardId++,
+            kind: 'mortar',
+            x: Math.max(50, Math.min(this.level.worldSize - 50, p.x + jx)),
+            y: Math.max(50, Math.min(this.level.worldSize - 50, p.y + jy)),
+            radius: 85,
+            timer: 1.45,
+            maxTimer: 1.45,
+          });
+        }
+        this.audio.play('efire', { spatial: { x: e.x, y: e.y, family: 'boss' } });
+      }
+      return;
+    }
+
+    if (e.kind === 'boss_nemesis') {
+      if (e.phaseStage !== 2 && e.hp <= e.maxHp * 0.5) {
+        e.phaseStage = 2;
+        e.speed *= 1.18;
+        this.spawnBurst(e.x, e.y, 28, 30, '#c44dff');
+        this.audio.play('boss_roar', { spatial: { x: e.x, y: e.y, family: 'boss' } });
+        this.onNotify?.('⚠ ALVO NÊMESIS: FASE 2 — FÚRIA TÓXICA E REFORÇOS!');
+        const ww = this.level.worldSize;
+        this.spawnReinforcementEnemy('runner', Math.max(70, Math.min(ww - 70, e.x - 90)), Math.max(70, Math.min(ww - 70, e.y + 70)));
+        this.spawnReinforcementEnemy('shield', Math.max(70, Math.min(ww - 70, e.x + 90)), Math.max(70, Math.min(ww - 70, e.y + 70)));
+      }
+
+      e.abilityCooldown = (e.abilityCooldown ?? 3.4) - dt;
+      if (e.abilityCooldown <= 0 && dist < 720) {
+        const phase2 = e.phaseStage === 2;
+        e.abilityCooldown = phase2 ? 3.1 : 4.5;
+        const poolCount = phase2 ? 2 : 1;
+        for (let i = 0; i < poolCount; i++) {
+          const jx = i === 0 ? 0 : rnd(-110, 110);
+          const jy = i === 0 ? 0 : rnd(-110, 110);
+          this.hazards.push({
+            id: this.nextHazardId++,
+            kind: 'acid',
+            x: Math.max(50, Math.min(this.level.worldSize - 50, p.x + jx)),
+            y: Math.max(50, Math.min(this.level.worldSize - 50, p.y + jy)),
+            radius: 78,
+            timer: 6.5,
+            maxTimer: 6.5,
+          });
+        }
+        this.audio.play('efire', { spatial: { x: e.x, y: e.y, family: 'boss' } });
+      }
+    }
+  }
+
   private updateEnemies(dt: number): void {
     const p = this.player;
     this.growlTimer -= dt;
@@ -2185,6 +2676,7 @@ export class KazzarGame {
             },
           });
         },
+        { playerStealthed: this.playerStealthed },
       );
 
       e.x += Math.cos(steering.moveAngle) * steering.speed * dt;
@@ -2204,12 +2696,21 @@ export class KazzarGame {
         });
       }
 
+      if (e.isBoss) {
+        this.updateBossAbility(e, dist, dt);
+      }
+
       if (steering.shouldFire) {
         e.fireCooldown -= dt;
+        if (e.kind === 'sniper') {
+          e.snipeLockTimer = e.fireCooldown <= 0.9 && e.fireCooldown > 0 ? e.fireCooldown : 0;
+        }
         if (e.fireCooldown <= 0) {
+          e.snipeLockTimer = 0;
           const [minCd, maxCd] = def.fireCooldownRange ?? [1.4, 2.2];
           e.fireCooldown = rnd(minCd, maxCd);
-          const ang = e.ang + rnd(-0.08, 0.08);
+          const jitter = e.kind === 'sniper' ? 0.02 : 0.08;
+          const ang = e.ang + rnd(-jitter, jitter);
           const projSpeed = def.projectileSpeed ?? 480;
           if (this.world.hasRelief) {
             const eGroundZ = getTerrainHeight(this.world, e.x, e.y);
@@ -2227,11 +2728,11 @@ export class KazzarGame {
               vx: Math.cos(ang) * cosP * projSpeed,
               vy: Math.sin(ang) * cosP * projSpeed,
               vz: sinP * projSpeed,
-              life: 1.4,
-              maxLife: 1.4,
+              life: 1.5,
+              maxLife: 1.5,
               damage: def.projectileDamage ?? 8,
               fromEnemy: true,
-              color: '#ff6a4a',
+              color: e.kind === 'sniper' ? '#ff3838' : '#ff6a4a',
             });
           } else {
             this.bullets.push({
@@ -2239,11 +2740,11 @@ export class KazzarGame {
               y: e.y + Math.sin(ang) * 20,
               vx: Math.cos(ang) * projSpeed,
               vy: Math.sin(ang) * projSpeed,
-              life: 1.4,
-              maxLife: 1.4,
+              life: 1.5,
+              maxLife: 1.5,
               damage: def.projectileDamage ?? 8,
               fromEnemy: true,
-              color: '#ff6a4a',
+              color: e.kind === 'sniper' ? '#ff3838' : '#ff6a4a',
             });
           }
           this.audio.play('efire', {
@@ -2255,6 +2756,8 @@ export class KazzarGame {
             },
           });
         }
+      } else if (e.kind === 'sniper') {
+        e.snipeLockTimer = 0;
       }
 
       // Soft separation between enemies
@@ -2448,23 +2951,38 @@ export class KazzarGame {
   private updateInteractionPrompt(): void {
     const p = this.player;
     let prompt = '';
-    for (const o of this.world.obstacles) {
-      if (o.type !== 'crate') continue;
-      const key = `${Math.round(o.x)}_${Math.round(o.y)}`;
-      if (this.searchedCrates.has(key)) continue;
-      if (Math.hypot(p.x - o.x, p.y - o.y) < Math.max(o.hw, o.hd) + 34) {
-        prompt = '[F] Vasculhar caixa';
+    for (const k of this.world.pickups) {
+      if (Math.hypot(k.x - p.x, k.y - p.y) < 54) {
+        if (k.kind === 'weapon' && k.weaponId) {
+          prompt = `[F] Equipar ${WEAPONS[k.weaponId].name}`;
+        } else {
+          prompt = k.kind === 'ammo' ? '[F] Coletar munição' : '[F] Usar kit médico';
+        }
         break;
       }
     }
     if (!prompt) {
-      for (const k of this.world.pickups) {
-        if (Math.hypot(k.x - p.x, k.y - p.y) < 54) {
-          if (k.kind === 'weapon' && k.weaponId) {
-            prompt = `[F] Equipar ${WEAPONS[k.weaponId].name}`;
-          } else {
-            prompt = k.kind === 'ammo' ? '[F] Coletar munição' : '[F] Usar kit médico';
-          }
+      for (const obj of this.world.objectives) {
+        if (obj.completed || obj.kind === 'nest') continue;
+        if (Math.hypot(p.x - obj.x, p.y - obj.y) < obj.r + 36) {
+          const verb =
+            obj.kind === 'turbine'
+              ? 'Sabotar'
+              : obj.kind === 'floodgate'
+                ? 'Destravar'
+                : 'Ativar';
+          prompt = `[F] ${verb} ${obj.label}`;
+          break;
+        }
+      }
+    }
+    if (!prompt) {
+      for (const o of this.world.obstacles) {
+        if (o.type !== 'crate') continue;
+        const key = `${Math.round(o.x)}_${Math.round(o.y)}`;
+        if (this.searchedCrates.has(key)) continue;
+        if (Math.hypot(p.x - o.x, p.y - o.y) < Math.max(o.hw, o.hd) + 34) {
+          prompt = '[F] Vasculhar caixa';
           break;
         }
       }
@@ -2472,6 +2990,7 @@ export class KazzarGame {
     if (
       !prompt &&
       this.sectorCleared &&
+      !this.level.extractionHoldoutSeconds &&
       Math.hypot(p.x - this.level.extraction.x, p.y - this.level.extraction.y) <
         this.level.extractionRadius
     ) {
@@ -2480,10 +2999,27 @@ export class KazzarGame {
     this.interactionPrompt = prompt;
   }
 
+  private spawnHoldoutWave(): void {
+    const extX = this.level.extraction.x;
+    const extY = this.level.extraction.y;
+    const ww = this.level.worldSize;
+    const kinds: EnemyKind[] = ['runner', 'shambler', 'shooter'];
+    for (let i = 0; i < 3; i++) {
+      const ang = rnd(0, Math.PI * 2);
+      const dist = rnd(330, 460);
+      const sx = Math.max(70, Math.min(ww - 70, extX + Math.cos(ang) * dist));
+      const sy = Math.max(70, Math.min(ww - 70, extY + Math.sin(ang) * dist));
+      if (isPointBlocked(sx, sy, this.world.obstacles, undefined, this.world)) continue;
+      this.spawnReinforcementEnemy(kinds[i % kinds.length], sx, sy);
+    }
+  }
+
   private updateExtraction(dt: number): void {
-    if (!this.sectorCleared && this.world.enemies.length === 0) {
+    const objectivesDone = this.areAllObjectivesCompleted();
+    if (!this.sectorCleared && this.world.enemies.length === 0 && objectivesDone) {
       this.sectorCleared = true;
       this.audio.play('win');
+      this.onNotify?.('Setor limpo! Avance até a zona de extração.');
     }
 
     const dist = Math.hypot(
@@ -2491,6 +3027,22 @@ export class KazzarGame {
       this.player.y - this.level.extraction.y,
     );
     if (this.sectorCleared && dist < this.level.extractionRadius) {
+      if (this.level.extractionHoldoutSeconds) {
+        if (!this.holdoutStarted) {
+          this.holdoutStarted = true;
+          this.holdoutSpawnTimer = 1.6;
+          this.onNotify?.(`⚠ Defenda a extração por ${this.level.extractionHoldoutSeconds}s! Hordas noturnas a caminho!`);
+        }
+        this.holdoutSpawnTimer -= dt;
+        if (
+          this.holdoutSpawnTimer <= 0 &&
+          this.extractionTimer < this.level.extractionDuration - 3
+        ) {
+          this.holdoutSpawnTimer = 6.2;
+          this.spawnHoldoutWave();
+        }
+      }
+
       const prevSec = Math.floor(this.extractionTimer);
       this.extractionTimer += dt;
       if (Math.floor(this.extractionTimer) !== prevSec) {
@@ -2503,8 +3055,11 @@ export class KazzarGame {
           this.finishRun(true);
         }
       }
-    } else {
+    } else if (!this.holdoutStarted || !this.level.extractionHoldoutSeconds) {
       this.extractionTimer = Math.max(0, this.extractionTimer - dt * 2);
+    } else {
+      // Stepping out of Sector 05 holdout drains extraction bar slower so player can kite inside harbor
+      this.extractionTimer = Math.max(0, this.extractionTimer - dt * 0.6);
     }
   }
 
@@ -2696,6 +3251,19 @@ export class KazzarGame {
       stageIndex: this.level.stageIndex,
       firstPerson: this.renderer.firstPerson,
       sniperScoped: this.sniperScoped,
+      objectivesCompleted: this.world.objectives.filter((o) => o.completed).length,
+      objectivesTotal: this.world.objectives.length,
+      activeObjectiveLabel: this.world.objectives.find((o) => !o.completed)?.label,
+      holdoutRemaining:
+        this.level.extractionHoldoutSeconds && this.sectorCleared && this.holdoutStarted
+          ? Math.max(0, Math.ceil(this.level.extractionDuration - this.extractionTimer))
+          : undefined,
+      holdoutTotal: this.level.extractionHoldoutSeconds,
+      isNight: this.level.isNight,
+      flashlightOn: this.flashlightOn,
+      chilled: this.playerChilled,
+      stealthed: this.playerStealthed,
+      frostSlow: this.frostSlowTimer > 0,
       campaign: (() => {
         const savedLevel = getLevelById(this.campaignSave.currentLevelId);
         return {

@@ -561,6 +561,7 @@ export function computeEnemySteering(
   nav: NavField,
   growlCanPlay: boolean,
   onGrowl: () => void,
+  opts?: { playerStealthed?: boolean },
 ): EnemySteeringOutput {
   const def = ENEMY_DEFS[e.kind];
   const dx = player.x - e.x;
@@ -568,8 +569,29 @@ export function computeEnemySteering(
   const dist = Math.hypot(dx, dy);
   const directAng = Math.atan2(dy, dx);
 
-  // Alert check + local squad propagation
-  if (!e.alerted && dist < e.detectRadius * (player.sprinting ? 1.4 : 1)) {
+  // Boss charge dash or telegraph hold overrides regular AI
+  if (e.dashTimer && e.dashTimer > 0) {
+    const dashAng = e.dashAng ?? directAng;
+    return {
+      moveAngle: dashAng,
+      aimAngle: dashAng,
+      speed: e.speed * 3.15,
+      shouldFire: false,
+    };
+  }
+  if (e.telegraphTimer && e.telegraphTimer > 0) {
+    const lockAng = e.telegraphAng ?? directAng;
+    return {
+      moveAngle: lockAng,
+      aimAngle: lockAng,
+      speed: 0,
+      shouldFire: false,
+    };
+  }
+
+  // Alert check + local squad propagation (reduced radius when player is stealthed in cornfields)
+  const stealthMult = opts?.playerStealthed ? 0.42 : 1.0;
+  if (!e.alerted && dist < e.detectRadius * (player.sprinting ? 1.4 : 1) * stealthMult) {
     e.alerted = true;
     for (const ally of world.enemies) {
       if (!ally.alerted && Math.hypot(ally.x - e.x, ally.y - e.y) < 165) {
@@ -613,7 +635,27 @@ export function computeEnemySteering(
     const prefRange = def.preferredRange ?? 300;
     const rangedRange = def.rangedRange ?? 560;
 
-    if (e.losClear && dist < rangedRange) {
+    if (e.kind === 'sniper') {
+      if (e.snipeLockTimer && e.snipeLockTimer > 0 && e.losClear) {
+        // Plant feet to aim laser lock before firing
+        desiredAng = directAng;
+        desiredSpeed = e.speed * 0.12;
+      } else if (e.losClear && dist < rangedRange) {
+        if (dist < 260) {
+          desiredAng = directAng + Math.PI - e.flankSide * 0.48;
+          desiredSpeed = e.speed * 1.1;
+        } else if (dist <= prefRange + 75) {
+          desiredAng = directAng + e.flankSide * (Math.PI * 0.45);
+          desiredSpeed = e.speed * 0.45;
+        } else {
+          desiredAng = canWalkDirect ? directAng + e.flankSide * 0.25 : flowAng;
+          desiredSpeed = e.speed;
+        }
+      } else {
+        desiredAng = canWalkDirect ? directAng + e.flankSide * 0.25 : flowAng;
+        desiredSpeed = e.speed;
+      }
+    } else if (e.losClear && dist < rangedRange) {
       if (dist < 170) {
         // Too close: backpedal while strafing laterally
         desiredAng = directAng + Math.PI - e.flankSide * 0.72;
@@ -635,13 +677,25 @@ export function computeEnemySteering(
       desiredSpeed = e.speed;
     }
   } else {
-    // Melee infected (shambler & tank)
+    // Melee infected (shambler, runner, bloater, shield, tank)
     if (canWalkDirect) {
-      // Curve around flanks when mid-range, then converge tightly when close
-      const flankStrength = e.kind === 'tank' ? 0.18 : 0.56;
-      const weight =
-        dist < 68 ? 0 : Math.min(1, (dist - 68) / 180) * flankStrength;
-      desiredAng = directAng + e.flankSide * weight;
+      if (e.kind === 'runner') {
+        const zig = Math.sin(e.flankPhase * 3.4) * 0.52;
+        const weight = dist < 70 ? 0 : Math.min(1, (dist - 70) / 140);
+        desiredAng = directAng + zig * weight;
+      } else {
+        const flankStrength =
+          e.kind === 'shield'
+            ? 0.06
+            : e.kind === 'bloater'
+              ? 0.14
+              : e.kind === 'tank'
+                ? 0.18
+                : 0.56;
+        const weight =
+          dist < 68 ? 0 : Math.min(1, (dist - 68) / 180) * flankStrength;
+        desiredAng = directAng + e.flankSide * weight;
+      }
     } else {
       desiredAng = flowAng;
     }
@@ -678,9 +732,14 @@ export function computeEnemySteering(
     e.losClear &&
     dist < (def.rangedRange ?? 540);
 
+  const aimAngle =
+    (def.hasWeapon && e.losClear) || (e.kind === 'shield' && dist < 480)
+      ? directAng
+      : moveAngle;
+
   return {
     moveAngle,
-    aimAngle: def.hasWeapon && e.losClear ? directAng : moveAngle,
+    aimAngle,
     speed: desiredSpeed,
     shouldFire,
   };
