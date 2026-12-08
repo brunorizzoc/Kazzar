@@ -97,7 +97,7 @@
 
     <div id="prog" hidden><div id="pf"></div></div>
     <div id="fps-readout" class="fps-readout tabular" hidden>60 FPS</div>
-    <div id="help" hidden>WASD mover · Shift correr · Espaço pular · C agachar · F interagir · Tab mochila · L lanterna · G granada · Botão Dir. mira sniper · Q/E câmera · R recarregar · 0 Visão 1ª/3ª · ESC menu</div>
+    <div id="help" hidden>WASD mover · Shift correr · Espaço pular · C agachar · F interagir/baús · Tab mochila · 0 Visão 1ª/3ª pessoa · Mouse mirar/atirar · Botão Dir. mira sniper · G granada · L lanterna · Q/E câmera · R recarregar · 1-4 armas · ESC menu</div>
 
 
     <!-- Mobile Touch Controls (Left: Movement Joystick · Right: Aim/Fire & Action Buttons) -->
@@ -416,7 +416,7 @@
           </nav>
 
           <div class="controls-note controls-note--left">
-            WASD mover · Shift correr · Espaço pular · C agachar · F interagir · Tab mochila · G granada · Q/E girar mapa · R recarregar · 1-4 trocar arma · M som · ESC menu
+            WASD mover · Shift correr · Espaço pular · C agachar · F interagir/baús · Tab mochila · 0 Visão 1ª/3ª pessoa · Mouse mirar/atirar · Botão Dir. mira sniper · G granada · L lanterna · Q/E girar mapa · R recarregar · 1-4 armas · M som · ESC menu
           </div>
         </div>
 
@@ -595,47 +595,71 @@
               <div class="controls-guide-list">
                 <div class="control-guide-row">
                   <span class="control-key"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
-                  <span class="control-action">Mover personagem</span>
+                  <span class="control-action">Mover operador</span>
                 </div>
                 <div class="control-guide-row">
                   <span class="control-key"><kbd>Shift</kbd></span>
-                  <span class="control-action">Correr (consome vigor)</span>
+                  <span class="control-action">Correr em disparada (consome fôlego)</span>
                 </div>
                 <div class="control-guide-row">
                   <span class="control-key"><kbd>Espaço</kbd></span>
-                  <span class="control-action">Pular</span>
+                  <span class="control-action">Pular obstáculos e trincheiras</span>
                 </div>
                 <div class="control-guide-row">
                   <span class="control-key"><kbd>C</kbd></span>
-                  <span class="control-action">Agachar / Levantar</span>
+                  <span class="control-action">Agachar / Levantar (reduz recoil e silhueta)</span>
                 </div>
                 <div class="control-guide-row">
-                  <span class="control-key"><kbd>F</kbd> · <kbd>L</kbd></span>
-                  <span class="control-action">Interagir / Ligar lanterna (noturno)</span>
+                  <span class="control-key"><kbd>F</kbd></span>
+                  <span class="control-action">Interagir / Coletar itens e abrir baús</span>
                 </div>
                 <div class="control-guide-row">
                   <span class="control-key"><kbd>Tab</kbd></span>
-                  <span class="control-action">Abrir / Fechar Mochila</span>
+                  <span class="control-action">Abrir / Fechar Mochila e Equipamentos</span>
+                </div>
+                <div class="control-guide-row">
+                  <span class="control-key"><kbd>0</kbd></span>
+                  <span class="control-action">Alternar câmera 1ª pessoa (FPS) / 3ª pessoa tática</span>
+                </div>
+                <div class="control-guide-row">
+                  <span class="control-key"><kbd>Mouse Esq.</kbd></span>
+                  <span class="control-action">Mirar e disparar arma</span>
+                </div>
+                <div class="control-guide-row">
+                  <span class="control-key"><kbd>Botão Dir.</kbd></span>
+                  <span class="control-action">Mira óptica / telescópica da Sniper SR-7</span>
+                </div>
+                <div class="control-guide-row">
+                  <span class="control-key"><kbd>Scroll</kbd></span>
+                  <span class="control-action">Aproximar / Afastar zoom da câmera</span>
                 </div>
                 <div class="control-guide-row">
                   <span class="control-key"><kbd>G</kbd></span>
-                  <span class="control-action">Arremessar granada</span>
+                  <span class="control-action">Arremessar granada de fragmentação</span>
+                </div>
+                <div class="control-guide-row">
+                  <span class="control-key"><kbd>L</kbd></span>
+                  <span class="control-action">Ligar / Desligar lanterna tática (setores noturnos)</span>
                 </div>
                 <div class="control-guide-row">
                   <span class="control-key"><kbd>Q</kbd> / <kbd>E</kbd></span>
-                  <span class="control-action">Rotacionar câmera do mapa</span>
+                  <span class="control-action">Girar ângulo orbital da câmera</span>
                 </div>
                 <div class="control-guide-row">
-                  <span class="control-key"><kbd>Mouse</kbd> + <kbd>Scroll</kbd></span>
-                  <span class="control-action">Mirar, atirar e zoom</span>
+                  <span class="control-key"><kbd>R</kbd></span>
+                  <span class="control-action">Recarregar cartucho da arma</span>
                 </div>
                 <div class="control-guide-row">
-                  <span class="control-key"><kbd>R</kbd> · <kbd>1</kbd>-<kbd>4</kbd></span>
-                  <span class="control-action">Recarregar e trocar arma</span>
+                  <span class="control-key"><kbd>1</kbd> · <kbd>2</kbd> · <kbd>3</kbd> · <kbd>4</kbd></span>
+                  <span class="control-action">Trocar de arma (Pistola, Escopeta, Carabina, Sniper)</span>
                 </div>
                 <div class="control-guide-row">
-                  <span class="control-key"><kbd>M</kbd> · <kbd>ESC</kbd></span>
-                  <span class="control-action">Silenciar som e pausar</span>
+                  <span class="control-key"><kbd>M</kbd></span>
+                  <span class="control-action">Silenciar / Ativar áudio e efeitos</span>
+                </div>
+                <div class="control-guide-row">
+                  <span class="control-key"><kbd>ESC</kbd></span>
+                  <span class="control-action">Pausar jogo e abrir Menu de Operação</span>
                 </div>
               </div>
 

@@ -1462,6 +1462,8 @@ export class GameUiController {
           qtyEl.textContent = `${item.quantity}/${item.maxStack}`;
           media.append(img, qtyEl);
 
+          const textWrap = document.createElement('div');
+          textWrap.className = 'backpack-slot__text';
           const nameEl = document.createElement('span');
           nameEl.className = 'backpack-slot__name';
           nameEl.textContent = item.name;
@@ -1471,8 +1473,9 @@ export class GameUiController {
           subEl.textContent = item.equipSlot
             ? item.bonusLabel || item.categoryLabel
             : item.categoryLabel;
+          textWrap.append(nameEl, subEl);
 
-          slotEl.append(media, nameEl, subEl);
+          slotEl.append(media, textWrap);
           slotEl.addEventListener('click', () => {
             this.backpackSelection = { type: 'bag', index: i };
             this.syncBackpackOverlay(snap);
@@ -1480,7 +1483,7 @@ export class GameUiController {
         } else {
           slotEl.className = 'backpack-slot is-empty';
           slotEl.disabled = true;
-          slotEl.innerHTML = '<span class="backpack-slot__empty-label">Vazio</span>';
+          slotEl.innerHTML = `<span class="backpack-slot__empty-slot">0${i + 1}</span><span class="backpack-slot__empty-label">Vazio</span>`;
         }
         this.backpackGridEl.appendChild(slotEl);
       }
