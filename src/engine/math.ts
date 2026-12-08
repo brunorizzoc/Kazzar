@@ -175,6 +175,7 @@ export function isOnBridge(x: number, y: number, bridges: BridgeRect[]): boolean
 }
 
 function isObstacleClearedByJump(o: WorldObstacle, jumpZ: number, entity?: { x: number; y: number }): boolean {
+  if (o.noJumpOver) return false;
   if (jumpZ < 8) return false;
   if (o.type === 'building') {
     if (entity) {
@@ -194,7 +195,7 @@ function isObstacleClearedByJump(o: WorldObstacle, jumpZ: number, entity?: { x: 
     return !o.destroyed && jumpZ >= o.h - 8;
   }
   if (o.type === 'crate') {
-    return o.h <= 68 && jumpZ >= o.h - 9;
+    return Boolean(o.isLootCrate) && o.h <= 32 && jumpZ >= o.h - 9;
   }
   if (o.type === 'vehicle') {
     return !o.destroyed && jumpZ >= o.h - 9;

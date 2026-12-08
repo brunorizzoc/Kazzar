@@ -3208,6 +3208,39 @@ body.is-first-person #btn-touch-rot-right {
   color: #b7c29f;
 }
 
+.backpack-weapons-rack {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.backpack-weapon-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(232, 226, 204, 0.14);
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.backpack-weapon-chip.is-active {
+  border-color: rgba(127, 194, 122, 0.65);
+  background: rgba(127, 194, 122, 0.12);
+}
+
+.backpack-weapon-chip .bw-name {
+  color: #d8e2d4;
+  font-weight: 600;
+}
+
+.backpack-weapon-chip .bw-ammo {
+  font-family: var(--font-mono);
+  color: #e0bb4e;
+}
+
 .backpack-workspace {
   display: grid;
   grid-template-columns: minmax(280px, 0.96fr) minmax(0, 1.32fr) minmax(245px, 0.84fr);
@@ -3262,10 +3295,23 @@ body.is-first-person #btn-touch-rot-right {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 148px;
-  background: radial-gradient(circle at 50% 48%, rgba(224, 187, 78, 0.12) 0%, rgba(12, 16, 10, 0.95) 72%);
-  border: 1px solid rgba(232, 226, 204, 0.12);
+  height: 200px;
+  background: radial-gradient(circle at 50% 50%, rgba(224, 187, 78, 0.14) 0%, rgba(12, 16, 10, 0.98) 74%);
+  border: 1px solid rgba(232, 226, 204, 0.16);
+  border-radius: 4px;
   overflow: hidden;
+}
+
+.paperdoll-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+  touch-action: none;
+}
+
+.paperdoll-canvas:active {
+  cursor: grabbing;
 }
 
 .paperdoll-img {

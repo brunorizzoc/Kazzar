@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
-import type { WorldObstacle } from '../types/game';
+import type { CrateObstacle, WorldObstacle } from '../types/game';
 import { WORLD_SCALE } from './sceneBuilders';
 
 interface CachedGltf {
@@ -328,6 +328,21 @@ export async function spawnAsset(
           rot: -rot,
         });
       } else {
+        const isLoot = baseKey === 'caixa' || baseKey === 'bau';
+        const isStructureOrTrain =
+          baseKey === 'locomotiva' ||
+          baseKey === 'trem' ||
+          baseKey === 'vagao' ||
+          baseKey === 'casafechada' ||
+          baseKey === 'celeiro' ||
+          baseKey === 'celeirofechado' ||
+          baseKey === 'prediofechado' ||
+          baseKey === 'silo' ||
+          baseKey === 'moinho' ||
+          baseKey === 'caixadagua' ||
+          baseKey === 'poco' ||
+          baseKey === 'carroca' ||
+          baseKey === 'bike';
         obstacles.push({
           type: 'crate',
           x: center.x / WORLD_SCALE,
@@ -337,7 +352,9 @@ export async function spawnAsset(
           h: localSize.y / WORLD_SCALE,
           color: [120, 120, 120],
           rot: Math.abs(rot) > 0.01 ? -rot : 0,
-        });
+          isLootCrate: isLoot,
+          noJumpOver: isStructureOrTrain,
+        } as CrateObstacle);
       }
     }
 

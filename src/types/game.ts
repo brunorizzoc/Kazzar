@@ -164,6 +164,8 @@ export interface CrateObstacle {
   useGlb?: boolean;
   seed?: number;
   rot?: number;
+  isLootCrate?: boolean;
+  noJumpOver?: boolean;
 }
 
 export interface TreeObstacle {
@@ -217,6 +219,7 @@ export interface VehicleObstacle {
   destroyed: boolean;
   smokeTimer: number;
   color: [number, number, number];
+  noJumpOver?: boolean;
 }
 
 export interface BarrelObstacle {
@@ -230,6 +233,7 @@ export interface BarrelObstacle {
   maxHp: number;
   explosive: boolean;
   destroyed: boolean;
+  noJumpOver?: boolean;
 }
 
 export interface PoleObstacle {
@@ -240,6 +244,7 @@ export interface PoleObstacle {
   h: number;
   hasLight: boolean;
   facingRight: boolean;
+  noJumpOver?: boolean;
 }
 
 export interface FenceObstacle {
@@ -251,9 +256,10 @@ export interface FenceObstacle {
   h: number;
   panels: number;
   rot: number;
+  noJumpOver?: boolean;
 }
 
-export type WorldObstacle =
+export type WorldObstacle = (
   | BuildingObstacle
   | CrateObstacle
   | TreeObstacle
@@ -262,7 +268,8 @@ export type WorldObstacle =
   | VehicleObstacle
   | BarrelObstacle
   | PoleObstacle
-  | FenceObstacle;
+  | FenceObstacle
+) & { noJumpOver?: boolean; isLootCrate?: boolean };
 
 export interface Puddle {
   x: number;

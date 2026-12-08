@@ -27,6 +27,7 @@ import {
   syncEnemyRigs,
   syncFaunaRigs,
   syncObjectiveRigs,
+  syncRigEquipment,
   WORLD_SCALE,
   type BuiltWorldScene,
   type CharacterRig,
@@ -1436,6 +1437,7 @@ export class IsometricRenderer {
     if (this.playerRig.root.visible) {
       const jumpY = (player.jumpZ ?? 0) * WORLD_SCALE;
       const crouchFactor = player.crouching ? 0.72 : 1.0;
+      syncRigEquipment(this.playerRig, player.inventory.equipment, activeId);
       this.playerRig.root.position.set(player.x * WORLD_SCALE, pGroundY + jumpY, player.y * WORLD_SCALE);
       this.playerRig.root.rotation.y = -player.ang;
       this.playerRig.torso.rotation.y = 0;

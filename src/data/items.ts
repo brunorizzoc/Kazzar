@@ -71,7 +71,7 @@ export const ITEM_CATALOG: Record<BackpackItemId, ItemCatalogDef> = {
     categoryLabel: 'Médico',
     description:
       'Kit cirúrgico de campanha. Restaura bastante vida e estabiliza ferimentos graves em combate.',
-    maxStack: 3,
+    maxStack: 2,
     consumable: true,
     effect: { hp: 55, cureFrost: true },
     accentColor: '#e05b49',
@@ -84,7 +84,7 @@ export const ITEM_CATALOG: Record<BackpackItemId, ItemCatalogDef> = {
     categoryLabel: 'Médico',
     description:
       'Atadura esterilizada compacta. Estanca sangramentos leves e recupera vida moderada.',
-    maxStack: 5,
+    maxStack: 3,
     consumable: true,
     effect: { hp: 22 },
     accentColor: '#e8a26a',
@@ -92,12 +92,12 @@ export const ITEM_CATALOG: Record<BackpackItemId, ItemCatalogDef> = {
   carne_crua: {
     id: 'carne_crua',
     kind: 'consumable',
-    name: 'Carne de Caça (Crua)',
+    name: 'Carne de Caça',
     shortLabel: 'CARNE',
     categoryLabel: 'Alimento',
     description:
-      'Obtida ao abater animais silvestres. Pode ser consumida crua em emergência ou assada com [F] perto de uma fogueira.',
-    maxStack: 4,
+      'Obtida ao abater animais silvestres. Pode ser consumida em emergência ou assada com [F] perto de uma fogueira.',
+    maxStack: 3,
     consumable: true,
     effect: { hp: 14, stamina: 10 },
     accentColor: '#b84b44',
@@ -110,7 +110,7 @@ export const ITEM_CATALOG: Record<BackpackItemId, ItemCatalogDef> = {
     categoryLabel: 'Alimento',
     description:
       'Preparada na fogueira. Nutritiva e quente: recupera boa parcela de vida e fôlego.',
-    maxStack: 4,
+    maxStack: 3,
     consumable: true,
     effect: { hp: 35, stamina: 35, cureFrost: true },
     accentColor: '#d98a3c',
@@ -123,7 +123,7 @@ export const ITEM_CATALOG: Record<BackpackItemId, ItemCatalogDef> = {
     categoryLabel: 'Suprimento',
     description:
       'Pacote energético selado do exército. Recupera vida e grande quantidade de fôlego.',
-    maxStack: 3,
+    maxStack: 2,
     consumable: true,
     effect: { hp: 28, stamina: 60 },
     accentColor: '#8ba858',
@@ -136,7 +136,7 @@ export const ITEM_CATALOG: Record<BackpackItemId, ItemCatalogDef> = {
     categoryLabel: 'Vigor 30s',
     description:
       'Bebida energética tática. Restaura 100% do fôlego, remove congelamento e garante 30 segundos de vigor turbinado e corrida ágil.',
-    maxStack: 4,
+    maxStack: 2,
     consumable: true,
     effect: { hp: 8, stamina: 100, cureFrost: true, staminaBoostSec: 30 },
     accentColor: '#56c2d6',
@@ -162,7 +162,7 @@ export const ITEM_CATALOG: Record<BackpackItemId, ItemCatalogDef> = {
     categoryLabel: 'Hidratação',
     description:
       'Água filtrada em cantil térmico. Recupera bastante fôlego e combate o frio extremo.',
-    maxStack: 4,
+    maxStack: 3,
     consumable: true,
     effect: { hp: 12, stamina: 75, cureFrost: true },
     accentColor: '#66a8e8',
@@ -175,7 +175,7 @@ export const ITEM_CATALOG: Record<BackpackItemId, ItemCatalogDef> = {
     categoryLabel: 'Munição',
     description:
       'Munição embalada para transporte na mochila. Ao usar, recarrega +18 projéteis na arma ativa e +8 nas secundárias.',
-    maxStack: 4,
+    maxStack: 2,
     consumable: true,
     effect: { ammoReserveAll: 18 },
     accentColor: '#e0bb4e',
@@ -188,7 +188,7 @@ export const ITEM_CATALOG: Record<BackpackItemId, ItemCatalogDef> = {
     categoryLabel: 'Material (Base)',
     description:
       'Componentes eletrônicos e ligas metálicas úteis para evoluir a Base e equipamentos no futuro Novo Modo.',
-    maxStack: 10,
+    maxStack: 5,
     consumable: false,
     accentColor: '#98a6b0',
   },
@@ -335,4 +335,3 @@ export function formatEquipmentBonusLabel(def: ItemCatalogDef): string {
   if (b.reloadSpeedBonus) parts.push(`+${Math.round(b.reloadSpeedBonus * 100)}% Recarga`);
   return parts.join(' · ');
 }
-

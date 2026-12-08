@@ -808,18 +808,56 @@ export class KazzarGame {
     let remaining = Math.floor(quantity);
     let added = 0;
 
-    for (const slot of inv.items) {
-      if (remaining <= 0) break;
-      if (slot.id === def.id && slot.quantity < def.maxStack) {
-        const space = def.maxStack - slot.quantity;
-        const delta = Math.min(space, remaining);
-        slot.quantity += delta;
-        added += delta;
-        remaining -= delta;
+    // Equipment items cannot have duplicate copies if already equipped or carried
+    if (def.equipSlot) {
+      const alreadyEquipped = inv.equipment[def.equipSlot] === def.id;
+      const alreadyInBag = inv.items.some((it) => it.id === def.id);
+      if (alreadyEquipped || alreadyInBag) {
+        if (!silentFull) {
+          const now = performance.now();
+          if (now - this.lastBackpackFullNotify > 2200) {
+            this.lastBackpackFullNotify = now;
+            this.onNotify?.(`Você já possui ${def.name} (${alreadyEquipped ? 'equipado' : 'na mochila'}).`);
+          }
+        }
+        return { added: 0, remaining };
       }
     }
 
-    while (remaining > 0 && inv.items.length < maxSlots) {
+    // Single slot per item ID rule: check if item already exists in backpack
+    const existingSlot = inv.items.find((slot) => slot.id === def.id);
+    if (existingSlot) {
+      if (existingSlot.quantity < def.maxStack) {
+        const space = def.maxStack - existingSlot.quantity;
+        const delta = Math.min(space, remaining);
+        existingSlot.quantity += delta;
+        added += delta;
+        remaining -= delta;
+      } else {
+        // Already at maximum allowed stack for this item!
+        if (!silentFull) {
+          const now = performance.now();
+          if (now - this.lastBackpackFullNotify > 2200) {
+            this.lastBackpackFullNotify = now;
+            this.onNotify?.(`Limite de ${def.maxStack}× ${def.name} atingido na mochila!`);
+          }
+        }
+        return { added: 0, remaining };
+      }
+    } else {
+      // Item does not exist yet: verify backpack slot capacity
+      if (inv.items.length >= maxSlots) {
+        if (!silentFull) {
+          const now = performance.now();
+          if (now - this.lastBackpackFullNotify > 2200) {
+            this.lastBackpackFullNotify = now;
+            this.onNotify?.('Mochila cheia (8/8)! Aperte [Tab] para equipar, usar ou descartar.');
+          }
+        }
+        return { added: 0, remaining };
+      }
+
+      // Add single slot capped at maxStack
       const delta = Math.min(def.maxStack, remaining);
       inv.items.push({
         id: def.id,
@@ -836,7 +874,7 @@ export class KazzarGame {
       const now = performance.now();
       if (now - this.lastBackpackFullNotify > 2200) {
         this.lastBackpackFullNotify = now;
-        this.onNotify?.('Mochila cheia! Aperte [Tab] para equipar, usar ou descartar itens.');
+        this.onNotify?.('Mochila cheia! Aperte [Tab] para gerenciar itens.');
       }
     }
     return { added, remaining };
@@ -3614,6 +3652,13 @@ export class KazzarGame {
     this.extractionTimer = 0;
     this.sniperScoped = false;
     this.audio.cancelReload();
+    this.audio.updateAmbience({
+      weather: this.world.weather,
+      paused: true,
+      silent: true,
+      nearFireMeters: 999,
+      unseenEnemyMeters: 999,
+    });
     this.input.clearInputs();
     this.syncInputPerspective();
     this.audio.play('win');

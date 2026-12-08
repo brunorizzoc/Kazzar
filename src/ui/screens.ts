@@ -4,6 +4,7 @@ import { getItemImageUrl, SURVIVOR_PAPERDOLL_IMAGE } from '../data/itemVisuals';
 import { LEVELS } from '../data/levels';
 import { WEAPON_ORDER, WEAPONS } from '../data/weapons';
 import { WeaponShowcaseRenderer } from '../engine/weaponPreview';
+import { OperatorShowcaseRenderer } from '../engine/characterPreview';
 import type { CampaignProgressSnapshot, HudSnapshot } from '../types/game';
 import type { EquipmentSlot } from '../types/inventory';
 import type { FpsCap, GameSettings, GraphicsQuality, ResolutionScale } from '../types/settings';
@@ -138,8 +139,10 @@ export class GameUiController {
   private backpackHpEl: HTMLElement;
   private backpackStaEl: HTMLElement;
   private backpackGrenEl: HTMLElement;
+  private backpackWeaponsRackEl: HTMLElement;
   private backpackBagSubEl: HTMLElement;
   private backpackGridEl: HTMLElement;
+  private operatorPreview: OperatorShowcaseRenderer | null = null;
   private backpackPaperdollImgEl: HTMLImageElement;
   private paperdollSlotButtons = new Map<EquipmentSlot, HTMLButtonElement>();
   private statEquipResistEl: HTMLElement;
@@ -320,8 +323,17 @@ export class GameUiController {
     this.backpackHpEl = this.requireEl('backpack-hp-val');
     this.backpackStaEl = this.requireEl('backpack-sta-val');
     this.backpackGrenEl = this.requireEl('backpack-gren-val');
+    this.backpackWeaponsRackEl = this.requireEl('backpack-weapons-rack');
     this.backpackBagSubEl = this.requireEl('backpack-bag-sub');
     this.backpackGridEl = this.requireEl('backpack-grid');
+    const opCanvas = document.getElementById('backpack-operator-canvas') as HTMLCanvasElement | null;
+    if (opCanvas) {
+      try {
+        this.operatorPreview = new OperatorShowcaseRenderer(opCanvas);
+      } catch {
+        this.operatorPreview = null;
+      }
+    }
     this.backpackPaperdollImgEl = this.requireEl('backpack-paperdoll-img') as HTMLImageElement;
     this.backpackPaperdollImgEl.src = SURVIVOR_PAPERDOLL_IMAGE;
     this.statEquipResistEl = this.requireEl('stat-equip-resist');
@@ -1024,6 +1036,9 @@ export class GameUiController {
     const isBackpackOpen = isPlaying && Boolean(snap.backpackOpen);
     document.body.classList.toggle('is-backpack-open', isBackpackOpen);
     this.backpackOverlayEl.hidden = !isBackpackOpen;
+    if (this.operatorPreview) {
+      this.operatorPreview.setVisible(isBackpackOpen);
+    }
 
     this.hudEl.hidden = !isPlaying;
     this.objEl.hidden = !isPlaying || isBackpackOpen;
@@ -1327,6 +1342,24 @@ export class GameUiController {
     this.backpackHpEl.textContent = `${Math.ceil(snap.hp)} / ${snap.maxHp}`;
     this.backpackStaEl.textContent = `${Math.ceil(snap.stamina)} / ${snap.maxStamina}`;
     this.backpackGrenEl.textContent = String(snap.grenades);
+    if (this.backpackWeaponsRackEl && snap.weapons) {
+      this.backpackWeaponsRackEl.innerHTML = snap.weapons
+        .map(
+          (w) =>
+            `<div class="backpack-weapon-chip${w.active ? ' is-active' : ''}"><span class="bw-name">${w.name}</span><span class="bw-ammo tabular">${w.ammoInMag} · +${w.reserveAmmo}</span></div>`,
+        )
+        .join('');
+    }
+
+    if (this.operatorPreview) {
+      const eqMap: Partial<Record<EquipmentSlot, string>> = {};
+      for (const g of snap.equippedGear) {
+        if (g.id) {
+          eqMap[g.slot] = g.id;
+        }
+      }
+      this.operatorPreview.updateState(eqMap, snap.weaponId);
+    }
 
     // Derived Tactical Stats on Paperdoll column
     this.statEquipResistEl.textContent = `${snap.derivedStats.damageReductionPct}%`;

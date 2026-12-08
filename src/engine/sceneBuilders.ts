@@ -3,6 +3,7 @@ import { ENEMY_DEFS } from '../data/enemies';
 import { WEAPONS } from '../data/weapons';
 import type { EnemyInstance, EnemyKind } from '../types/enemies';
 import type { WeaponId } from '../types/weapons';
+import type { EquipmentState } from '../types/inventory';
 import type {
   BarrelObstacle,
   BuildingObstacle,
@@ -72,6 +73,8 @@ export interface CharacterRig {
   baseEmissives: THREE.Color[];
   hpBarBg?: THREE.Mesh;
   hpBarFill?: THREE.Mesh;
+  equipmentGroup?: THREE.Group;
+  equippedGearSig?: string;
 }
 
 export interface WaterUniforms {
@@ -787,6 +790,176 @@ export function buildCharacterRig(
     hpBarBg,
     hpBarFill,
   };
+}
+
+export function syncRigEquipment(
+  rig: CharacterRig,
+  equipment: EquipmentState,
+  weaponId?: WeaponId,
+): void {
+  // 1. Sync weapon visibility and muzzle placement
+  if (weaponId && rig.weaponGroups && rig.activeWeaponId !== weaponId) {
+    for (const [wid, grp] of Object.entries(rig.weaponGroups)) {
+      grp.visible = wid === weaponId;
+    }
+    rig.activeWeaponId = weaponId;
+    const wDef = WEAPONS[weaponId];
+    if (wDef && rig.muzzleFlash) {
+      rig.muzzleFlash.position.x = wDef.muzzleOffsetX;
+    }
+    if (wDef && rig.muzzleLight) {
+      rig.muzzleLight.position.x = wDef.muzzleOffsetX + 0.06;
+    }
+  }
+
+  // 2. Sync visual equipment
+  const sig = `${equipment.helmet ?? ''}|${equipment.vest ?? ''}|${equipment.gloves ?? ''}|${equipment.boots ?? ''}`;
+  if (rig.equippedGearSig === sig) return;
+  rig.equippedGearSig = sig;
+
+  if (!rig.equipmentGroup) {
+    rig.equipmentGroup = new THREE.Group();
+    rig.torso.add(rig.equipmentGroup);
+  }
+
+  while (rig.equipmentGroup.children.length > 0) {
+    const child = rig.equipmentGroup.children[0];
+    rig.equipmentGroup.remove(child);
+    child.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry?.dispose();
+        if (Array.isArray(obj.material)) {
+          obj.material.forEach((m) => m.dispose());
+        } else {
+          obj.material?.dispose();
+        }
+      }
+    });
+  }
+
+  const s = 1.0;
+
+  // Helmet
+  if (equipment.helmet) {
+    const isHeavy = equipment.helmet === 'capacete_pesado';
+    const helmetMat = new THREE.MeshStandardMaterial({
+      color: isHeavy ? 0x242824 : 0x3b4438,
+      roughness: isHeavy ? 0.4 : 0.65,
+      metalness: isHeavy ? 0.75 : 0.35,
+      envMapIntensity: 0.85,
+    });
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.26 * s, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62),
+      helmetMat,
+    );
+    dome.position.set(0.02 * s, 0.85 * s, 0);
+    dome.castShadow = true;
+    rig.equipmentGroup.add(dome);
+
+    if (isHeavy) {
+      const visorMat = new THREE.MeshStandardMaterial({
+        color: 0x16221c,
+        emissive: 0x224434,
+        emissiveIntensity: 0.8,
+        roughness: 0.15,
+        metalness: 0.9,
+      });
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.12 * s, 0.11 * s, 0.32 * s), visorMat);
+      visor.position.set(0.2 * s, 0.83 * s, 0);
+      rig.equipmentGroup.add(visor);
+
+      const chinMat = new THREE.MeshStandardMaterial({
+        color: 0x282e26,
+        roughness: 0.6,
+        metalness: 0.4,
+      });
+      const chinGuard = new THREE.Mesh(new THREE.BoxGeometry(0.18 * s, 0.14 * s, 0.28 * s), chinMat);
+      chinGuard.position.set(0.16 * s, 0.72 * s, 0);
+      rig.equipmentGroup.add(chinGuard);
+    } else {
+      const mountMat = new THREE.MeshStandardMaterial({ color: 0x181c18, roughness: 0.3, metalness: 0.8 });
+      const mount = new THREE.Mesh(new THREE.BoxGeometry(0.06 * s, 0.08 * s, 0.08 * s), mountMat);
+      mount.position.set(0.24 * s, 0.94 * s, 0);
+      rig.equipmentGroup.add(mount);
+    }
+  }
+
+  // Vest
+  if (equipment.vest) {
+    const isHeavy = equipment.vest === 'colete_balistico';
+    const vestMat = new THREE.MeshStandardMaterial({
+      color: isHeavy ? 0x262a24 : 0x4a5846,
+      roughness: 0.7,
+      metalness: isHeavy ? 0.45 : 0.18,
+      envMapIntensity: 0.5,
+    });
+    const vestMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.48 * s, isHeavy ? 0.52 * s : 0.46 * s, 0.68 * s),
+      vestMat,
+    );
+    vestMesh.position.set(0.02 * s, 0.34 * s, 0);
+    vestMesh.castShadow = true;
+    rig.equipmentGroup.add(vestMesh);
+
+    const pouchMat = new THREE.MeshStandardMaterial({ color: 0x363c30, roughness: 0.8, metalness: 0.1 });
+    for (const pz of [-0.18, 0, 0.18]) {
+      const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.1 * s, 0.14 * s, 0.12 * s), pouchMat);
+      pouch.position.set(0.28 * s, 0.28 * s, pz * s);
+      rig.equipmentGroup.add(pouch);
+    }
+
+    if (isHeavy) {
+      const padMat = new THREE.MeshStandardMaterial({ color: 0x20241e, roughness: 0.5, metalness: 0.6 });
+      for (const sz of [-0.38, 0.38]) {
+        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.2 * s, 0.14 * s, 0.18 * s), padMat);
+        pad.position.set(0.02 * s, 0.56 * s, sz * s);
+        rig.equipmentGroup.add(pad);
+      }
+    }
+  }
+
+  // Gloves
+  if (equipment.gloves) {
+    const isAssault = equipment.gloves === 'luvas_assalto';
+    const gloveMat = new THREE.MeshStandardMaterial({
+      color: isAssault ? 0x1c201a : 0x30382c,
+      roughness: isAssault ? 0.45 : 0.75,
+      metalness: isAssault ? 0.65 : 0.2,
+    });
+    for (const az of [-0.34, 0.34]) {
+      const gMesh = new THREE.Mesh(new THREE.BoxGeometry(0.18 * s, 0.18 * s, 0.18 * s), gloveMat);
+      gMesh.position.set(0.44 * s, 0.43 * s, az * s);
+      rig.equipmentGroup.add(gMesh);
+    }
+  }
+
+  // Boots
+  if (equipment.boots) {
+    const isCombat = equipment.boots === 'botas_combate';
+    const bootMat = new THREE.MeshStandardMaterial({
+      color: isCombat ? 0x1a1e18 : 0x382e24,
+      roughness: isCombat ? 0.4 : 0.7,
+      metalness: isCombat ? 0.6 : 0.25,
+    });
+    for (const legPivot of [rig.leftLeg, rig.rightLeg]) {
+      const existingShin = legPivot.getObjectByName('gear_shin');
+      if (existingShin) {
+        legPivot.remove(existingShin);
+        existingShin.traverse((o) => {
+          if (o instanceof THREE.Mesh) {
+            o.geometry?.dispose();
+            if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose());
+            else o.material?.dispose();
+          }
+        });
+      }
+      const shin = new THREE.Mesh(new THREE.BoxGeometry(0.24 * s, 0.28 * s, 0.22 * s), bootMat);
+      shin.name = 'gear_shin';
+      shin.position.set(0.04 * s, -0.42 * s, 0);
+      shin.castShadow = true;
+      legPivot.add(shin);
+    }
+  }
 }
 
 export function buildWorldScene(
