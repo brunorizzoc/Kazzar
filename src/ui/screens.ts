@@ -24,6 +24,9 @@ export interface UiHandlers {
   onSelectWeapon: (weaponId: WeaponId) => void;
   onSelectWeaponSlot: (index: number) => void;
   onTogglePerspective: () => void;
+  onToggleBackpack: () => void;
+  onUseBackpackItem: (index: number) => void;
+  onDiscardBackpackItem: (index: number, discardAll: boolean) => void;
 }
 
 export class GameUiController {
@@ -120,7 +123,32 @@ export class GameUiController {
   private touchInteractBtn: HTMLButtonElement;
   private touchWeaponBtn: HTMLButtonElement;
   private touchScopeBtn: HTMLButtonElement;
+  private touchBackpackBtn: HTMLButtonElement;
   private onSelectWeaponSlot: (index: number) => void;
+
+  // Backpack Overlay Elements
+  private hudBackpackBtn: HTMLButtonElement;
+  private backpackOverlayEl: HTMLElement;
+  private backpackCapacityEl: HTMLElement;
+  private backpackCloseBtn: HTMLButtonElement;
+  private backpackHpEl: HTMLElement;
+  private backpackStaEl: HTMLElement;
+  private backpackGrenEl: HTMLElement;
+  private backpackGridEl: HTMLElement;
+  private backpackEmptyEl: HTMLElement;
+  private backpackDetailEl: HTMLElement;
+  private backpackDetailCatEl: HTMLElement;
+  private backpackDetailQtyEl: HTMLElement;
+  private backpackDetailNameEl: HTMLElement;
+  private backpackDetailEffectEl: HTMLElement;
+  private backpackDetailDescEl: HTMLElement;
+  private backpackUseBtn: HTMLButtonElement;
+  private backpackDiscardOneBtn: HTMLButtonElement;
+  private backpackDiscardAllBtn: HTMLButtonElement;
+  private selectedBackpackIndex = 0;
+  private lastBackpackRenderSig = '';
+  private onUseBackpackItem: (index: number) => void;
+  private onDiscardBackpackItem: (index: number, discardAll: boolean) => void;
 
   // Boss Health Bar Elements
   private bossBarWrapEl: HTMLElement;
@@ -128,7 +156,8 @@ export class GameUiController {
   private bossHpValEl: HTMLElement;
   private bossHpFillEl: HTMLElement;
 
-  // Lore Screen Narrative Elements
+  // Lore Screen Narrative & Credits Elements
+  private blackFadeCurtainEl: HTMLElement;
   private loreScreenEl: HTMLElement;
   private loreKickerEl: HTMLElement;
   private loreTitleEl: HTMLElement;
@@ -136,7 +165,9 @@ export class GameUiController {
   private loreImageWrapEl: HTMLElement;
   private loreImageEl: HTMLImageElement;
   private loreBodyEl: HTMLElement;
+  private loreFutureNoteEl: HTMLElement;
   private loreBulletsEl: HTMLElement;
+  private loreCreditsEl: HTMLElement;
   private loreStatsEl: HTMLElement;
   private loreStatKillsEl: HTMLElement;
   private loreStatAccEl: HTMLElement;
@@ -148,6 +179,8 @@ export class GameUiController {
   private loreAdvanceCallback: (() => void) | null = null;
   private loreSecondaryCallback: (() => void) | null = null;
   private loreAutoAdvanceTimer = 0;
+  private loreRevealTimer = 0;
+  private loreInputReady = false;
 
   // Toast feedback
   private toastEl: HTMLElement;
@@ -258,7 +291,52 @@ export class GameUiController {
     this.touchInteractBtn = this.requireEl('btn-touch-interact') as HTMLButtonElement;
     this.touchWeaponBtn = this.requireEl('btn-touch-weapon') as HTMLButtonElement;
     this.touchScopeBtn = this.requireEl('btn-touch-scope') as HTMLButtonElement;
+    this.touchBackpackBtn = this.requireEl('btn-touch-backpack') as HTMLButtonElement;
     this.onSelectWeaponSlot = handlers.onSelectWeaponSlot;
+
+    this.hudBackpackBtn = this.requireEl('btn-hud-backpack') as HTMLButtonElement;
+    this.backpackOverlayEl = this.requireEl('backpack-overlay');
+    this.backpackCapacityEl = this.requireEl('backpack-capacity');
+    this.backpackCloseBtn = this.requireEl('btn-backpack-close') as HTMLButtonElement;
+    this.backpackHpEl = this.requireEl('backpack-hp-val');
+    this.backpackStaEl = this.requireEl('backpack-sta-val');
+    this.backpackGrenEl = this.requireEl('backpack-gren-val');
+    this.backpackGridEl = this.requireEl('backpack-grid');
+    this.backpackEmptyEl = this.requireEl('backpack-inspector-empty');
+    this.backpackDetailEl = this.requireEl('backpack-inspector-detail');
+    this.backpackDetailCatEl = this.requireEl('backpack-detail-cat');
+    this.backpackDetailQtyEl = this.requireEl('backpack-detail-qty');
+    this.backpackDetailNameEl = this.requireEl('backpack-detail-name');
+    this.backpackDetailEffectEl = this.requireEl('backpack-detail-effect');
+    this.backpackDetailDescEl = this.requireEl('backpack-detail-desc');
+    this.backpackUseBtn = this.requireEl('btn-backpack-use') as HTMLButtonElement;
+    this.backpackDiscardOneBtn = this.requireEl('btn-backpack-discard-one') as HTMLButtonElement;
+    this.backpackDiscardAllBtn = this.requireEl('btn-backpack-discard-all') as HTMLButtonElement;
+    this.onUseBackpackItem = handlers.onUseBackpackItem;
+    this.onDiscardBackpackItem = handlers.onDiscardBackpackItem;
+
+    this.hudBackpackBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      handlers.onToggleBackpack();
+    });
+    this.backpackCloseBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      handlers.onToggleBackpack();
+    });
+    this.backpackOverlayEl.addEventListener('click', (e) => {
+      if (e.target === this.backpackOverlayEl) {
+        handlers.onToggleBackpack();
+      }
+    });
+    this.backpackUseBtn.addEventListener('click', () => {
+      this.onUseBackpackItem(this.selectedBackpackIndex);
+    });
+    this.backpackDiscardOneBtn.addEventListener('click', () => {
+      this.onDiscardBackpackItem(this.selectedBackpackIndex, false);
+    });
+    this.backpackDiscardAllBtn.addEventListener('click', () => {
+      this.onDiscardBackpackItem(this.selectedBackpackIndex, true);
+    });
 
     // Boss Bar
     this.bossBarWrapEl = this.requireEl('boss-bar-wrap');
@@ -266,7 +344,8 @@ export class GameUiController {
     this.bossHpValEl = this.requireEl('boss-hp-val');
     this.bossHpFillEl = this.requireEl('boss-hp-fill');
 
-    // Lore Screen
+    // Lore & Black Transition Curtain
+    this.blackFadeCurtainEl = this.requireEl('black-fade-curtain');
     this.loreScreenEl = this.requireEl('campaign-lore-screen');
     this.loreKickerEl = this.requireEl('lore-kicker');
     this.loreTitleEl = this.requireEl('lore-title');
@@ -274,7 +353,9 @@ export class GameUiController {
     this.loreImageWrapEl = this.requireEl('lore-image-wrap');
     this.loreImageEl = this.requireEl('lore-image') as HTMLImageElement;
     this.loreBodyEl = this.requireEl('lore-body');
+    this.loreFutureNoteEl = this.requireEl('lore-future-note');
     this.loreBulletsEl = this.requireEl('lore-bullets');
+    this.loreCreditsEl = this.requireEl('lore-credits');
     this.loreStatsEl = this.requireEl('lore-stats');
     this.loreStatKillsEl = this.requireEl('lore-stat-kills');
     this.loreStatAccEl = this.requireEl('lore-stat-acc');
@@ -374,28 +455,26 @@ export class GameUiController {
     this.endReplayBtn.addEventListener('click', () => handlers.onRestartRun());
     this.endMenuBtn.addEventListener('click', () => handlers.onReturnToMenu());
 
-    // Lore Button Handlers
+    // Lore / Credits Button Handlers
     this.lorePrimaryBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       this.triggerLoreAdvance();
     });
     this.loreSecondaryBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (this.loreSecondaryCallback) {
-        this.hideLore();
-        this.loreSecondaryCallback();
-      } else {
-        this.hideLore();
-        handlers.onReturnToMenu();
-      }
+      if (!this.loreInputReady) return;
+      const cb = this.loreSecondaryCallback ?? (() => handlers.onReturnToMenu());
+      this.completeLoreWithFadeOut(cb);
     });
 
-    // Keyboard advance for Lore screen & 1-3 quick selection in Arsenal
+    // Keyboard advance for Lore screen & 1-4 quick selection in Arsenal
     window.addEventListener('keydown', (e) => {
-      if (!this.loreScreenEl.hidden) {
+      if (!this.loreScreenEl.hidden || this.blackFadeCurtainEl.classList.contains('is-black')) {
         if (e.code === 'Space' || e.code === 'Enter') {
           e.preventDefault();
-          this.triggerLoreAdvance();
+          if (this.loreInputReady) {
+            this.triggerLoreAdvance();
+          }
         }
         return;
       }
@@ -466,9 +545,21 @@ export class GameUiController {
       window.clearTimeout(this.loreAutoAdvanceTimer);
       this.loreAutoAdvanceTimer = 0;
     }
+    if (this.loreRevealTimer) {
+      window.clearTimeout(this.loreRevealTimer);
+      this.loreRevealTimer = 0;
+    }
 
     this.loreAdvanceCallback = onAdvance;
     this.loreSecondaryCallback = onSecondary ?? null;
+
+    const isBlackCentered = true;
+    const isCredits = Boolean(screen.isCredits);
+    const useTwoSecFadeIn = screen.stage !== 'before_map1';
+
+    this.loreScreenEl.classList.toggle('overlay--lore-black', isBlackCentered);
+    this.loreScreenEl.classList.toggle('overlay--lore-credits', isCredits);
+    this.loreScreenEl.setAttribute('aria-label', isCredits ? 'Fim de Jogo e Créditos' : 'Transição de Fase');
 
     this.loreKickerEl.textContent = screen.chapterKicker;
     this.loreTitleEl.textContent = screen.title;
@@ -490,6 +581,14 @@ export class GameUiController {
       this.loreBodyEl.appendChild(pEl);
     }
 
+    // Future content notice (Credits)
+    if (screen.futureNote) {
+      this.loreFutureNoteEl.textContent = screen.futureNote;
+      this.loreFutureNoteEl.hidden = false;
+    } else {
+      this.loreFutureNoteEl.hidden = true;
+    }
+
     // Bullet points
     if (screen.bulletPoints && screen.bulletPoints.length > 0) {
       this.loreBulletsEl.innerHTML = '';
@@ -504,7 +603,33 @@ export class GameUiController {
       this.loreBulletsEl.hidden = true;
     }
 
-    // Epilogue KPIs (if available)
+    // Structured Credits Blocks (Sector 05 Final Victory)
+    if (screen.creditsBlocks && screen.creditsBlocks.length > 0) {
+      this.loreCreditsEl.innerHTML = '';
+      for (const block of screen.creditsBlocks) {
+        const blockEl = document.createElement('div');
+        blockEl.className = 'lore-credits-block';
+
+        const headEl = document.createElement('div');
+        headEl.className = 'lore-credits-heading';
+        headEl.textContent = block.heading;
+        blockEl.appendChild(headEl);
+
+        for (const line of block.lines) {
+          const lineEl = document.createElement('div');
+          lineEl.className = 'lore-credits-line';
+          lineEl.textContent = line;
+          blockEl.appendChild(lineEl);
+        }
+
+        this.loreCreditsEl.appendChild(blockEl);
+      }
+      this.loreCreditsEl.hidden = false;
+    } else {
+      this.loreCreditsEl.hidden = true;
+    }
+
+    // Epilogue / Credits KPIs (if available)
     if (screen.stage === 'after_boss' && snap) {
       const mins = Math.floor(snap.elapsedSeconds / 60);
       const secs = Math.floor(snap.elapsedSeconds % 60);
@@ -527,20 +652,43 @@ export class GameUiController {
       this.loreSecondaryBtn.hidden = true;
     }
 
-    // Auto Advance timer bar if configured
+    this.loreTimerFillEl.style.transition = 'none';
     this.loreTimerFillEl.style.width = '0%';
-    if (screen.autoAdvanceSeconds && screen.autoAdvanceSeconds > 0) {
-      const durMs = screen.autoAdvanceSeconds * 1000;
-      this.loreTimerFillEl.style.transition = `width ${screen.autoAdvanceSeconds}s linear`;
-      requestAnimationFrame(() => {
-        this.loreTimerFillEl.style.width = '100%';
-      });
-      this.loreAutoAdvanceTimer = window.setTimeout(() => {
-        this.triggerLoreAdvance();
-      }, durMs);
-    }
 
-    this.loreScreenEl.hidden = false;
+    const revealText = () => {
+      this.loreScreenEl.classList.add('is-entering');
+      this.loreScreenEl.hidden = false;
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          this.loreScreenEl.classList.remove('is-entering');
+        });
+      });
+      this.loreInputReady = true;
+
+      if (screen.autoAdvanceSeconds && screen.autoAdvanceSeconds > 0) {
+        const durMs = screen.autoAdvanceSeconds * 1000;
+        this.loreTimerFillEl.style.transition = `width ${screen.autoAdvanceSeconds}s linear`;
+        requestAnimationFrame(() => {
+          this.loreTimerFillEl.style.width = '100%';
+        });
+        this.loreAutoAdvanceTimer = window.setTimeout(() => {
+          this.triggerLoreAdvance();
+        }, durMs);
+      }
+    };
+
+    if (useTwoSecFadeIn) {
+      this.loreInputReady = false;
+      this.loreScreenEl.hidden = true;
+      this.blackFadeCurtainEl.classList.add('is-black');
+      this.loreRevealTimer = window.setTimeout(() => {
+        this.loreRevealTimer = 0;
+        revealText();
+      }, 2000);
+    } else {
+      this.blackFadeCurtainEl.classList.add('is-black');
+      revealText();
+    }
   }
 
   public hideLore(): void {
@@ -548,20 +696,54 @@ export class GameUiController {
       window.clearTimeout(this.loreAutoAdvanceTimer);
       this.loreAutoAdvanceTimer = 0;
     }
+    if (this.loreRevealTimer) {
+      window.clearTimeout(this.loreRevealTimer);
+      this.loreRevealTimer = 0;
+    }
+    this.loreInputReady = false;
     this.loreScreenEl.hidden = true;
+    this.loreScreenEl.classList.remove('is-entering', 'overlay--lore-black', 'overlay--lore-credits');
+    this.blackFadeCurtainEl.classList.remove('is-black');
     this.loreAdvanceCallback = null;
     this.loreSecondaryCallback = null;
   }
 
+  private completeLoreWithFadeOut(cb: () => void): void {
+    if (this.loreAutoAdvanceTimer) {
+      window.clearTimeout(this.loreAutoAdvanceTimer);
+      this.loreAutoAdvanceTimer = 0;
+    }
+    if (this.loreRevealTimer) {
+      window.clearTimeout(this.loreRevealTimer);
+      this.loreRevealTimer = 0;
+    }
+    this.loreInputReady = false;
+    // Keep #black-fade-curtain opaque black while hiding text & initializing the next sector underneath
+    this.blackFadeCurtainEl.classList.add('is-black');
+    this.loreScreenEl.hidden = true;
+    this.loreScreenEl.classList.remove('is-entering', 'overlay--lore-black', 'overlay--lore-credits');
+    this.loreAdvanceCallback = null;
+    this.loreSecondaryCallback = null;
+
+    cb();
+
+    // Smooth 2s fade-out revealing the newly loaded sector or menu
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        this.blackFadeCurtainEl.classList.remove('is-black');
+      });
+    });
+  }
+
   public isLoreActive(): boolean {
-    return !this.loreScreenEl.hidden;
+    return !this.loreScreenEl.hidden || this.blackFadeCurtainEl.classList.contains('is-black');
   }
 
   private triggerLoreAdvance(): void {
+    if (!this.loreInputReady) return;
     if (this.loreAdvanceCallback) {
       const cb = this.loreAdvanceCallback;
-      this.hideLore();
-      cb();
+      this.completeLoreWithFadeOut(cb);
     }
   }
 
@@ -774,7 +956,7 @@ export class GameUiController {
     const isIntro = snap.state === 'INTRO';
     const isMenuOrPaused = snap.state === 'MENU' || snap.state === 'PAUSED';
     const isPlaying = snap.state === 'PLAYING';
-    const isEnd = snap.state === 'VICTORY' || snap.state === 'GAMEOVER';
+    const isEnd = (snap.state === 'VICTORY' || snap.state === 'GAMEOVER') && !snap.suppressEndScreen;
 
     if (isMenuOrPaused && !this.wasMenuOpen) {
       this.setMenuView('main');
@@ -786,13 +968,17 @@ export class GameUiController {
     this.endEl.hidden = !isEnd;
     this.syncPreviewVisibility();
 
+    const isBackpackOpen = isPlaying && Boolean(snap.backpackOpen);
+    document.body.classList.toggle('is-backpack-open', isBackpackOpen);
+    this.backpackOverlayEl.hidden = !isBackpackOpen;
+
     this.hudEl.hidden = !isPlaying;
-    this.objEl.hidden = !isPlaying;
-    this.helpEl.hidden = !isPlaying;
+    this.objEl.hidden = !isPlaying || isBackpackOpen;
+    this.helpEl.hidden = !isPlaying || isBackpackOpen;
     this.hudMenuBtn.hidden = !isPlaying;
     this.hudMuteBtn.hidden = !isPlaying;
     this.hudPerspectiveBtn.hidden = !isPlaying;
-    const isSniperActive = isPlaying && snap.weaponId === 'sniper_tatica';
+    const isSniperActive = isPlaying && !isBackpackOpen && snap.weaponId === 'sniper_tatica';
     const isScoped = isSniperActive && Boolean(snap.sniperScoped);
     document.body.classList.toggle('is-sniper-scoped', isScoped);
     this.sniperScopeEl.hidden = !isScoped;
@@ -802,7 +988,7 @@ export class GameUiController {
     if (isPlaying) {
       this.hudPerspectiveBtn.textContent = snap.firstPerson ? 'Câm: 1ª Pessoa [0]' : 'Câm: 3ª Pessoa [0]';
       this.hudPerspectiveBtn.classList.toggle('is-active', Boolean(snap.firstPerson));
-      this.fpsCrosshairEl.hidden = !snap.firstPerson || isScoped;
+      this.fpsCrosshairEl.hidden = !snap.firstPerson || isScoped || isBackpackOpen;
       if (isScoped) {
         this.sniperScopeEl.classList.toggle('is-first-person', Boolean(snap.firstPerson));
         this.sniperScopeEl.classList.toggle('is-third-person', !snap.firstPerson);
@@ -823,7 +1009,7 @@ export class GameUiController {
       this.fpsCrosshairEl.hidden = true;
       this.isSniperThirdPersonDesktop = false;
     }
-    this.mobileControlsEl.hidden = !isPlaying;
+    this.mobileControlsEl.hidden = !isPlaying || isBackpackOpen;
 
     // Dedicated Boss Health Bar Update
     if (isPlaying && snap.boss) {
@@ -921,15 +1107,25 @@ export class GameUiController {
       this.grenadesText.textContent = `Granadas: ${snap.grenades}`;
       this.stanceText.textContent = snap.crouching ? 'Agachado' : 'Em pé';
       this.stanceText.classList.toggle('is-crouching', snap.crouching);
+      this.hudBackpackBtn.textContent = `Mochila [Tab]: ${snap.backpackItems.length}/${snap.backpackMaxSlots}`;
+      this.hudBackpackBtn.classList.toggle('is-active', Boolean(snap.backpackOpen));
+      this.touchBackpackBtn.textContent = `Moch. ${snap.backpackItems.length}/${snap.backpackMaxSlots}`;
+      this.touchBackpackBtn.classList.toggle('is-active', Boolean(snap.backpackOpen));
       this.touchCrouchBtn.classList.toggle('is-active', snap.crouching);
       this.touchGrenadeBtn.textContent = `Gran. ${snap.grenades}`;
       this.touchGrenadeBtn.disabled = snap.grenades <= 0;
       this.touchInteractBtn.classList.toggle('is-highlighted', Boolean(snap.interactionPrompt));
+
+      if (snap.backpackOpen) {
+        this.syncBackpackOverlay(snap);
+      }
+
       const baseInfo = snap.boss
         ? `${snap.boss.name.toUpperCase()} ATIVO`
         : `Infectados: ${snap.enemiesRemaining} / ${snap.enemiesTotal}`;
       const statusTags: string[] = [];
       if (snap.stealthed) statusTags.push('Furtivo');
+      if (snap.staminaBoost) statusTags.push('Vigor+');
       if (snap.frostSlow) statusTags.push('Congelado');
       else if (snap.chilled) statusTags.push('Frio');
       if (snap.isNight) statusTags.push(snap.flashlightOn ? 'Lanterna ON [L]' : 'Lanterna OFF [L]');
@@ -1066,5 +1262,74 @@ export class GameUiController {
       this.statFauna.textContent = `${st.faunaKilled}`;
       this.statCloseCalls.textContent = `${st.closeCalls}`;
     }
+  }
+
+  private syncBackpackOverlay(snap: HudSnapshot): void {
+    const items = snap.backpackItems;
+    const maxSlots = snap.backpackMaxSlots;
+    this.backpackCapacityEl.textContent = `${items.length} / ${maxSlots} SLOTS`;
+    this.backpackHpEl.textContent = `${Math.ceil(snap.hp)} / ${snap.maxHp}`;
+    this.backpackStaEl.textContent = `${Math.ceil(snap.stamina)} / ${snap.maxStamina}`;
+    this.backpackGrenEl.textContent = String(snap.grenades);
+
+    if (items.length > 0 && this.selectedBackpackIndex >= items.length) {
+      this.selectedBackpackIndex = items.length - 1;
+    }
+
+    const sig = `${maxSlots}|${this.selectedBackpackIndex}|${items
+      .map((it) => `${it.id}:${it.quantity}`)
+      .join(',')}`;
+
+    if (sig !== this.lastBackpackRenderSig) {
+      this.lastBackpackRenderSig = sig;
+      this.backpackGridEl.innerHTML = '';
+
+      for (let i = 0; i < maxSlots; i++) {
+        const item = items[i];
+        const slotEl = document.createElement('button');
+        slotEl.type = 'button';
+        slotEl.setAttribute('role', 'listitem');
+        if (item) {
+          const isSelected = i === this.selectedBackpackIndex;
+          slotEl.className = `backpack-slot is-filled${isSelected ? ' is-selected' : ''}`;
+          slotEl.style.setProperty('--item-accent', item.accentColor);
+          slotEl.innerHTML = `
+            <span class="backpack-slot__badge">${item.shortLabel}</span>
+            <span class="backpack-slot__name"></span>
+            <span class="backpack-slot__qty tabular">${item.quantity}/${item.maxStack}</span>
+          `;
+          slotEl.querySelector('.backpack-slot__name')!.textContent = item.name;
+          slotEl.addEventListener('click', () => {
+            this.selectedBackpackIndex = i;
+            this.syncBackpackOverlay(snap);
+          });
+        } else {
+          slotEl.className = 'backpack-slot is-empty';
+          slotEl.disabled = true;
+          slotEl.innerHTML = '<span class="backpack-slot__empty-label">Vazio</span>';
+        }
+        this.backpackGridEl.appendChild(slotEl);
+      }
+    }
+
+    const selected = items[this.selectedBackpackIndex];
+    if (!selected) {
+      this.backpackEmptyEl.hidden = false;
+      this.backpackDetailEl.hidden = true;
+      return;
+    }
+
+    this.backpackEmptyEl.hidden = true;
+    this.backpackDetailEl.hidden = false;
+    this.backpackDetailCatEl.textContent = selected.categoryLabel;
+    this.backpackDetailCatEl.style.color = selected.accentColor;
+    this.backpackDetailQtyEl.textContent = `${selected.quantity} / ${selected.maxStack}`;
+    this.backpackDetailNameEl.textContent = selected.name;
+    this.backpackDetailEffectEl.textContent = selected.effectLabel ?? '';
+    this.backpackDetailEffectEl.hidden = !selected.effectLabel;
+    this.backpackDetailDescEl.textContent = selected.description;
+    this.backpackUseBtn.hidden = !selected.consumable;
+    this.backpackUseBtn.disabled = !selected.consumable;
+    this.backpackDiscardAllBtn.hidden = selected.quantity <= 1;
   }
 }

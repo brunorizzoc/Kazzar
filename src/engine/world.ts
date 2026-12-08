@@ -1,3 +1,4 @@
+import { BALANCE_CONFIG } from '../data/balance';
 import { ENEMY_DEFS } from '../data/enemies';
 import type { EnemyInstance, EnemyKind } from '../types/enemies';
 import type {
@@ -462,20 +463,59 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
         rot: k === 0 ? 0 : ((idx + k) % 4) * 0.4,
       });
     }
-    pickups.push({
-      id: nextPickupId++,
-      x: b.x + (idx % 2 ? 1 : -1) * (b.hw + range(30, 50)),
-      y: b.y + (idx % 2 ? -1 : 1) * (b.hd + range(30, 50)),
-      kind: idx % 2 ? 'medkit' : 'ammo',
-      amount: idx % 2 ? 40 : 14,
-    });
-    pickups.push({
-      id: nextPickupId++,
-      x: b.x - b.hw * 0.35,
-      y: b.y - b.hd * 0.22,
-      kind: idx % 2 ? 'ammo' : 'medkit',
-      amount: idx % 2 ? 14 : 40,
-    });
+    const stageSupplies =
+      config.stageIndex <= 2
+        ? BALANCE_CONFIG.worldBuildingSupplyWeightsByStage.early
+        : BALANCE_CONFIG.worldBuildingSupplyWeightsByStage.late;
+    const supplyA =
+      idx % 2 === 0
+        ? stageSupplies[0]
+        : stageSupplies[(idx * 2 + 1) % stageSupplies.length];
+    const supplyB =
+      idx % 2 === 1
+        ? stageSupplies[0]
+        : stageSupplies[(idx + 2) % stageSupplies.length];
+
+    const pushSupplyPickup = (
+      px: number,
+      py: number,
+      entry: (typeof stageSupplies)[number],
+    ) => {
+      if (entry.kind === 'ammo') {
+        pickups.push({
+          id: nextPickupId++,
+          x: px,
+          y: py,
+          kind: 'ammo',
+          amount: entry.amount,
+        });
+      } else if (entry.kind === 'medkit') {
+        pickups.push({
+          id: nextPickupId++,
+          x: px,
+          y: py,
+          kind: 'medkit',
+          amount: entry.amount,
+          itemId: 'medkit',
+        });
+      } else {
+        pickups.push({
+          id: nextPickupId++,
+          x: px,
+          y: py,
+          kind: 'item',
+          amount: entry.amount,
+          itemId: entry.itemId,
+        });
+      }
+    };
+
+    pushSupplyPickup(
+      b.x + (idx % 2 ? 1 : -1) * (b.hw + range(30, 50)),
+      b.y + (idx % 2 ? -1 : 1) * (b.hd + range(30, 50)),
+      supplyA,
+    );
+    pushSupplyPickup(b.x - b.hw * 0.35, b.y - b.hd * 0.22, supplyB);
 
     if (idx === 1 || idx === 2 || idx === 3) {
       const weaponId =

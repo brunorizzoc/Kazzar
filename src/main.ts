@@ -28,6 +28,9 @@ const ui = new GameUiController({
   onSelectWeapon: (weaponId) => game.setSelectedWeapon(weaponId),
   onSelectWeaponSlot: (index) => game.selectWeaponSlotFromHud(index),
   onTogglePerspective: () => game.togglePerspective(),
+  onToggleBackpack: () => game.toggleBackpack(),
+  onUseBackpackItem: (index) => game.useBackpackItem(index),
+  onDiscardBackpackItem: (index, all) => game.discardBackpackItem(index, all),
 });
 
 game = new KazzarGame(

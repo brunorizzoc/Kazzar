@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getItemDef, type BackpackItemId } from '../data/items';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -155,6 +156,8 @@ export class IsometricRenderer {
   private dynamicAmmoMat: THREE.MeshStandardMaterial;
   private dynamicMedGeo: THREE.BoxGeometry;
   private dynamicMedMat: THREE.MeshStandardMaterial;
+  private dynamicItemGeo: THREE.BoxGeometry;
+  private dynamicItemMats = new Map<string, THREE.MeshStandardMaterial>();
   private dynamicWeaponCaseGeo: THREE.BoxGeometry;
   private dynamicWeaponCaseMat: THREE.MeshStandardMaterial;
   private dynamicWeaponAccentGeo: THREE.BoxGeometry;
@@ -556,6 +559,7 @@ export class IsometricRenderer {
     this.dynamicAmmoMat = new THREE.MeshStandardMaterial({ color: 0x5c6d42, roughness: 0.72, metalness: 0.25, envMapIntensity: 0.4 });
     this.dynamicMedGeo = new THREE.BoxGeometry(0.56, 0.36, 0.56);
     this.dynamicMedMat = new THREE.MeshStandardMaterial({ color: 0x8e9288, roughness: 0.82, metalness: 0.05, envMapIntensity: 0.35 });
+    this.dynamicItemGeo = new THREE.BoxGeometry(0.48, 0.3, 0.48);
     this.dynamicWeaponCaseGeo = new THREE.BoxGeometry(1.15, 0.32, 0.54);
     this.dynamicWeaponCaseMat = new THREE.MeshStandardMaterial({ color: 0x262c28, roughness: 0.52, metalness: 0.58, envMapIntensity: 0.5 });
     this.dynamicWeaponAccentGeo = new THREE.BoxGeometry(0.95, 0.08, 0.14);
@@ -1064,6 +1068,23 @@ export class IsometricRenderer {
     return built;
   }
 
+  private getItemPickupMaterial(itemId?: BackpackItemId): THREE.MeshStandardMaterial {
+    const key = itemId ?? 'bandagem';
+    const existing = this.dynamicItemMats.get(key);
+    if (existing) return existing;
+    const def = getItemDef(key);
+    const mat = new THREE.MeshStandardMaterial({
+      color: def.accentColor,
+      emissive: def.accentColor,
+      emissiveIntensity: 0.25,
+      roughness: 0.55,
+      metalness: 0.2,
+      envMapIntensity: 0.45,
+    });
+    this.dynamicItemMats.set(key, mat);
+    return mat;
+  }
+
   private syncPickups(built: BuiltWorldScene, pickups: Pickup[], timeSec: number, world: WorldData): void {
     const activeIds = new Set<number>();
     for (const k of pickups) {
@@ -1078,6 +1099,11 @@ export class IsometricRenderer {
           const stripe = new THREE.Mesh(this.dynamicWeaponAccentGeo, this.dynamicWeaponAccentMat);
           stripe.position.y = 0.2;
           mesh.add(gunCase, stripe);
+        } else if (k.kind === 'item') {
+          const itemMat = this.getItemPickupMaterial(k.itemId);
+          const box = new THREE.Mesh(this.dynamicItemGeo, itemMat);
+          box.castShadow = true;
+          mesh.add(box);
         } else {
           const box = new THREE.Mesh(
             k.kind === 'ammo' ? this.dynamicAmmoGeo : this.dynamicMedGeo,
@@ -1804,6 +1830,11 @@ export class IsometricRenderer {
     }
     this.chargeTelegraphMesh.geometry.dispose();
     (this.chargeTelegraphMesh.material as THREE.Material).dispose();
+    this.dynamicItemGeo.dispose();
+    for (const mat of this.dynamicItemMats.values()) {
+      mat.dispose();
+    }
+    this.dynamicItemMats.clear();
     this.texLib.dispose();
     this.envRenderTarget.dispose();
     this.composer?.dispose();

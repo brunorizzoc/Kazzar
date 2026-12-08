@@ -15,6 +15,7 @@ export interface InputCallbacks {
   onRotateMap?: (dir: -1 | 1) => void;
   onToggleScope?: () => void;
   onToggleFlashlight?: () => void;
+  onToggleBackpack?: () => void;
 }
 
 export function isTouchDevice(): boolean {
@@ -36,6 +37,7 @@ export class InputManager {
   private lastClientY = 0;
   private hasLastClientPos = false;
   private firstPersonMode = false;
+  private backpackOpen = false;
 
   private canvas: HTMLCanvasElement;
   private callbacks: InputCallbacks;
@@ -133,9 +135,16 @@ export class InputManager {
     };
   }
 
+  public setBackpackOpen(open: boolean): void {
+    this.backpackOpen = open;
+    if (open) {
+      this.clearInputs();
+    }
+  }
+
   public setFirstPersonMode(enabled: boolean): void {
     this.firstPersonMode = enabled;
-    if (enabled) {
+    if (enabled && !this.backpackOpen) {
       document.body.classList.add('is-first-person');
       this.requestPointerLock();
     } else {
@@ -295,6 +304,7 @@ export class InputManager {
     wireBtn('btn-touch-reload', () => this.callbacks.onReload());
     wireBtn('btn-touch-weapon', () => this.callbacks.onWeaponCycle?.());
     wireBtn('btn-touch-perspective', () => this.callbacks.onTogglePerspective?.());
+    wireBtn('btn-touch-backpack', () => this.callbacks.onToggleBackpack?.());
     wireBtn('btn-touch-scope', () => this.callbacks.onToggleScope?.());
     wireBtn('btn-touch-rot-left', () => this.callbacks.onRotateMap?.(-1));
     wireBtn('btn-touch-rot-right', () => this.callbacks.onRotateMap?.(1));
@@ -552,13 +562,30 @@ export class InputManager {
   private handleKeyDown = (e: KeyboardEvent): void => {
     this.callbacks.onPointerActivate?.();
     const k = e.key.toLowerCase();
-    this.keys[k] = true;
+
+    if (k === 'tab' || e.code === 'Tab') {
+      e.preventDefault();
+      this.callbacks.onToggleBackpack?.();
+      return;
+    }
 
     if (k === 'escape') {
       e.preventDefault();
       this.callbacks.onEscape();
       return;
     }
+
+    if (k === 'm') {
+      this.callbacks.onToggleMute();
+      return;
+    }
+
+    if (this.backpackOpen) {
+      return;
+    }
+
+    this.keys[k] = true;
+
     if (k === ' ') {
       e.preventDefault();
       this.callbacks.onJump?.();
@@ -574,8 +601,6 @@ export class InputManager {
       this.callbacks.onRotateMap?.(1);
     } else if (k === 'r') {
       this.callbacks.onReload();
-    } else if (k === 'm') {
-      this.callbacks.onToggleMute();
     } else if (k === 'l') {
       this.callbacks.onToggleFlashlight?.();
     } else if (k === 'enter') {
@@ -631,6 +656,7 @@ export class InputManager {
   };
 
   private handleMouseDown = (e: MouseEvent): void => {
+    if (this.backpackOpen) return;
     if (performance.now() - this.lastTouchTs < 700) return;
     if (e.button === 2) {
       e.preventDefault();

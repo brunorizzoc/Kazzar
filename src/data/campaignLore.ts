@@ -1,3 +1,8 @@
+export interface CampaignCreditsBlock {
+  heading: string;
+  lines: string[];
+}
+
 export interface CampaignLoreScreen {
   id: string;
   stage: 'before_map1' | 'between_map1_and_map2' | 'interlude' | 'after_boss';
@@ -10,6 +15,9 @@ export interface CampaignLoreScreen {
   autoAdvanceSeconds?: number;
   actionButtonLabel: string;
   secondaryButtonLabel?: string;
+  isCredits?: boolean;
+  futureNote?: string;
+  creditsBlocks?: CampaignCreditsBlock[];
 }
 
 export const CAMPAIGN_LORE: Record<string, CampaignLoreScreen> = {
@@ -57,7 +65,7 @@ export const CAMPAIGN_LORE: Record<string, CampaignLoreScreen> = {
     subtitle: 'REPRESA CONGELADA & CANAL DAS TURBINAS',
     paragraphs: [
       'O Alvo Alfa caiu sobre os trilhos do pátio industrial, mas o transmissor preso à sua couraça revelou uma segunda linha de contenção rompida rio acima: a Usina Hidrelétrica que alimenta toda a rede de quarentena.',
-      'Uma nevasca intensa atingiu o vale da represa. Sob baixa visibilidade e frio extremo, 26 mutantes de alta letalidade — com forte presença de atiradores e brutamontes blindados — cercam as torres de água e as pontes das turbinas.',
+      'Uma nevasca intensa atingiu o vale da represa. Sob baixa visibilidade e frio extremo, 24 mutantes de alta letalidade — com forte presença de atiradores e brutamontes blindados — cercam as torres de água e as pontes das turbinas.',
       'PERIGO MÁXIMO: O organismo comandante da barragem, codinome ALVO BETA, é ainda mais resistente e agressivo que o Alfa. Use explosivos, troque entre suas três armas com agilidade e limpe a usina.',
     ],
     bulletPoints: [
@@ -94,7 +102,7 @@ export const CAMPAIGN_LORE: Record<string, CampaignLoreScreen> = {
     subtitle: 'DESFILADEIRO ESCARLATE & OÁSIS COSTEIRO',
     paragraphs: [
       'A queda do Alvo Beta liberou as comportas da usina hidrelétrica, revelando a origem exata da transmissão de telemetria: uma fortaleza avançada cravada no alto das mesas rochosas da Serra do Cânion, além do vertedouro.',
-      'Diferente dos terrenos planos da fronteira, este setor se ergue em desníveis íngremes, platôs fortificados e um canal de oásis profundo cortando o desfiladeiro. 32 mutantes de elite patrulham as elevações, protegidos por atiradores posicionados nos morros.',
+      'Diferente dos terrenos planos da fronteira, este setor se ergue em desníveis íngremes, platôs fortificados e um canal de oásis profundo cortando o desfiladeiro. 28 mutantes de elite patrulham as elevações, protegidos por atiradores posicionados nos morros.',
       'ÚLTIMA DIRETRIZ: Suba as encostas, use os relevos como cobertura tática contra o fogo inimigo e enfrente o espécime ápice — codinome ALVO ÔMEGA — no platô central antes de alcançar a extração no cume nordeste.',
     ],
     bulletPoints: [
@@ -132,36 +140,52 @@ export const CAMPAIGN_LORE: Record<string, CampaignLoreScreen> = {
     subtitle: 'BULEVAR COSTEIRO & DOCAS DO ATLÂNTICO',
     paragraphs: [
       'Antes que o helicóptero deixasse o cume da Serra do Cânion, o decodificador resgatado dos destroços do Alvo Ômega interceptou uma transmissão prioritária vinda da costa: o epicentro logístico da linhagem está ativo no Distrito Portuário.',
-      'Sob garoa noturna e névoa salina, a metrópole litorânea foi isolada. Seus quarteirões densos, semáforos apagados, calçadas partidas e um canal portuário ao norte abrigam 38 mutantes de combate altamente blindados.',
+      'Sob garoa noturna e névoa salina, a metrópole litorânea foi isolada. Seus quarteirões densos, semáforos apagados, calçadas partidas e um canal portuário ao norte abrigam 32 mutantes de combate altamente blindados.',
       'DIRETIVA DE ATAQUE: Rompa o bloqueio do Bulevar Costeiro, avance até a praça central das docas para enfrentar o espécime comandante — codinome ALVO NÊMESIS — e alcance o cais nordeste para a extração definitiva.',
     ],
     bulletPoints: [
       'Operação Noturna: Lanterna tática ativa [L] · Destrave as 2 Comportas do cais [F]',
       'Chefe em 2 Fases: Derrotar o Alvo Nêmesis e evitar poças ácidas',
-      'Cerco Final: Resista por 25s às ondas de extração no píer nordeste',
+      'Cerco Final: Resista por 22s às ondas de extração no píer nordeste',
     ],
     actionButtonLabel: 'Invadir o Setor 05',
   },
   epilogue_campaign_part3: {
     id: 'epilogue_campaign_part3',
     stage: 'after_boss',
-    chapterKicker: 'OPERAÇÃO CONCLUÍDA // PROTOCOLO KAZZAR',
-    title: 'CAMPANHA CONCLUÍDA — PORTO LIBERADO',
-    subtitle: 'ALVO NÊMESIS ANIQUILADO · CONTENÇÃO MARÍTIMA RESTAURADA',
+    isCredits: true,
+    chapterKicker: 'KAZZAR · CAMPANHA INICIAL CONCLUÍDA',
+    title: 'FIM DE JOGO',
+    subtitle: 'PORTO LIBERADO · OPERAÇÃO KAZZAR CONCLUÍDA',
     paragraphs: [
-      'Entre os contêineres encharcados do porto e os refletores das docas, o colosso Alvo Nêmesis desaba definitivamente. A última matriz de comando mutante do litoral foi reduzida a cinzas.',
-      'Do Perímetro Inicial ao Complexo Industrial, da Usina Hidrelétrica congelada à Serra do Cânion e agora ao Distrito Portuário sob garoa atlântica, todas as cinco zonas críticas foram purgadas sem recuar.',
-      'A aeronave de resgate pousa no píer nordeste com luz verde de extração confirmada. A Operação Kazzar entra para os registros como vitória total.',
+      'Entre os contêineres encharcados e os refletores das docas, o Alvo Nêmesis caiu em definitivo. Do Perímetro Inicial ao Distrito Portuário sob garoa noturna, você rompeu todas as cinco linhas de contenção sem recuar.',
+      'A aeronave de resgate decola do píer nordeste com a extração confirmada.',
     ],
-    bulletPoints: [
-      'Setor 01 (Perímetro Inicial): Limpo',
-      'Setor 02 (Complexo Industrial): Alvo Alfa Eliminado',
-      'Setor 03 (Usina Hidrelétrica): Alvo Beta Eliminado',
-      'Setor 04 (Serra do Cânion): Alvo Ômega Eliminado',
-      'Setor 05 (Distrito Portuário): Alvo Nêmesis Eliminado',
+    futureNote:
+      'Esta foi a Campanha Inicial de KAZZAR (Setores 01 a 05). Novos capítulos, novos modos de jogo, armas e mais conteúdo inédito já estão a caminho!',
+    creditsBlocks: [
+      {
+        heading: 'SETORES CONCLUÍDOS',
+        lines: [
+          'Setor 01 — Perímetro Inicial (Limpo)',
+          'Setor 02 — Complexo Industrial · Alvo Alfa (Eliminado)',
+          'Setor 03 — Usina Hidrelétrica · Alvo Beta (Eliminado)',
+          'Setor 04 — Serra do Cânion · Alvo Ômega (Eliminado)',
+          'Setor 05 — Distrito Portuário · Alvo Nêmesis (Eliminado)',
+        ],
+      },
+      {
+        heading: 'CRÉDITOS FINAIS',
+        lines: [
+          'Direção, Game Design & Arquitetura — Projeto KAZZAR',
+          'Mundo 3D, Sistemas de Combate & Áudio Procedural — KAZZAR Engine',
+          'Arsenal Tático — Pistola K-9 · Escopeta M-4 · Rifle AR-15 · Sniper SR-7',
+          'Obrigado por jogar a Campanha Inicial!',
+        ],
+      },
     ],
     actionButtonLabel: 'Voltar ao Menu Principal',
-    secondaryButtonLabel: 'Reiniciar Campanha',
+    secondaryButtonLabel: 'Jogar Campanha Novamente',
   },
 };
 

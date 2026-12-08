@@ -1,6 +1,12 @@
 import type { WeaponId, WeaponInstance } from './weapons';
 
-export type InventoryItemKind = 'weapon' | 'medkit' | 'ammo' | 'keycard' | 'material';
+export type InventoryItemKind =
+  | 'weapon'
+  | 'medkit'
+  | 'consumable'
+  | 'ammo'
+  | 'keycard'
+  | 'material';
 
 export interface InventoryItem {
   id: string;

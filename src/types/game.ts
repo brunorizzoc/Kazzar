@@ -2,8 +2,9 @@ import type { EnemyInstance, EnemyKind } from './enemies';
 import type { InventoryState, LoadoutPreset } from './inventory';
 import type { GameSettings } from './settings';
 import type { WeaponId } from './weapons';
+import type { BackpackItemId } from '../data/items';
 
-export type GameState = 'INTRO' | 'MENU' | 'PLAYING' | 'PAUSED' | 'VICTORY' | 'GAMEOVER';
+export type GameState = 'INTRO' | 'MENU' | 'PLAYING' | 'PAUSED' | 'TRANSITION' | 'VICTORY' | 'GAMEOVER';
 
 export interface Vec2 {
   x: number;
@@ -119,7 +120,7 @@ export interface BloodDecal {
   rot: number;
 }
 
-export type PickupKind = 'ammo' | 'medkit' | 'weapon';
+export type PickupKind = 'ammo' | 'medkit' | 'weapon' | 'item';
 
 export interface Pickup {
   id: number;
@@ -128,6 +129,7 @@ export interface Pickup {
   kind: PickupKind;
   amount: number;
   weaponId?: WeaponId;
+  itemId?: BackpackItemId;
 }
 
 export type WeatherKind = 'normal' | 'drizzle' | 'heavy_rain' | 'snow';
@@ -548,6 +550,22 @@ export interface HudSnapshot {
   chilled?: boolean;
   stealthed?: boolean;
   frostSlow?: boolean;
+  staminaBoost?: boolean;
+  backpackOpen?: boolean;
+  backpackMaxSlots: number;
+  backpackItems: Array<{
+    id: BackpackItemId;
+    name: string;
+    shortLabel: string;
+    categoryLabel: string;
+    description: string;
+    quantity: number;
+    maxStack: number;
+    consumable: boolean;
+    accentColor: string;
+    effectLabel?: string;
+  }>;
+  suppressEndScreen?: boolean;
   campaign: CampaignProgressSnapshot;
 }
 

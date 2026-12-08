@@ -1,9 +1,18 @@
+import { BALANCE_CONFIG, rollCrateLoot } from '../data/balance';
 import { ENEMY_DEFS } from '../data/enemies';
+import {
+  getItemDef,
+  ITEM_CATALOG,
+  isValidBackpackItemId,
+  type BackpackItemId,
+  type ItemCatalogDef,
+} from '../data/items';
 import { getLevelById } from '../data/levels';
 import { WEAPON_ORDER, WEAPONS } from '../data/weapons';
 import type {
   BloodDecal,
   Bullet,
+  FaunaKind,
   GameState,
   Grenade,
   HazardZone,
@@ -19,7 +28,7 @@ import type { EnemyInstance, EnemyKind } from '../types/enemies';
 import type { Pickup } from '../types/game';
 import type { WeaponId, WeaponInstance } from '../types/weapons';
 import type { GameSettings } from '../types/settings';
-import type { CampaignSaveData, SavedCarryover } from '../types/save';
+import type { CampaignSaveData, SavedBackpackItem, SavedCarryover } from '../types/save';
 import { NavField, computeEnemySteering } from './ai';
 import { AudioEngine } from './audio';
 import { InputManager } from './input';
@@ -112,6 +121,11 @@ export class KazzarGame {
   private flashlightOn = true;
   private holdoutStarted = false;
   private holdoutSpawnTimer = 0;
+  private sectorTransitioning = false;
+  private suppressEndScreen = false;
+  private backpackOpen = false;
+  private staminaBoostTimer = 0;
+  private lastBackpackFullNotify = 0;
   private lastSnapshot: HudSnapshot | null = null;
   private onShowLore?: (
     loreId: string,
@@ -157,7 +171,7 @@ export class KazzarGame {
       onConfirm: () => {
         if (this.state === 'INTRO') {
           this.enterMenu();
-        } else if (this.state === 'VICTORY' || this.state === 'GAMEOVER') {
+        } else if ((this.state === 'VICTORY' && !this.suppressEndScreen) || this.state === 'GAMEOVER') {
           this.startNewRun();
         }
       },
@@ -174,6 +188,7 @@ export class KazzarGame {
       onRotateMap: (dir) => this.rotateCamera(dir),
       onToggleScope: () => this.toggleSniperScope(),
       onToggleFlashlight: () => this.toggleFlashlight(),
+      onToggleBackpack: () => this.toggleBackpack(),
     });
 
     window.addEventListener('resize', this.handleResize);
@@ -219,7 +234,10 @@ export class KazzarGame {
   }
 
   private syncInputPerspective(): void {
-    this.input.setFirstPersonMode(this.state === 'PLAYING' && this.renderer.firstPerson);
+    this.input.setBackpackOpen(this.backpackOpen);
+    this.input.setFirstPersonMode(
+      this.state === 'PLAYING' && this.renderer.firstPerson && !this.backpackOpen,
+    );
   }
 
   public enterMenu(): void {
@@ -227,6 +245,10 @@ export class KazzarGame {
       window.clearTimeout(this.bossClearTimer);
       this.bossClearTimer = 0;
     }
+    this.sectorTransitioning = false;
+    this.suppressEndScreen = false;
+    this.backpackOpen = false;
+    this.staminaBoostTimer = 0;
     this.state = 'MENU';
     this.sniperScoped = false;
     this.cameraLeadX = 0;
@@ -367,12 +389,23 @@ export class KazzarGame {
   }
 
   private createCarryoverSnapshot(levelId: string, hp: number, grenades: number): SavedCarryover {
-    const medkits = this.player.inventory.items.find((it) => it.kind === 'medkit')?.quantity ?? 0;
+    const items: SavedBackpackItem[] = [];
+    for (const it of this.player.inventory.items) {
+      if (!isValidBackpackItemId(it.id) || it.quantity <= 0) continue;
+      const def = getItemDef(it.id);
+      items.push({
+        id: def.id,
+        quantity: Math.max(1, Math.min(def.maxStack, Math.floor(it.quantity))),
+      });
+    }
+    const medkits = items.reduce((sum, it) => (it.id === 'medkit' ? sum + it.quantity : sum), 0);
     return {
       levelId,
       hp: Math.max(1, Math.min(this.player.maxHp, hp)),
       grenades: Math.max(0, grenades),
       medkits,
+      maxSlots: this.player.inventory.maxSlots || BALANCE_CONFIG.backpack.defaultMaxSlots,
+      items,
       weapons: this.player.inventory.weapons.map((w) => ({
         defId: w.defId,
         ammoInMag: w.ammoInMag,
@@ -394,18 +427,44 @@ export class KazzarGame {
       0,
       Math.min(this.player.inventory.weapons.length - 1, carryover.activeWeaponIndex),
     );
-    this.player.inventory.items =
-      carryover.medkits > 0
-        ? [
-            {
-              id: 'medkit',
-              kind: 'medkit',
-              name: 'Kit Médico',
-              quantity: carryover.medkits,
-              maxStack: 3,
-            },
-          ]
-        : [];
+    const maxSlots = Math.max(
+      BALANCE_CONFIG.backpack.defaultMaxSlots,
+      Math.min(
+        BALANCE_CONFIG.backpack.maxUpgradeableSlots,
+        carryover.maxSlots ?? BALANCE_CONFIG.backpack.defaultMaxSlots,
+      ),
+    );
+    this.player.inventory.maxSlots = maxSlots;
+
+    if (Array.isArray(carryover.items)) {
+      this.player.inventory.items = carryover.items
+        .slice(0, maxSlots)
+        .filter((it) => isValidBackpackItemId(it.id) && it.quantity > 0)
+        .map((it) => {
+          const def = getItemDef(it.id);
+          return {
+            id: def.id,
+            kind: def.kind,
+            name: def.name,
+            quantity: Math.max(1, Math.min(def.maxStack, Math.floor(it.quantity))),
+            maxStack: def.maxStack,
+          };
+        });
+    } else {
+      const def = ITEM_CATALOG.medkit;
+      this.player.inventory.items =
+        carryover.medkits > 0
+          ? [
+              {
+                id: def.id,
+                kind: def.kind,
+                name: def.name,
+                quantity: Math.min(def.maxStack, carryover.medkits),
+                maxStack: def.maxStack,
+              },
+            ]
+          : [];
+    }
   }
 
   public launchSector(
@@ -491,6 +550,10 @@ export class KazzarGame {
     this.sniperScoped = false;
     this.cameraAngle = 0;
     this.targetCameraAngle = 0;
+    this.sectorTransitioning = false;
+    this.suppressEndScreen = false;
+    this.backpackOpen = false;
+    this.staminaBoostTimer = 0;
     this.state = 'PLAYING';
     this.audio.cancelReload();
     this.input.clearInputs();
@@ -615,9 +678,16 @@ export class KazzarGame {
     this.audio.unlock();
     if (this.state === 'INTRO') {
       this.skipIntro();
+    } else if (this.state === 'PLAYING' && this.backpackOpen) {
+      this.backpackOpen = false;
+      this.input.clearInputs();
+      this.syncInputPerspective();
+      this.audio.play('ui');
+      this.emitSnapshot();
     } else if (this.state === 'PLAYING') {
       this.state = 'PAUSED';
       this.sniperScoped = false;
+      this.backpackOpen = false;
       this.input.clearInputs();
       this.syncInputPerspective();
       this.audio.play('ui');
@@ -629,6 +699,164 @@ export class KazzarGame {
       this.audio.play('ui');
       this.emitSnapshot();
     }
+  }
+
+  private getItemEffectLabel(def: ItemCatalogDef): string {
+    if (!def.effect) return 'Material (Uso futuro na Base)';
+    const parts: string[] = [];
+    if (def.effect.hp) parts.push(`+${def.effect.hp} Vida`);
+    if (def.effect.stamina) parts.push(`+${def.effect.stamina} Fôlego`);
+    if (def.effect.cureFrost) parts.push('Cura Frio');
+    if (def.effect.staminaBoostSec) parts.push(`Boost ${def.effect.staminaBoostSec}s`);
+    return parts.join(' · ') || 'Suprimento';
+  }
+
+  private hasItemInBackpack(itemId: BackpackItemId): boolean {
+    return this.player.inventory.items.some((it) => it.id === itemId && it.quantity > 0);
+  }
+
+  private addItemToBackpack(
+    itemId: BackpackItemId,
+    quantity = 1,
+    silentFull = false,
+  ): { added: number; remaining: number } {
+    if (!isValidBackpackItemId(itemId) || quantity <= 0) {
+      return { added: 0, remaining: Math.max(0, quantity) };
+    }
+    const def = getItemDef(itemId);
+    const inv = this.player.inventory;
+    const maxSlots = inv.maxSlots || BALANCE_CONFIG.backpack.defaultMaxSlots;
+    let remaining = Math.floor(quantity);
+    let added = 0;
+
+    for (const slot of inv.items) {
+      if (remaining <= 0) break;
+      if (slot.id === def.id && slot.quantity < def.maxStack) {
+        const space = def.maxStack - slot.quantity;
+        const delta = Math.min(space, remaining);
+        slot.quantity += delta;
+        added += delta;
+        remaining -= delta;
+      }
+    }
+
+    while (remaining > 0 && inv.items.length < maxSlots) {
+      const delta = Math.min(def.maxStack, remaining);
+      inv.items.push({
+        id: def.id,
+        kind: def.kind,
+        name: def.name,
+        quantity: delta,
+        maxStack: def.maxStack,
+      });
+      added += delta;
+      remaining -= delta;
+    }
+
+    if (added === 0 && !silentFull) {
+      const now = performance.now();
+      if (now - this.lastBackpackFullNotify > 2200) {
+        this.lastBackpackFullNotify = now;
+        this.onNotify?.('Mochila cheia! Aperte [Tab] para usar ou descartar itens.');
+      }
+    }
+    return { added, remaining };
+  }
+
+  private removeOneFromBackpack(itemId: BackpackItemId): boolean {
+    const items = this.player.inventory.items;
+    for (let i = items.length - 1; i >= 0; i--) {
+      if (items[i].id === itemId && items[i].quantity > 0) {
+        items[i].quantity--;
+        if (items[i].quantity <= 0) {
+          items.splice(i, 1);
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  public toggleBackpack(): void {
+    if (this.state !== 'PLAYING') return;
+    this.audio.unlock();
+    this.backpackOpen = !this.backpackOpen;
+    if (this.backpackOpen) {
+      this.sniperScoped = false;
+    }
+    this.input.clearInputs();
+    this.syncInputPerspective();
+    this.audio.play('ui');
+    this.emitSnapshot();
+  }
+
+  public useBackpackItem(index: number): void {
+    if (this.state !== 'PLAYING') return;
+    const inv = this.player.inventory;
+    const item = inv.items[index];
+    if (!item || !isValidBackpackItemId(item.id)) return;
+    const def = getItemDef(item.id);
+    if (!def.consumable || !def.effect) {
+      this.audio.play('ui');
+      this.onNotify?.(`${def.name}: guardado para o futuro Modo Base.`);
+      return;
+    }
+
+    const p = this.player;
+    const eff = def.effect;
+    const needsHp = Boolean(eff.hp && p.hp < p.maxHp);
+    const needsSta = Boolean(eff.stamina && p.stamina < p.maxStamina);
+    const needsCure = Boolean(eff.cureFrost && (this.frostSlowTimer > 0 || this.playerChilled));
+    const givesBoost = Boolean(eff.staminaBoostSec);
+
+    if (!needsHp && !needsSta && !needsCure && !givesBoost) {
+      this.audio.play('ui');
+      this.onNotify?.('Vida e fôlego já estão no máximo.');
+      return;
+    }
+
+    if (eff.hp) {
+      const before = p.hp;
+      p.hp = Math.min(p.maxHp, p.hp + eff.hp);
+      this.stats.healthRestored += p.hp - before;
+      if (p.hp >= 35) this.inLowHpState = false;
+    }
+    if (eff.stamina) {
+      p.stamina = Math.min(p.maxStamina, p.stamina + eff.stamina);
+      if (p.stamina > 25) p.tired = false;
+    }
+    if (eff.cureFrost) {
+      this.frostSlowTimer = 0;
+      this.playerChilled = false;
+    }
+    if (eff.staminaBoostSec) {
+      this.staminaBoostTimer = Math.max(this.staminaBoostTimer, eff.staminaBoostSec);
+    }
+
+    item.quantity--;
+    if (item.quantity <= 0) {
+      inv.items.splice(index, 1);
+    }
+
+    this.audio.play(eff.hp && eff.hp >= 25 ? 'pick_med' : 'pick');
+    this.onNotify?.(`Usou ${def.name} (${this.getItemEffectLabel(def)})`);
+    this.emitSnapshot();
+  }
+
+  public discardBackpackItem(index: number, discardAll = false): void {
+    if (this.state !== 'PLAYING') return;
+    const inv = this.player.inventory;
+    const item = inv.items[index];
+    if (!item) return;
+    const name = item.name;
+    const removedQty = discardAll ? item.quantity : 1;
+    item.quantity -= removedQty;
+    if (item.quantity <= 0) {
+      inv.items.splice(index, 1);
+    }
+    this.audio.play('ui');
+    this.onNotify?.(`Descartou ${removedQty}× ${name}`);
+    this.emitSnapshot();
   }
 
   private createEmptyStats(): RunStats {
@@ -703,19 +931,27 @@ export class KazzarGame {
       inventory: {
         weapons,
         activeWeaponIndex,
-        items:
-          level.loadout.startingMedkits > 0
+        items: [
+          ...(level.loadout.startingMedkits > 0
             ? [
                 {
-                  id: 'medkit',
-                  kind: 'medkit',
-                  name: 'Kit Médico',
-                  quantity: level.loadout.startingMedkits,
-                  maxStack: 3,
+                  id: ITEM_CATALOG.medkit.id,
+                  kind: ITEM_CATALOG.medkit.kind,
+                  name: ITEM_CATALOG.medkit.name,
+                  quantity: Math.min(ITEM_CATALOG.medkit.maxStack, level.loadout.startingMedkits),
+                  maxStack: ITEM_CATALOG.medkit.maxStack,
                 },
               ]
-            : [],
-        maxSlots: 8,
+            : []),
+          {
+            id: ITEM_CATALOG.bandagem.id,
+            kind: ITEM_CATALOG.bandagem.kind,
+            name: ITEM_CATALOG.bandagem.name,
+            quantity: 1,
+            maxStack: ITEM_CATALOG.bandagem.maxStack,
+          },
+        ],
+        maxSlots: BALANCE_CONFIG.backpack.defaultMaxSlots,
       },
     };
   }
@@ -932,6 +1168,34 @@ export class KazzarGame {
       return true;
     }
 
+    if (k.kind === 'medkit') {
+      const { added } = this.addItemToBackpack('medkit', Math.max(1, Math.round(k.amount >= 40 ? 1 : k.amount)));
+      if (added <= 0) return false;
+      this.stats.medkitsCollected += added;
+      this.audio.play('pick_med');
+      this.spawnBurst(k.x, k.y, 16, 6, ITEM_CATALOG.medkit.accentColor);
+      this.onNotify?.(`+${added}× Kit Médico guardado na mochila [Tab]`);
+      this.emitSnapshot();
+      return true;
+    }
+
+    if (k.kind === 'item' && k.itemId && isValidBackpackItemId(k.itemId)) {
+      const def = getItemDef(k.itemId);
+      const reqQty = Math.max(1, Math.floor(k.amount));
+      const { added, remaining } = this.addItemToBackpack(k.itemId, reqQty);
+      if (added <= 0) return false;
+      this.audio.play(def.kind === 'medkit' ? 'pick_med' : 'pick');
+      this.spawnBurst(k.x, k.y, 16, 6, def.accentColor);
+      this.onNotify?.(`+${added}× ${def.name} na mochila [Tab]`);
+      if (remaining > 0) {
+        k.amount = remaining;
+        this.emitSnapshot();
+        return false;
+      }
+      this.emitSnapshot();
+      return true;
+    }
+
     if (p.hp < p.maxHp) {
       const before = p.hp;
       p.hp = Math.min(p.maxHp, p.hp + k.amount);
@@ -945,7 +1209,7 @@ export class KazzarGame {
   }
 
   private handleInteract(): void {
-    if (this.state !== 'PLAYING') return;
+    if (this.state !== 'PLAYING' || this.backpackOpen) return;
     const p = this.player;
     const { instance: weaponInst, def: weaponDef } = this.getActiveWeapon();
 
@@ -981,7 +1245,29 @@ export class KazzarGame {
       }
     }
 
-    // 2. Search nearby crate for supplies
+    // 2. Roast raw meat at a nearby campfire
+    const nearFire = this.world.fires.find((f) => Math.hypot(p.x - f.x, p.y - f.y) < 92);
+    if (nearFire && this.hasItemInBackpack('carne_crua')) {
+      this.removeOneFromBackpack('carne_crua');
+      const { added } = this.addItemToBackpack('carne_assada', 1, true);
+      if (added <= 0) {
+        this.world.pickups.push({
+          id: this.nextPickupId++,
+          x: p.x + 14,
+          y: p.y + 14,
+          kind: 'item',
+          itemId: 'carne_assada',
+          amount: 1,
+        });
+      }
+      this.spawnBurst(nearFire.x, nearFire.y, 20, 14, '#ffae42');
+      this.audio.play('pick');
+      this.onNotify?.('Carne assada na fogueira! (+1 Carne Assada)');
+      this.emitSnapshot();
+      return;
+    }
+
+    // 3. Search nearby crate for supplies (using BALANCE_CONFIG loot table)
     for (const o of this.world.obstacles) {
       if (o.type !== 'crate') continue;
       const key = `${Math.round(o.x)}_${Math.round(o.y)}`;
@@ -989,28 +1275,39 @@ export class KazzarGame {
       if (Math.hypot(p.x - o.x, p.y - o.y) < Math.max(o.hw, o.hd) + 34) {
         this.searchedCrates.add(key);
         this.stats.cratesSearched++;
-        const roll = Math.random();
-        if (roll < 0.4) {
+        const outcome = rollCrateLoot();
+        if (outcome === 'grenade') {
           p.grenades++;
           this.onNotify?.('+1 Granada encontrada');
-        } else if (roll < 0.78) {
+        } else if (outcome === 'ammo') {
           weaponInst.reserveAmmo += weaponDef.ammoPickupGain;
           this.stats.ammoBoxesCollected++;
           this.onNotify?.(`+${weaponDef.ammoPickupGain} munição (${weaponDef.shortName})`);
         } else {
-          const before = p.hp;
-          p.hp = Math.min(p.maxHp, p.hp + 20);
-          this.stats.healthRestored += p.hp - before;
-          if (p.hp >= 35) this.inLowHpState = false;
-          this.onNotify?.('+20 Vida recuperada');
+          const def = getItemDef(outcome);
+          const { added } = this.addItemToBackpack(outcome, 1, true);
+          if (added > 0) {
+            this.onNotify?.(`+${def.name} encontrado e guardado na mochila!`);
+          } else {
+            this.world.pickups.push({
+              id: this.nextPickupId++,
+              x: o.x,
+              y: o.y,
+              kind: outcome === 'medkit' ? 'medkit' : 'item',
+              itemId: outcome,
+              amount: 1,
+            });
+            this.onNotify?.(`Mochila cheia — ${def.name} deixado no chão.`);
+          }
         }
         this.spawnBurst(o.x, o.y, 18, 6, '#e0bb4e');
         this.audio.play('pick');
+        this.emitSnapshot();
         return;
       }
     }
 
-    // 3. Boost extraction if cleared and standing inside extraction pad
+    // 4. Boost extraction if cleared and standing inside extraction pad
     if (
       this.sectorCleared &&
       Math.hypot(p.x - this.level.extraction.x, p.y - this.level.extraction.y) <
@@ -1086,10 +1383,17 @@ export class KazzarGame {
       this.cameraX = this.level.spawn.x + 160 + Math.sin(timeSec * 0.12) * 150 + shiftOffX;
       this.cameraY = this.level.spawn.y + 130 + Math.cos(timeSec * 0.1) * 120 + shiftOffY;
     } else if (this.state === 'PLAYING') {
-      this.updatePlaying(dt);
+      if (!this.backpackOpen) {
+        this.updatePlaying(dt);
+      }
       this.cameraX = this.player.x + shiftOffX + (this.renderer.firstPerson ? 0 : this.cameraLeadX);
       this.cameraY = this.player.y + shiftOffY + (this.renderer.firstPerson ? 0 : this.cameraLeadY);
-    } else if (this.state === 'PAUSED' || this.state === 'VICTORY' || this.state === 'GAMEOVER') {
+    } else if (
+      this.state === 'PAUSED' ||
+      this.state === 'TRANSITION' ||
+      this.state === 'VICTORY' ||
+      this.state === 'GAMEOVER'
+    ) {
       this.cameraX = this.player.x + shiftOffX;
       this.cameraY = this.player.y + shiftOffY;
     }
@@ -1123,7 +1427,8 @@ export class KazzarGame {
     }
     this.audio.updateAmbience({
       weather: this.world.weather,
-      paused: this.state !== 'PLAYING',
+      paused: this.state !== 'PLAYING' || this.backpackOpen,
+      silent: this.state === 'TRANSITION' || (this.state === 'VICTORY' && this.suppressEndScreen),
       nearFireMeters,
       unseenEnemyMeters,
     });
@@ -1153,7 +1458,7 @@ export class KazzarGame {
       flashlightOn: this.flashlightOn,
     });
 
-    if (this.state === 'PLAYING') {
+    if (this.state === 'PLAYING' && !this.backpackOpen) {
       this.emitSnapshot();
     } else if (this.settings.showFps && timestamp - this.lastUiFpsEmit >= 250) {
       this.lastUiFpsEmit = timestamp;
@@ -1179,6 +1484,7 @@ export class KazzarGame {
     const p = this.player;
     p.grenadeCooldown = Math.max(0, p.grenadeCooldown - dt);
     this.frostSlowTimer = Math.max(0, this.frostSlowTimer - dt);
+    this.staminaBoostTimer = Math.max(0, this.staminaBoostTimer - dt);
 
     // Cornfield crouch stealth (Setor 01) & Arctic hydro chill / campfire warmth (Setor 03)
     const CORN_CENTERS: ReadonlyArray<readonly [number, number]> = [
@@ -1196,13 +1502,16 @@ export class KazzarGame {
       Boolean(this.level.ambientCold) &&
       !nearWarmFire &&
       Math.abs(p.y - this.world.streamY) < this.world.streamHalfW + 175;
-    const staminaRegenMult = this.level.ambientCold
+    const baseStaminaRegenMult = this.level.ambientCold
       ? nearWarmFire
         ? 1.35
         : this.playerChilled
           ? 0.55
           : 1.0
       : 1.0;
+    const staminaRegenMult =
+      baseStaminaRegenMult *
+      (this.staminaBoostTimer > 0 ? BALANCE_CONFIG.backpack.staminaBoostMultiplier : 1.0);
 
     for (const obj of this.world.objectives) {
       if (obj.hitFlash && obj.hitFlash > 0) {
@@ -1967,7 +2276,7 @@ export class KazzarGame {
               );
 
               if (f.hp <= 0) {
-                this.handleFaunaKilled(f.x, f.y, f.r);
+                this.handleFaunaKilled(f.x, f.y, f.r, f.kind);
               } else {
                 this.audio.playConfirm('hit');
               }
@@ -2099,13 +2408,35 @@ export class KazzarGame {
     this.audio.play('explosion', { spatial: { x: obj.x, y: obj.y, family: 'explosion' } });
     this.spawnBurst(obj.x, obj.y, 22, 24, '#92e854');
     this.spawnBurst(obj.x, obj.y, 16, 14, '#df4b24');
-    this.world.pickups.push({
-      id: this.nextPickupId++,
-      x: obj.x,
-      y: obj.y,
-      kind: Math.random() < 0.5 ? 'medkit' : 'ammo',
-      amount: 25,
-    });
+    const nestRoll = Math.random();
+    if (nestRoll < 0.45) {
+      this.world.pickups.push({
+        id: this.nextPickupId++,
+        x: obj.x,
+        y: obj.y,
+        kind: 'ammo',
+        amount: 20,
+      });
+    } else if (nestRoll < 0.8) {
+      const rewardItem: BackpackItemId = Math.random() < 0.5 ? 'bandagem' : 'energetico';
+      this.world.pickups.push({
+        id: this.nextPickupId++,
+        x: obj.x,
+        y: obj.y,
+        kind: 'item',
+        itemId: rewardItem,
+        amount: 1,
+      });
+    } else {
+      this.world.pickups.push({
+        id: this.nextPickupId++,
+        x: obj.x,
+        y: obj.y,
+        kind: 'medkit',
+        itemId: 'medkit',
+        amount: 1,
+      });
+    }
     const done = this.world.objectives.filter((o) => o.completed).length;
     const total = this.world.objectives.length;
     if (done >= total) {
@@ -2229,7 +2560,7 @@ export class KazzarGame {
         if (!f.hostile) f.fleeTimer = 3.0;
         this.stats.damageDealt += dmg;
         if (f.hp <= 0) {
-          this.handleFaunaKilled(f.x, f.y, f.r);
+          this.handleFaunaKilled(f.x, f.y, f.r, f.kind);
         }
       }
     }
@@ -2320,13 +2651,13 @@ export class KazzarGame {
       }
     }
 
-    if (Math.random() < 0.4) {
+    if (Math.random() < BALANCE_CONFIG.enemyAmmoDropChance) {
       this.world.pickups.push({
         id: this.nextPickupId++,
         x: ex,
         y: ey,
         kind: 'ammo',
-        amount: 14,
+        amount: BALANCE_CONFIG.enemyAmmoDropAmount,
       });
     }
 
@@ -2412,8 +2743,19 @@ export class KazzarGame {
   }
 
 
-  private handleFaunaKilled(fx: number, fy: number, fr: number): void {
+  private handleFaunaKilled(fx: number, fy: number, fr: number, kind?: FaunaKind): void {
     this.stats.faunaKilled++;
+    const meatAmount = kind ? (BALANCE_CONFIG.faunaMeatDrops[kind] ?? 1) : 1;
+    if (meatAmount > 0) {
+      this.world.pickups.push({
+        id: this.nextPickupId++,
+        x: fx,
+        y: fy,
+        kind: 'item',
+        itemId: 'carne_crua',
+        amount: meatAmount,
+      });
+    }
     this.blood.push({
       x: fx,
       y: fy,
@@ -2955,8 +3297,12 @@ export class KazzarGame {
       if (Math.hypot(k.x - p.x, k.y - p.y) < 54) {
         if (k.kind === 'weapon' && k.weaponId) {
           prompt = `[F] Equipar ${WEAPONS[k.weaponId].name}`;
+        } else if (k.kind === 'ammo') {
+          prompt = '[F] Coletar munição';
+        } else if (k.kind === 'item' && k.itemId && isValidBackpackItemId(k.itemId)) {
+          prompt = `[F] Guardar ${getItemDef(k.itemId).name}`;
         } else {
-          prompt = k.kind === 'ammo' ? '[F] Coletar munição' : '[F] Usar kit médico';
+          prompt = '[F] Guardar Kit Médico';
         }
         break;
       }
@@ -2974,6 +3320,12 @@ export class KazzarGame {
           prompt = `[F] ${verb} ${obj.label}`;
           break;
         }
+      }
+    }
+    if (!prompt && this.hasItemInBackpack('carne_crua')) {
+      const nearFire = this.world.fires.some((f) => Math.hypot(p.x - f.x, p.y - f.y) < 92);
+      if (nearFire) {
+        prompt = '[F] Assar carne na fogueira';
       }
     }
     if (!prompt) {
@@ -3038,7 +3390,7 @@ export class KazzarGame {
           this.holdoutSpawnTimer <= 0 &&
           this.extractionTimer < this.level.extractionDuration - 3
         ) {
-          this.holdoutSpawnTimer = 6.2;
+          this.holdoutSpawnTimer = 7.0;
           this.spawnHoldoutWave();
         }
       }
@@ -3064,9 +3416,16 @@ export class KazzarGame {
   }
 
   private advanceToNextSector(nextLevelId: string): void {
+    if (this.sectorTransitioning || this.state !== 'PLAYING') return;
+    this.sectorTransitioning = true;
+    this.state = 'TRANSITION';
     this.hasActiveRun = false;
+    this.backpackOpen = false;
+    this.extractionTimer = 0;
     this.sniperScoped = false;
+    this.audio.cancelReload();
     this.input.clearInputs();
+    this.syncInputPerspective();
     this.audio.play('win');
 
     const completed = new Set(this.campaignSave.completedLevelIds);
@@ -3105,10 +3464,17 @@ export class KazzarGame {
   }
 
   private finishRun(victory: boolean): void {
+    if (this.sectorTransitioning) return;
     if (this.bossClearTimer) {
       window.clearTimeout(this.bossClearTimer);
       this.bossClearTimer = 0;
     }
+
+    const isFinalCampaignClear = victory && !this.level.nextLevelId;
+    if (isFinalCampaignClear) {
+      this.sectorTransitioning = true;
+    }
+    this.extractionTimer = 0;
 
     if (victory) {
       const completed = new Set(this.campaignSave.completedLevelIds);
@@ -3129,8 +3495,12 @@ export class KazzarGame {
       });
     }
 
+    const epilogueId = this.level.epilogueLoreId ?? 'epilogue_campaign_part1';
+    const hasCreditsScreen = isFinalCampaignClear && Boolean(this.onShowLore);
+    this.suppressEndScreen = hasCreditsScreen;
     this.state = victory ? 'VICTORY' : 'GAMEOVER';
     this.hasActiveRun = false;
+    this.backpackOpen = false;
     this.sniperScoped = false;
     this.audio.cancelReload();
     this.input.clearInputs();
@@ -3138,8 +3508,7 @@ export class KazzarGame {
     this.audio.play(victory ? 'win' : 'lose');
     this.emitSnapshot();
 
-    const epilogueId = this.level.epilogueLoreId ?? 'epilogue_campaign_part1';
-    if (victory && !this.level.nextLevelId && this.onShowLore) {
+    if (hasCreditsScreen && this.onShowLore) {
       this.onShowLore(
         epilogueId,
         () => this.enterMenu(),
@@ -3264,6 +3633,27 @@ export class KazzarGame {
       chilled: this.playerChilled,
       stealthed: this.playerStealthed,
       frostSlow: this.frostSlowTimer > 0,
+      staminaBoost: this.staminaBoostTimer > 0,
+      suppressEndScreen: this.suppressEndScreen,
+      backpackOpen: this.backpackOpen,
+      backpackMaxSlots: this.player.inventory.maxSlots || BALANCE_CONFIG.backpack.defaultMaxSlots,
+      backpackItems: this.player.inventory.items
+        .filter((it) => isValidBackpackItemId(it.id) && it.quantity > 0)
+        .map((it) => {
+          const def = getItemDef(it.id as BackpackItemId);
+          return {
+            id: def.id,
+            name: def.name,
+            shortLabel: def.shortLabel,
+            categoryLabel: def.categoryLabel,
+            description: def.description,
+            effectLabel: this.getItemEffectLabel(def),
+            quantity: it.quantity,
+            maxStack: def.maxStack,
+            consumable: def.consumable,
+            accentColor: def.accentColor,
+          };
+        }),
       campaign: (() => {
         const savedLevel = getLevelById(this.campaignSave.currentLevelId);
         return {

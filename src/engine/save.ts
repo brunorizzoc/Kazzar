@@ -1,8 +1,11 @@
+import { BALANCE_CONFIG } from '../data/balance';
+import { getItemDef, isValidBackpackItemId } from '../data/items';
 import { LEVELS } from '../data/levels';
 import { WEAPON_ORDER, WEAPONS } from '../data/weapons';
 import {
   CAMPAIGN_SAVE_VERSION,
   type CampaignSaveData,
+  type SavedBackpackItem,
   type SavedCarryover,
 } from '../types/save';
 import type { WeaponId, WeaponInstance } from '../types/weapons';
@@ -18,6 +21,24 @@ function isValidWeaponId(id: unknown): id is WeaponId {
   return typeof id === 'string' && Object.prototype.hasOwnProperty.call(WEAPONS, id);
 }
 
+function sanitizeBackpackItems(raw: unknown, maxSlots: number): SavedBackpackItem[] {
+  if (!Array.isArray(raw)) return [];
+  const result: SavedBackpackItem[] = [];
+  for (const entry of raw) {
+    if (result.length >= maxSlots) break;
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    if (!isValidBackpackItemId(obj.id)) continue;
+    const def = getItemDef(obj.id);
+    const quantity =
+      typeof obj.quantity === 'number' && Number.isFinite(obj.quantity)
+        ? Math.max(1, Math.min(def.maxStack, Math.floor(obj.quantity)))
+        : 1;
+    result.push({ id: obj.id, quantity });
+  }
+  return result;
+}
+
 function sanitizeCarryover(raw: unknown, validLevelIds: Set<string>): SavedCarryover | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
@@ -30,10 +51,31 @@ function sanitizeCarryover(raw: unknown, validLevelIds: Set<string>): SavedCarry
     typeof obj.grenades === 'number' && Number.isFinite(obj.grenades)
       ? Math.max(0, Math.min(9, Math.floor(obj.grenades)))
       : 3;
-  const medkits =
+  const legacyMedkits =
     typeof obj.medkits === 'number' && Number.isFinite(obj.medkits)
-      ? Math.max(0, Math.min(3, Math.floor(obj.medkits)))
+      ? Math.max(0, Math.min(9, Math.floor(obj.medkits)))
       : 1;
+
+  const maxSlots =
+    typeof obj.maxSlots === 'number' && Number.isFinite(obj.maxSlots)
+      ? Math.max(
+          BALANCE_CONFIG.backpack.defaultMaxSlots,
+          Math.min(BALANCE_CONFIG.backpack.maxUpgradeableSlots, Math.floor(obj.maxSlots)),
+        )
+      : BALANCE_CONFIG.backpack.defaultMaxSlots;
+
+  const items: SavedBackpackItem[] = Array.isArray(obj.items)
+    ? sanitizeBackpackItems(obj.items, maxSlots)
+    : legacyMedkits > 0
+      ? [
+          {
+            id: 'medkit',
+            quantity: Math.min(getItemDef('medkit').maxStack, legacyMedkits),
+          },
+        ]
+      : [];
+
+  const medkits = items.reduce((sum, it) => (it.id === 'medkit' ? sum + it.quantity : sum), 0);
 
   const rawWeapons = Array.isArray(obj.weapons) ? obj.weapons : [];
   const parsedByDef = new Map<WeaponId, WeaponInstance>();
@@ -82,6 +124,8 @@ function sanitizeCarryover(raw: unknown, validLevelIds: Set<string>): SavedCarry
     hp,
     grenades,
     medkits,
+    maxSlots,
+    items,
     weapons,
     activeWeaponIndex,
   };
@@ -96,6 +140,7 @@ export function createDefaultCampaignSave(): CampaignSaveData {
     unlockedLevelIds: [firstId],
     completedLevelIds: [],
     carryover: null,
+    stash: [],
     settings: loadSettings(),
   };
 }
@@ -156,6 +201,10 @@ export function sanitizeCampaignSave(raw: unknown): CampaignSaveData {
       ? obj.updatedAt
       : new Date().toISOString();
 
+  const stash = Array.isArray(obj.stash)
+    ? sanitizeBackpackItems(obj.stash, BALANCE_CONFIG.backpack.maxUpgradeableSlots)
+    : [];
+
   return {
     saveVersion: CAMPAIGN_SAVE_VERSION,
     updatedAt,
@@ -163,6 +212,7 @@ export function sanitizeCampaignSave(raw: unknown): CampaignSaveData {
     unlockedLevelIds,
     completedLevelIds,
     carryover: sanitizeCarryover(obj.carryover, validLevelIds),
+    stash,
     settings: obj.settings !== undefined ? sanitizeSettings(obj.settings) : loadSettings(),
   };
 }

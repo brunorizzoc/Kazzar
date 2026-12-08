@@ -52,6 +52,7 @@ export interface PlayOptions {
 export interface AmbienceStateParams {
   weather: WeatherKind;
   paused: boolean;
+  silent?: boolean;
   nearFireMeters: number;
   unseenEnemyMeters: number;
 }
@@ -256,7 +257,7 @@ export class AudioEngine {
       return;
     }
     const now = this.ctx.currentTime;
-    const pauseMul = params.paused ? 0.35 : 1.0;
+    const pauseMul = params.silent ? 0 : params.paused ? 0.35 : 1.0;
     // Give unseen enemies within 10m room to be heard over ambience
     const enemyDuck = params.unseenEnemyMeters <= 10 ? 0.65 : 1.0;
 
