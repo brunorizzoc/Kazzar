@@ -33,7 +33,8 @@ export const LEVEL_SECTOR_04: LevelConfig = {
   },
   layoutType: 'canyon_coast',
   stageIndex: 4,
-  epilogueLoreId: 'epilogue_campaign_part2',
+  nextLevelId: 'sector_05',
+  interludeLoreId: 'interlude_sector_04_to_05',
   hasBoss: true,
   bossSpawnKillCount: 32,
   bossConfig: {

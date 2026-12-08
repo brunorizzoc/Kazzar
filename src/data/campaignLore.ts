@@ -124,6 +124,45 @@ export const CAMPAIGN_LORE: Record<string, CampaignLoreScreen> = {
     actionButtonLabel: 'Voltar ao Menu Principal',
     secondaryButtonLabel: 'Reiniciar Campanha',
   },
+  interlude_sector_04_to_05: {
+    id: 'interlude_sector_04_to_05',
+    stage: 'interlude',
+    chapterKicker: 'DECIFRAÇÃO DE CARGA // LITORAL ATLÂNTICO',
+    title: 'SETOR 05 — DISTRITO PORTUÁRIO',
+    subtitle: 'BULEVAR COSTEIRO & DOCAS DO ATLÂNTICO',
+    paragraphs: [
+      'Antes que o helicóptero deixasse o cume da Serra do Cânion, o decodificador resgatado dos destroços do Alvo Ômega interceptou uma transmissão prioritária vinda da costa: o epicentro logístico da linhagem está ativo no Distrito Portuário.',
+      'Sob garoa noturna e névoa salina, a metrópole litorânea foi isolada. Seus quarteirões densos, semáforos apagados, calçadas partidas e um canal portuário ao norte abrigam 38 mutantes de combate altamente blindados.',
+      'DIRETIVA DE ATAQUE: Rompa o bloqueio do Bulevar Costeiro, avance até a praça central das docas para enfrentar o espécime comandante — codinome ALVO NÊMESIS — e alcance o cais nordeste para a extração definitiva.',
+    ],
+    bulletPoints: [
+      'Etapa 1: Neutralizar 38 mutantes de elite entre os quarteirões urbanos',
+      'Etapa 2: Destruir o Chefe Alvo Nêmesis na praça portuária',
+      'Reforço: +20 HP restaurados · Arsenal completo mantido',
+    ],
+    actionButtonLabel: 'Invadir o Setor 05',
+  },
+  epilogue_campaign_part3: {
+    id: 'epilogue_campaign_part3',
+    stage: 'after_boss',
+    chapterKicker: 'OPERAÇÃO CONCLUÍDA // PROTOCOLO KAZZAR',
+    title: 'CAMPANHA CONCLUÍDA — PORTO LIBERADO',
+    subtitle: 'ALVO NÊMESIS ANIQUILADO · CONTENÇÃO MARÍTIMA RESTAURADA',
+    paragraphs: [
+      'Entre os contêineres encharcados do porto e os refletores das docas, o colosso Alvo Nêmesis desaba definitivamente. A última matriz de comando mutante do litoral foi reduzida a cinzas.',
+      'Do Perímetro Inicial ao Complexo Industrial, da Usina Hidrelétrica congelada à Serra do Cânion e agora ao Distrito Portuário sob garoa atlântica, todas as cinco zonas críticas foram purgadas sem recuar.',
+      'A aeronave de resgate pousa no píer nordeste com luz verde de extração confirmada. A Operação Kazzar entra para os registros como vitória total.',
+    ],
+    bulletPoints: [
+      'Setor 01 (Perímetro Inicial): Limpo',
+      'Setor 02 (Complexo Industrial): Alvo Alfa Eliminado',
+      'Setor 03 (Usina Hidrelétrica): Alvo Beta Eliminado',
+      'Setor 04 (Serra do Cânion): Alvo Ômega Eliminado',
+      'Setor 05 (Distrito Portuário): Alvo Nêmesis Eliminado',
+    ],
+    actionButtonLabel: 'Voltar ao Menu Principal',
+    secondaryButtonLabel: 'Reiniciar Campanha',
+  },
 };
 
 export function getCampaignLore(id: string): CampaignLoreScreen | undefined {

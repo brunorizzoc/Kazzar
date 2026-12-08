@@ -435,6 +435,7 @@ export function buildOrganicTerrainMaps(
   const isIndustrial = layout === 'industrial';
   const isHydro = layout === 'hydro_plant';
   const isCanyon = layout === 'canyon_coast';
+  const isHarbor = layout === 'urban_harbor';
   const ww = world.config.worldSize;
   const marginMeters = (extentMeters - worldMeters) * 0.5;
   const metersPerWorldUnit = worldMeters / ww;
@@ -517,13 +518,13 @@ export function buildOrganicTerrainMaps(
         b = (baseB + (72 - baseB) * trailWeight * 0.55) * shade;
         rough = Math.max(0.42, rough - mudBank * 0.38);
       } else {
-        let grassR = isHydro || isSnow ? 190 : isIndustrial ? 64 : isWet ? 98 : 124;
-        let grassG = isHydro || isSnow ? 204 : isIndustrial ? 70 : isWet ? 116 : 144;
-        let grassB = isHydro || isSnow ? 216 : isIndustrial ? 62 : isWet ? 82 : 96;
+        let grassR = isHydro || isSnow ? 190 : isHarbor ? 68 : isIndustrial ? 64 : isWet ? 98 : 124;
+        let grassG = isHydro || isSnow ? 204 : isHarbor ? 84 : isIndustrial ? 70 : isWet ? 116 : 144;
+        let grassB = isHydro || isSnow ? 216 : isHarbor ? 82 : isIndustrial ? 62 : isWet ? 82 : 96;
 
-        const dirtR = isHydro || isSnow ? 152 : isIndustrial ? 72 : isWet ? 104 : 138;
-        const dirtG = isHydro || isSnow ? 162 : isIndustrial ? 68 : isWet ? 92 : 120;
-        const dirtB = isHydro || isSnow ? 170 : isIndustrial ? 64 : isWet ? 74 : 94;
+        const dirtR = isHydro || isSnow ? 152 : isHarbor ? 60 : isIndustrial ? 72 : isWet ? 104 : 138;
+        const dirtG = isHydro || isSnow ? 162 : isHarbor ? 68 : isIndustrial ? 68 : isWet ? 92 : 120;
+        const dirtB = isHydro || isSnow ? 170 : isHarbor ? 72 : isIndustrial ? 64 : isWet ? 74 : 94;
 
         if ((isHydro || isSnow) && macro > 0.36 && mudBank < 0.45) {
           const snowMix = Math.min(1, (macro - 0.36) * 2.5);
@@ -538,8 +539,8 @@ export function buildOrganicTerrainMaps(
         b = (grassB + (dirtB - grassB) * trailWeight) * shade;
 
         // Lower roughness on wet mud/rain areas so directional & fire lights glint organically
-        if (isWet || isIndustrial) {
-          const wetness = Math.max(0, macro - 0.32) * (isIndustrial ? 0.85 : 0.75) + mudBank * 0.4;
+        if (isWet || isIndustrial || isHarbor) {
+          const wetness = Math.max(0, macro - 0.32) * (isIndustrial || isHarbor ? 0.85 : 0.75) + mudBank * 0.4;
           rough = Math.max(0.20, rough - wetness * 0.52);
         } else if (mudBank > 0.25) {
           rough = Math.max(0.32, rough - mudBank * 0.45);
@@ -649,6 +650,7 @@ export function createSkyDomeTexture(weather: WeatherKind, layoutType: string): 
   const isSnow = weather === 'snow' || layoutType === 'hydro_plant';
   const isStorm = weather === 'heavy_rain' || layoutType === 'industrial';
   const isCanyon = layoutType === 'canyon_coast';
+  const isHarbor = layoutType === 'urban_harbor';
   const isDrizzle = weather === 'drizzle';
 
   // Horizon fog target colors matching renderer.applyAtmosphere
@@ -656,28 +658,30 @@ export function createSkyDomeTexture(weather: WeatherKind, layoutType: string): 
     ? 0x526b80
     : isStorm
       ? 0x222b30
-      : isCanyon
-        ? 0x6b4b39
-        : isDrizzle
-          ? 0x34444c
-          : 0x465b64;
+      : isHarbor
+        ? 0x22333b
+        : isCanyon
+          ? 0x6b4b39
+          : isDrizzle
+            ? 0x34444c
+            : 0x465b64;
   const fogR = (fogHex >> 16) & 255;
   const fogG = (fogHex >> 8) & 255;
   const fogB = fogHex & 255;
 
   // Zenith & mid-sky base gradient
-  const zenithR = isSnow ? 62 : isStorm ? 22 : isCanyon ? 68 : isDrizzle ? 42 : 52;
-  const zenithG = isSnow ? 88 : isStorm ? 30 : isCanyon ? 76 : isDrizzle ? 58 : 82;
-  const zenithB = isSnow ? 116 : isStorm ? 38 : isCanyon ? 104 : isDrizzle ? 72 : 108;
+  const zenithR = isSnow ? 62 : isStorm ? 22 : isHarbor ? 24 : isCanyon ? 68 : isDrizzle ? 42 : 52;
+  const zenithG = isSnow ? 88 : isStorm ? 30 : isHarbor ? 44 : isCanyon ? 76 : isDrizzle ? 58 : 82;
+  const zenithB = isSnow ? 116 : isStorm ? 38 : isHarbor ? 62 : isCanyon ? 104 : isDrizzle ? 72 : 108;
 
   // Cloud lit top and shadowed base colors
-  const cloudLightR = isSnow ? 224 : isStorm ? 116 : isCanyon ? 248 : isDrizzle ? 156 : 228;
-  const cloudLightG = isSnow ? 236 : isStorm ? 128 : isCanyon ? 204 : isDrizzle ? 168 : 222;
-  const cloudLightB = isSnow ? 248 : isStorm ? 138 : isCanyon ? 156 : isDrizzle ? 176 : 208;
+  const cloudLightR = isSnow ? 224 : isStorm ? 116 : isHarbor ? 148 : isCanyon ? 248 : isDrizzle ? 156 : 228;
+  const cloudLightG = isSnow ? 236 : isStorm ? 128 : isHarbor ? 174 : isCanyon ? 204 : isDrizzle ? 168 : 222;
+  const cloudLightB = isSnow ? 248 : isStorm ? 138 : isHarbor ? 186 : isCanyon ? 156 : isDrizzle ? 176 : 208;
 
-  const cloudDarkR = isSnow ? 112 : isStorm ? 46 : isCanyon ? 122 : isDrizzle ? 74 : 96;
-  const cloudDarkG = isSnow ? 130 : isStorm ? 56 : isCanyon ? 88 : isDrizzle ? 88 : 106;
-  const cloudDarkB = isSnow ? 148 : isStorm ? 64 : isCanyon ? 82 : isDrizzle ? 98 : 114;
+  const cloudDarkR = isSnow ? 112 : isStorm ? 46 : isHarbor ? 52 : isCanyon ? 122 : isDrizzle ? 74 : 96;
+  const cloudDarkG = isSnow ? 130 : isStorm ? 56 : isHarbor ? 72 : isCanyon ? 88 : isDrizzle ? 88 : 106;
+  const cloudDarkB = isSnow ? 148 : isStorm ? 64 : isHarbor ? 84 : isCanyon ? 82 : isDrizzle ? 98 : 114;
 
   const img = ctx.createImageData(w, h);
   for (let y = 0; y < h; y++) {

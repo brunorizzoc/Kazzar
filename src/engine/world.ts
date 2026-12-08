@@ -169,6 +169,53 @@ function buildLayoutCorridors(config: LevelConfig): LayoutCorridors {
     };
   }
 
+  if (layout === 'urban_harbor') {
+    // Sector 05: Flooded coastal metropolis boulevard + wide northern Harbor Canal bisected by 3 urban bridges (NO rail)
+    const roadY = 1620;
+    const roadHalfW = 72;
+    const streamY = 560;
+    const streamHalfW = 108;
+    const bridges: BridgeRect[] = [
+      { x: 680, y: streamY, hw: 74, hd: 148, kind: 'road' },
+      { x: 1600, y: streamY, hw: 80, hd: 148, kind: 'road' },
+      { x: 2520, y: streamY, hw: 74, hd: 148, kind: 'road' },
+    ];
+    return {
+      roadY,
+      roadHalfW,
+      streamY,
+      streamHalfW,
+      railX: -9999,
+      railHalfW: 0,
+      bridges,
+      reservedLandmarks: [
+        [1600, 1120, 145], // Harbor Plaza Boss Arena
+        // Southern urban avenue blocks
+        [520, 2120, 145],
+        [1180, 2240, 145],
+        [2120, 2280, 145],
+        [2760, 2140, 145],
+        // Midtown dockside city blocks
+        [480, 1200, 145],
+        [1120, 1080, 145],
+        [2080, 1100, 145],
+        [2720, 1220, 145],
+        // North pier warehouses & houses
+        [1140, 240, 140],
+        [2040, 240, 140],
+        [360, 240, 110],
+        [2280, 240, 110],
+        [1600, 2560, 110],
+        // Water towers
+        [860, 2540, 95],
+        [1600, 1980, 95],
+        [2420, 1900, 95],
+        [880, 840, 95],
+        [2320, 840, 95],
+      ],
+    };
+  }
+
   // Default / Sector 01 ('perimeter'): Rural quarantine country road + southern creek + farms & cornfields (NO rail)
   const roadY = 740;
   const roadHalfW = 52;
@@ -284,7 +331,7 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
   const styles: BuildingStyle[] =
     layout === 'perimeter'
       ? ['cabin', 'cabin', 'shelter']
-      : layout === 'industrial'
+      : layout === 'industrial' || layout === 'urban_harbor'
         ? ['brick', 'brick', 'shelter']
         : layout === 'canyon_coast'
           ? ['cabin', 'brick', 'shelter']
@@ -297,23 +344,29 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
           brick: [94, 108, 122],
           shelter: [84, 98, 112],
         }
-      : layout === 'industrial'
+      : layout === 'urban_harbor'
         ? {
-            cabin: [112, 98, 86],
-            brick: [124, 116, 108],
-            shelter: [92, 98, 92],
+            cabin: [88, 96, 104],
+            brick: [94, 104, 116],
+            shelter: [74, 86, 94],
           }
-        : layout === 'canyon_coast'
+        : layout === 'industrial'
           ? {
-              cabin: [164, 114, 82],
-              brick: [148, 94, 72],
-              shelter: [122, 104, 82],
+              cabin: [112, 98, 86],
+              brick: [124, 116, 108],
+              shelter: [92, 98, 92],
             }
-          : {
-              cabin: [138, 108, 76],
-              brick: [148, 136, 122],
-              shelter: [114, 120, 102],
-            };
+          : layout === 'canyon_coast'
+            ? {
+                cabin: [164, 114, 82],
+                brick: [148, 94, 72],
+                shelter: [122, 104, 82],
+              }
+            : {
+                cabin: [138, 108, 76],
+                brick: [148, 136, 122],
+                shelter: [114, 120, 102],
+              };
 
   const roofPalettes: Record<BuildingStyle, [number, number, number]> =
     layout === 'hydro_plant'
@@ -322,17 +375,23 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
           brick: [158, 172, 184],
           shelter: [164, 176, 186],
         }
-      : layout === 'canyon_coast'
+      : layout === 'urban_harbor'
         ? {
-            cabin: [124, 68, 48],
-            brick: [96, 68, 56],
-            shelter: [132, 114, 88],
+            cabin: [68, 76, 84],
+            brick: [56, 64, 74],
+            shelter: [82, 92, 96],
           }
-        : {
-            cabin: [108, 66, 52],
-            brick: [76, 70, 66],
-            shelter: [118, 124, 122],
-          };
+        : layout === 'canyon_coast'
+          ? {
+              cabin: [124, 68, 48],
+              brick: [96, 68, 56],
+              shelter: [132, 114, 88],
+            }
+          : {
+              cabin: [108, 66, 52],
+              brick: [76, 70, 66],
+              shelter: [118, 124, 122],
+            };
 
   const targetBuildings = Math.max(config.buildingCount, 4);
   for (let n = 0; n < 850 && buildings.length < targetBuildings; n++) {
@@ -454,17 +513,26 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
               [2380, 1280, 30],
               [580, 1060, 30],
             ]
-          : [
-              // Hydro dam turbine condensers flanking north & south banks
-              [620, 1215, 32],
-              [860, 1215, 32],
-              [1840, 1215, 32],
-              [2080, 1215, 32],
-              [620, 1595, 34],
-              [860, 1595, 34],
-              [1840, 1595, 34],
-              [2080, 1595, 34],
-            ];
+          : layout === 'urban_harbor'
+            ? [
+                // Harbor fuel depots & pierhead storage silos
+                [420, 785, 30],
+                [500, 785, 30],
+                [2680, 785, 30],
+                [1420, 260, 30],
+                [1500, 260, 30],
+              ]
+            : [
+                // Hydro dam turbine condensers flanking north & south banks
+                [620, 1215, 32],
+                [860, 1215, 32],
+                [1840, 1215, 32],
+                [2080, 1215, 32],
+                [620, 1595, 34],
+                [860, 1595, 34],
+                [1840, 1595, 34],
+                [2080, 1595, 34],
+              ];
 
   for (const [sx, sy, sr] of siloSpots) {
     if (buildings.some((b) => Math.hypot(b.x - sx, b.y - sy) < b.hw + sr + 30)) continue;
@@ -480,7 +548,9 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
           ? [136, 152, 168]
           : layout === 'canyon_coast'
             ? [154, 118, 92]
-            : [134, 140, 142],
+            : layout === 'urban_harbor'
+              ? [102, 116, 126]
+              : [134, 140, 142],
       seed: R() * 1000,
     };
     obstacles.push(silo);
@@ -524,16 +594,31 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
               { x: 2240, y: 940, variant: 'tank', alongX: true, dir: -1, color: [94, 82, 68] },
               { x: 2660, y: 660, variant: 'jeep', alongX: true, dir: -1, color: [134, 112, 82] },
             ]
-          : [
-              // Hydro dam: armored checkpoints guarding bridgeheads & dam service road
-              { x: 740, y: roadY - 18, variant: 'jeep', alongX: true, dir: 1, color: [92, 108, 118] },
-              { x: 1460, y: roadY + 20, variant: 'truck', alongX: true, dir: -1, color: [84, 96, 108] },
-              { x: 2060, y: roadY - 18, variant: 'sedan', alongX: true, dir: 1, color: [110, 122, 132] },
-              { x: 480, y: 1185, variant: 'tank', alongX: false, dir: 1, color: [72, 86, 98] },
-              { x: 1080, y: 1625, variant: 'tank', alongX: false, dir: -1, color: [68, 80, 92] },
-              { x: 1680, y: 1185, variant: 'jeep', alongX: false, dir: 1, color: [94, 108, 114] },
-              { x: 2280, y: 1625, variant: 'tank', alongX: false, dir: -1, color: [74, 86, 96] },
-            ];
+          : layout === 'urban_harbor'
+            ? [
+                // Coastal boulevard checkpoints, midtown plaza armor & north harbor bridgeheads
+                { x: 560, y: roadY - 24, variant: 'sedan', alongX: true, dir: 1, color: [92, 102, 112] },
+                { x: 980, y: roadY + 24, variant: 'tank', alongX: true, dir: -1, color: [68, 82, 86] },
+                { x: 1480, y: roadY - 24, variant: 'van', alongX: true, dir: 1, color: [88, 98, 104] },
+                { x: 1960, y: roadY + 24, variant: 'truck', alongX: true, dir: -1, color: [82, 92, 98] },
+                { x: 2480, y: roadY - 24, variant: 'jeep', alongX: true, dir: 1, color: [94, 108, 96] },
+                { x: 680, y: 745, variant: 'tank', alongX: false, dir: 1, color: [64, 78, 84] },
+                { x: 1600, y: 745, variant: 'jeep', alongX: false, dir: 1, color: [88, 102, 94] },
+                { x: 2520, y: 745, variant: 'tank', alongX: false, dir: -1, color: [66, 78, 84] },
+                { x: 2520, y: 375, variant: 'truck', alongX: false, dir: 1, color: [78, 86, 94] },
+                { x: 1380, y: 1120, variant: 'jeep', alongX: true, dir: 1, color: [84, 96, 92] },
+                { x: 1820, y: 1120, variant: 'tank', alongX: true, dir: -1, color: [66, 80, 86] },
+              ]
+            : [
+                // Hydro dam: armored checkpoints guarding bridgeheads & dam service road
+                { x: 740, y: roadY - 18, variant: 'jeep', alongX: true, dir: 1, color: [92, 108, 118] },
+                { x: 1460, y: roadY + 20, variant: 'truck', alongX: true, dir: -1, color: [84, 96, 108] },
+                { x: 2060, y: roadY - 18, variant: 'sedan', alongX: true, dir: 1, color: [110, 122, 132] },
+                { x: 480, y: 1185, variant: 'tank', alongX: false, dir: 1, color: [72, 86, 98] },
+                { x: 1080, y: 1625, variant: 'tank', alongX: false, dir: -1, color: [68, 80, 92] },
+                { x: 1680, y: 1185, variant: 'jeep', alongX: false, dir: 1, color: [94, 108, 114] },
+                { x: 2280, y: 1625, variant: 'tank', alongX: false, dir: -1, color: [74, 86, 96] },
+              ];
 
   for (const spec of vehicleSpecs) {
     if (buildings.some((b) => Math.abs(spec.x - b.x) < b.hw + 45 && Math.abs(spec.y - b.y) < b.hd + 45)) {
@@ -610,6 +695,21 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
             [2600, 660, true],
             [920, 2190, false],
             [2400, 2440, true],
+          ]
+      : layout === 'urban_harbor'
+        ? [
+            [625, roadY - 24, true],
+            [1045, roadY + 26, true],
+            [1545, roadY - 24, true],
+            [2025, roadY + 26, true],
+            [2545, roadY - 24, true],
+            [740, 740, true],
+            [1540, 745, true],
+            [2460, 740, true],
+            [2460, 380, true],
+            [1445, 1120, true],
+            [1755, 1120, true],
+            [490, 770, false],
           ]
         : [
             [795, roadY - 22, true],
@@ -695,6 +795,14 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       { x: 2360, y: 2420, z: 4, radius: 18, seed: 131 },
       { x: 2580, y: 580, z: 4, radius: 18, seed: 177 },
     );
+  } else if (layout === 'urban_harbor') {
+    fires.push(
+      { x: 460, y: 2680, z: 4, radius: 17, seed: 14 },
+      { x: 1120, y: 1480, z: 4, radius: 18, seed: 51 },
+      { x: 2120, y: 1480, z: 4, radius: 18, seed: 93 },
+      { x: 1600, y: 920, z: 4, radius: 20, seed: 141 },
+      { x: 2520, y: 260, z: 4, radius: 17, seed: 189 },
+    );
   } else {
     fires.push(
       { x: 400, y: 420, z: 4, radius: 16, seed: 12 },
@@ -728,11 +836,18 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
               { x: 1580, y: 1240, panels: 5, rot: 0 },
               { x: 2460, y: 1240, panels: 4, rot: 0 },
             ]
-          : [
-              { x: 460, y: roadY - roadHalfW - 24, panels: 5, rot: 0 },
-              { x: 1820, y: roadY + roadHalfW + 24, panels: 6, rot: 0 },
-              { x: 2420, y: roadY - roadHalfW - 24, panels: 5, rot: 0 },
-            ];
+          : layout === 'urban_harbor'
+            ? [
+                { x: 340, y: 745, panels: 4, rot: 0 },
+                { x: 1140, y: 745, panels: 5, rot: 0 },
+                { x: 2060, y: 745, panels: 5, rot: 0 },
+                { x: 1600, y: 1360, panels: 5, rot: 0 },
+              ]
+            : [
+                { x: 460, y: roadY - roadHalfW - 24, panels: 5, rot: 0 },
+                { x: 1820, y: roadY + roadHalfW + 24, panels: 6, rot: 0 },
+                { x: 2420, y: roadY - roadHalfW - 24, panels: 5, rot: 0 },
+              ];
 
   for (const fs of fenceSpecs) {
     const hw = fs.panels * panelSpanUnits * 0.5;
@@ -767,11 +882,11 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
   const clutterKinds: ClutterKind[] =
     layout === 'perimeter'
       ? ['trash', 'rubble', 'tires']
-      : layout === 'industrial'
+      : layout === 'industrial' || layout === 'urban_harbor'
         ? ['rubble', 'tires', 'trash', 'rubble']
         : ['rubble', 'trash', 'tires'];
 
-  const clutterTarget = layout === 'industrial' ? 46 : 32;
+  const clutterTarget = layout === 'industrial' || layout === 'urban_harbor' ? 44 : 32;
   for (let n = 0, c = 0; n < 300 && c < clutterTarget; n++) {
     const x = range(90, ww - 90);
     const y = range(90, ww - 90);
@@ -792,7 +907,16 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     });
   }
 
-  const logTarget = layout === 'hydro_plant' ? 16 : layout === 'canyon_coast' ? 18 : layout === 'perimeter' ? 12 : 4;
+  const logTarget =
+    layout === 'hydro_plant'
+      ? 16
+      : layout === 'canyon_coast'
+        ? 18
+        : layout === 'perimeter'
+          ? 12
+          : layout === 'urban_harbor'
+            ? 8
+            : 4;
   for (let n = 0, c = 0; n < 260 && c < logTarget; n++) {
     const x = range(110, ww - 110);
     const y = range(110, ww - 110);
@@ -817,7 +941,14 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
   }
 
   // Water / Ice / Oasis puddles
-  const puddleTarget = layout === 'industrial' ? 38 : layout === 'hydro_plant' ? 24 : layout === 'canyon_coast' ? 14 : 18;
+  const puddleTarget =
+    layout === 'industrial' || layout === 'urban_harbor'
+      ? 36
+      : layout === 'hydro_plant'
+        ? 24
+        : layout === 'canyon_coast'
+          ? 14
+          : 18;
   for (let n = 0, c = 0; n < 260 && c < puddleTarget; n++) {
     const x = range(100, ww - 100);
     const y = range(100, ww - 100);
@@ -1054,12 +1185,20 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
               { kind: 'cavalo', hp: 6, r: 17, speed: 86, hostile: false },
               { kind: 'raposa', hp: 3, r: 11, speed: 82, hostile: false },
             ]
-          : [
-              { kind: 'lobo', hp: 5, r: 14, speed: 150, hostile: true },
-              { kind: 'leao', hp: 6, r: 16, speed: 142, hostile: true },
-              { kind: 'veado', hp: 3, r: 14, speed: 86, hostile: false },
-              { kind: 'raposa', hp: 2, r: 11, speed: 80, hostile: false },
-            ];
+          : layout === 'urban_harbor'
+            ? [
+                { kind: 'dog', hp: 3, r: 11, speed: 82, hostile: false },
+                { kind: 'lobo', hp: 6, r: 14, speed: 156, hostile: true },
+                { kind: 'iena', hp: 5, r: 13, speed: 140, hostile: true },
+                { kind: 'leao', hp: 8, r: 16, speed: 152, hostile: true },
+                { kind: 'raposa', hp: 3, r: 11, speed: 86, hostile: false },
+              ]
+            : [
+                { kind: 'lobo', hp: 5, r: 14, speed: 150, hostile: true },
+                { kind: 'leao', hp: 6, r: 16, speed: 142, hostile: true },
+                { kind: 'veado', hp: 3, r: 14, speed: 86, hostile: false },
+                { kind: 'raposa', hp: 2, r: 11, speed: 80, hostile: false },
+              ];
 
   const isCommonGroundSpotClearForFauna = (
     x: number,

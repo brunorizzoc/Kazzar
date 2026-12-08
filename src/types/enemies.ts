@@ -1,4 +1,4 @@
-export type EnemyKind = 'shambler' | 'shooter' | 'tank' | 'boss_alfa' | 'boss_beta' | 'boss_omega';
+export type EnemyKind = 'shambler' | 'shooter' | 'tank' | 'boss_alfa' | 'boss_beta' | 'boss_omega' | 'boss_nemesis';
 
 export interface EnemyPalette {
   skin: [number, number, number];

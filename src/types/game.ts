@@ -72,6 +72,7 @@ export interface RunStats {
     boss_alfa?: number;
     boss_beta?: number;
     boss_omega?: number;
+    boss_nemesis?: number;
   };
 }
 
@@ -355,7 +356,7 @@ export interface LevelConfig {
   enemyScaleMult?: number;
   weather?: WeatherKind;
   loadout: LoadoutPreset;
-  layoutType?: 'perimeter' | 'industrial' | 'hydro_plant' | 'canyon_coast' | string;
+  layoutType?: 'perimeter' | 'industrial' | 'hydro_plant' | 'canyon_coast' | 'urban_harbor' | string;
   stageIndex: number;
   nextLevelId?: string;
   interludeLoreId?: string;

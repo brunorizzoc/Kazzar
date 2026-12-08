@@ -2045,7 +2045,10 @@ export class KazzarGame {
         x: ex,
         y: ey,
         family:
-          kind === 'boss_alfa' || kind === 'boss_beta' || kind === 'boss_omega'
+          kind === 'boss_alfa' ||
+          kind === 'boss_beta' ||
+          kind === 'boss_omega' ||
+          kind === 'boss_nemesis'
             ? 'boss'
             : 'enemy',
         occluded: !this.hasLineOfSightToTarget(ex, ey),
@@ -2067,7 +2070,8 @@ export class KazzarGame {
         kind === bossKind ||
         kind === 'boss_alfa' ||
         kind === 'boss_beta' ||
-        kind === 'boss_omega';
+        kind === 'boss_omega' ||
+        kind === 'boss_nemesis';
       if (isBossKill) {
         this.activeBoss = null;
         this.sectorCleared = true;

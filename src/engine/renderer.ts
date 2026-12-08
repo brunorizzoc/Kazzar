@@ -891,6 +891,20 @@ export class IsometricRenderer {
       this.weatherMat.color.setHex(0xa8c2cc);
       this.weatherMat.size = 0.55;
       this.weatherMat.opacity = 0.72;
+    } else if (layoutType === 'urban_harbor') {
+      // Twilight Atlantic coastal harbor mist & drizzle
+      this.fog.color.setHex(0x22333b);
+      this.fog.density = 0.0039;
+      (this.scene.background as THREE.Color).setHex(0x22333b);
+      this.hemiLight.color.setHex(0x9cc4d4);
+      this.hemiLight.groundColor.setHex(0x2d3b3e);
+      this.hemiLight.intensity = 1.28;
+      this.sunLight.color.setHex(0xdceef6);
+      this.sunLight.intensity = 3.15;
+      this.weatherMat.map = this.weatherSprites.rainStreak;
+      this.weatherMat.color.setHex(0x9ec0cc);
+      this.weatherMat.size = 0.44;
+      this.weatherMat.opacity = 0.56;
     } else if (weather === 'drizzle') {
       this.fog.color.setHex(0x34444c);
       this.fog.density = 0.0040;

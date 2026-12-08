@@ -997,7 +997,7 @@ export class GameUiController {
         }
       }
 
-      this.endTitle.textContent = won ? 'Campanha Concluída — Serra Liberada!' : 'Você caiu em combate';
+      this.endTitle.textContent = won ? 'Campanha Concluída — Porto Liberado!' : 'Você caiu em combate';
       this.endTitle.dataset.outcome = won ? 'win' : 'lose';
       this.endCallout.textContent = callout;
       this.endRank.textContent = rank;
@@ -1012,7 +1012,8 @@ export class GameUiController {
       const bossKills =
         (st.enemiesByKind.boss_alfa ?? 0) +
         (st.enemiesByKind.boss_beta ?? 0) +
-        (st.enemiesByKind.boss_omega ?? 0);
+        (st.enemiesByKind.boss_omega ?? 0) +
+        (st.enemiesByKind.boss_nemesis ?? 0);
       this.statKills.textContent = `${snap.kills} / ${snap.enemiesTotal}`;
       this.statKillsSub.textContent = `${st.enemiesByKind.shambler} err. · ${st.enemiesByKind.shooter} atir. · ${st.enemiesByKind.tank} blind.${bossKills > 0 ? ` · ${bossKills} chefe${bossKills > 1 ? 's' : ''}` : ''}`;
 

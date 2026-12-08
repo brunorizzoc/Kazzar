@@ -1302,9 +1302,13 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
               : treeIdx % 2 === 0
                 ? 'arvoremorta'
                 : 'arvore'
-            : treeIdx % 6 === 0
-              ? 'arvoremorta'
-              : 'arvore';
+            : layout === 'urban_harbor'
+              ? treeIdx % 2 === 0
+                ? 'arvoremorta'
+                : 'arvore'
+              : treeIdx % 6 === 0
+                ? 'arvoremorta'
+                : 'arvore';
 
     spawnAsset(
       tGroup,
@@ -1348,7 +1352,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
 
   const rockMat = track(
     new THREE.MeshStandardMaterial({
-      color: isSnow ? 0x9aa2a8 : layout === 'canyon_coast' ? 0x9c6042 : 0x727067,
+      color: isSnow ? 0x9aa2a8 : layout === 'canyon_coast' ? 0x9c6042 : layout === 'urban_harbor' ? 0x525d62 : 0x727067,
       map: libs.concrete.map,
       bumpMap: libs.concrete.bumpMap,
       bumpScale: 0.14,
@@ -2157,6 +2161,132 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
         });
       }
     }
+  } else if (layout === 'urban_harbor') {
+    // Sector 05 — Distrito Portuário (dense apartment blocks, sidewalks, traffic lights, harbor dockyard crates & moored fleet)
+    const cityBlocks = [
+      { x: 520, y: 2120, rot: 0, seed: 0 },
+      { x: 1180, y: 2240, rot: Math.PI / 2, seed: 1 },
+      { x: 2120, y: 2280, rot: Math.PI, seed: 2 },
+      { x: 2760, y: 2140, rot: -Math.PI / 2, seed: 3 },
+      { x: 480, y: 1200, rot: Math.PI / 2, seed: 1 },
+      { x: 1120, y: 1080, rot: 0, seed: 2 },
+      { x: 2080, y: 1100, rot: Math.PI, seed: 3 },
+      { x: 2720, y: 1220, rot: -Math.PI / 2, seed: 0 },
+      { x: 1140, y: 240, rot: 0, seed: 2 },
+      { x: 2040, y: 240, rot: Math.PI, seed: 0 },
+    ];
+    for (const cb of cityBlocks) {
+      spawnAsset(root, world.obstacles, 'prediofechado', { x: cb.x, y: cb.y }, { rot: cb.rot, seed: cb.seed });
+    }
+
+    const urbanHouses = [
+      { x: 360, y: 240, rot: 0.15 },
+      { x: 2280, y: 240, rot: -0.2 },
+      { x: 1600, y: 2560, rot: Math.PI },
+    ];
+    for (const uh of urbanHouses) {
+      spawnAsset(root, world.obstacles, 'casafechada', { x: uh.x, y: uh.y }, { rot: uh.rot });
+    }
+
+    const waterTowers = [
+      { x: 860, y: 2540, rot: 0.2 },
+      { x: 1600, y: 1980, rot: -0.5 },
+      { x: 2420, y: 1900, rot: 0.8 },
+      { x: 880, y: 840, rot: -0.3 },
+      { x: 2320, y: 840, rot: 0.45 },
+    ];
+    for (const wt of waterTowers) {
+      spawnAsset(root, world.obstacles, 'caixadagua', { x: wt.x, y: wt.y }, { rot: wt.rot });
+    }
+
+    // Continuous urban sidewalks lining both edges of the coastal boulevard (pass-through)
+    const boulevardSidewalkXs = [260, 540, 820, 1100, 1380, 1660, 1940, 2220, 2500, 2780];
+    boulevardSidewalkXs.forEach((sx, idx) => {
+      spawnAsset(
+        root,
+        null,
+        'calcada',
+        { x: sx, y: world.roadY - world.roadHalfW - 22 },
+        { rot: 0, seed: idx },
+      );
+      spawnAsset(
+        root,
+        null,
+        'calcada',
+        { x: sx, y: world.roadY + world.roadHalfW + 22 },
+        { rot: Math.PI, seed: idx + 1 },
+      );
+    });
+
+    // Small survivor rooftop/courtyard planter row beside southern residential house
+    const urbanPlanters = [
+      { x: 1520, y: 2630 },
+      { x: 1560, y: 2645 },
+      { x: 1640, y: 2645 },
+      { x: 1680, y: 2630 },
+    ];
+    urbanPlanters.forEach((up, idx) => {
+      spawnAsset(root, null, 'tomateiro', up, { rot: idx * 0.7 });
+    });
+
+    const harborProps: Array<{ kind: string; x: number; y: number; rot: number; margin: number; seed?: number }> = [
+      { kind: 'semaforo', x: 680, y: world.roadY + world.roadHalfW + 18, rot: 0, margin: 16 },
+      { kind: 'semaforo', x: 1600, y: world.roadY - world.roadHalfW - 18, rot: Math.PI, margin: 16 },
+      { kind: 'semaforo', x: 2520, y: world.roadY + world.roadHalfW + 18, rot: 0, margin: 16 },
+      { kind: 'placapare', x: 620, y: world.roadY - world.roadHalfW - 14, rot: -Math.PI / 2, margin: 16 },
+      { kind: 'placapare', x: 1660, y: world.roadY + world.roadHalfW + 14, rot: Math.PI / 2, margin: 16 },
+      { kind: 'placaatencao', x: 580, y: 740, rot: 0, margin: 16 },
+      { kind: 'placaatencao', x: 1500, y: 740, rot: 0, margin: 16 },
+      { kind: 'placaatencao', x: 2420, y: 740, rot: 0, margin: 16 },
+      { kind: 'bike', x: 480, y: world.roadY + world.roadHalfW + 30, rot: 0.85, margin: 18 },
+      { kind: 'bike', x: 1660, y: 2500, rot: -0.5, margin: 18 },
+      { kind: 'bike', x: 2220, y: 295, rot: 1.1, margin: 18 },
+      { kind: 'banco', x: 920, y: world.roadY - world.roadHalfW - 28, rot: 0, margin: 18, seed: 0 },
+      { kind: 'banco', x: 1880, y: world.roadY + world.roadHalfW + 28, rot: Math.PI, margin: 18, seed: 1 },
+      { kind: 'banco', x: 1470, y: 1020, rot: 0.2, margin: 18, seed: 0 },
+      { kind: 'bau', x: 980, y: 740, rot: 0.15, margin: 20, seed: 0 },
+      { kind: 'bau', x: 2180, y: 740, rot: -0.25, margin: 20, seed: 1 },
+      { kind: 'bau', x: 1520, y: 1210, rot: 0.3, margin: 20, seed: 0 },
+      { kind: 'bau', x: 2660, y: 310, rot: -0.15, margin: 20, seed: 1 },
+      { kind: 'caixa', x: 1030, y: 745, rot: 0.2, margin: 20, seed: 0 },
+      { kind: 'caixa', x: 1065, y: 745, rot: -0.1, margin: 20, seed: 1 },
+      { kind: 'caixa', x: 2120, y: 745, rot: 0.4, margin: 20, seed: 0 },
+      { kind: 'caixa', x: 2610, y: 315, rot: 0.1, margin: 20, seed: 1 },
+    ];
+    for (const hp of harborProps) {
+      if (isPropSpotClear(hp.x, hp.y, hp.margin)) {
+        spawnAsset(root, world.obstacles, hp.kind, { x: hp.x, y: hp.y }, { rot: hp.rot, seed: hp.seed });
+      }
+    }
+
+    // Boats & patrol skiffs moored cleanly in the Harbor Canal between the 3 bridges (bridges at x = 680, 1600, 2520)
+    if (hasStream) {
+      const harborFleet: Array<{ kind: 'barco' | 'bote'; x: number; y: number; rot: number; seed: number }> = [
+        { kind: 'barco', x: 290, y: world.streamY + 10, rot: 0.18, seed: 1 },
+        { kind: 'barco', x: 1140, y: world.streamY - 12, rot: -0.22, seed: 2 },
+        { kind: 'barco', x: 2060, y: world.streamY + 14, rot: 0.2, seed: 3 },
+        { kind: 'barco', x: 2890, y: world.streamY - 8, rot: -0.16, seed: 4 },
+        { kind: 'bote', x: 1060, y: world.streamY + 48, rot: -0.35, seed: 5 },
+        { kind: 'bote', x: 2140, y: world.streamY - 46, rot: 0.32, seed: 6 },
+      ];
+      for (const ship of harborFleet) {
+        spawnAsset(
+          root,
+          null,
+          ship.kind,
+          { x: ship.x, y: ship.y, z: -0.14 },
+          { rot: ship.rot, seed: ship.seed },
+        ).then((res) => {
+          if (res) {
+            floatingProps.push({
+              group: res.group,
+              baseY: res.group.position.y,
+              seed: ship.seed * 0.9,
+            });
+          }
+        });
+      }
+    }
   }
 
   // Roadside & center-map weathered wooden fences (InstancedMesh built directly from FenceObstacle colliders for 1:1 parity)
@@ -2236,9 +2366,11 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
         ? 0x9aa8b0
         : layout === 'industrial'
           ? 0x3e4236
-          : layout === 'canyon_coast'
-            ? 0x7d7444
-            : 0x5c683d,
+          : layout === 'urban_harbor'
+            ? 0x384b44
+            : layout === 'canyon_coast'
+              ? 0x7d7444
+              : 0x5c683d,
       roughness: 0.92,
     }),
   );
@@ -2246,11 +2378,13 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
   const tuftCount =
     layout === 'industrial'
       ? 120
-      : layout === 'hydro_plant'
-        ? 200
-        : layout === 'canyon_coast'
-          ? 220
-          : 240;
+      : layout === 'urban_harbor'
+        ? 135
+        : layout === 'hydro_plant'
+          ? 200
+          : layout === 'canyon_coast'
+            ? 220
+            : 240;
   const tufts = new THREE.InstancedMesh(tuftGeo, tuftMat, tuftCount);
   const cTmp = new THREE.Color();
   let placedTufts = 0;
@@ -2274,6 +2408,8 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       cTmp.setHSL(0.55 + tuftRng() * 0.04, 0.10, 0.56 + tuftRng() * 0.14);
     } else if (layout === 'industrial') {
       cTmp.setHSL(0.14 + tuftRng() * 0.05, 0.18, 0.20 + tuftRng() * 0.10);
+    } else if (layout === 'urban_harbor') {
+      cTmp.setHSL(0.42 + tuftRng() * 0.06, 0.20, 0.20 + tuftRng() * 0.10);
     } else if (layout === 'canyon_coast') {
       cTmp.setHSL(0.11 + tuftRng() * 0.06, 0.34, 0.32 + tuftRng() * 0.14);
     } else {
@@ -2391,7 +2527,8 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
         e.kind === 'tank' ||
         e.kind === 'boss_alfa' ||
         e.kind === 'boss_beta' ||
-        e.kind === 'boss_omega',
+        e.kind === 'boss_omega' ||
+        e.kind === 'boss_nemesis',
       variantSeed: e.isBoss ? undefined : e.id,
     });
     rig.root.position.set(e.x * S, getGroundWorldZ(world, e.x, e.y) * S, e.y * S);
@@ -2777,7 +2914,8 @@ export function syncEnemyRigs(
           e.kind === 'tank' ||
           e.kind === 'boss_alfa' ||
           e.kind === 'boss_beta' ||
-          e.kind === 'boss_omega',
+          e.kind === 'boss_omega' ||
+          e.kind === 'boss_nemesis',
         variantSeed: e.isBoss ? undefined : e.id,
       });
       rig.root.position.set(e.x * WORLD_SCALE, baseY, e.y * WORLD_SCALE);
