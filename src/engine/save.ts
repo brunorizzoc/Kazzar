@@ -2,11 +2,13 @@ import { BALANCE_CONFIG } from '../data/balance';
 import { getItemDef, isValidBackpackItemId } from '../data/items';
 import { LEVELS } from '../data/levels';
 import { WEAPON_ORDER, WEAPONS } from '../data/weapons';
+import type { EquipmentSlot } from '../types/inventory';
 import {
   CAMPAIGN_SAVE_VERSION,
   type CampaignSaveData,
   type SavedBackpackItem,
   type SavedCarryover,
+  type SavedEquipment,
 } from '../types/save';
 import type { WeaponId, WeaponInstance } from '../types/weapons';
 import { loadSettings, sanitizeSettings, saveSettings } from './settings';
@@ -39,6 +41,23 @@ function sanitizeBackpackItems(raw: unknown, maxSlots: number): SavedBackpackIte
   return result;
 }
 
+const EQUIPMENT_SLOTS: EquipmentSlot[] = ['helmet', 'vest', 'gloves', 'boots'];
+
+function sanitizeEquipment(raw: unknown): SavedEquipment {
+  if (!raw || typeof raw !== 'object') return {};
+  const obj = raw as Record<string, unknown>;
+  const result: SavedEquipment = {};
+  for (const slot of EQUIPMENT_SLOTS) {
+    const id = obj[slot];
+    if (!isValidBackpackItemId(id)) continue;
+    const def = getItemDef(id);
+    if (def.equipSlot === slot) {
+      result[slot] = def.id;
+    }
+  }
+  return result;
+}
+
 function sanitizeCarryover(raw: unknown, validLevelIds: Set<string>): SavedCarryover | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
@@ -46,7 +65,7 @@ function sanitizeCarryover(raw: unknown, validLevelIds: Set<string>): SavedCarry
     return null;
   }
 
-  const hp = typeof obj.hp === 'number' && Number.isFinite(obj.hp) ? Math.max(1, Math.min(100, obj.hp)) : 100;
+  const hp = typeof obj.hp === 'number' && Number.isFinite(obj.hp) ? Math.max(1, Math.min(200, obj.hp)) : 100;
   const grenades =
     typeof obj.grenades === 'number' && Number.isFinite(obj.grenades)
       ? Math.max(0, Math.min(9, Math.floor(obj.grenades)))
@@ -126,6 +145,7 @@ function sanitizeCarryover(raw: unknown, validLevelIds: Set<string>): SavedCarry
     medkits,
     maxSlots,
     items,
+    equipment: sanitizeEquipment(obj.equipment),
     weapons,
     activeWeaponIndex,
   };

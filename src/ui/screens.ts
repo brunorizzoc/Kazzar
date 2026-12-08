@@ -1,8 +1,11 @@
 import type { CampaignLoreScreen } from '../data/campaignLore';
+import { formatEquipmentBonusLabel, getItemDef } from '../data/items';
+import { getItemImageUrl, SURVIVOR_PAPERDOLL_IMAGE } from '../data/itemVisuals';
 import { LEVELS } from '../data/levels';
 import { WEAPON_ORDER, WEAPONS } from '../data/weapons';
 import { WeaponShowcaseRenderer } from '../engine/weaponPreview';
 import type { CampaignProgressSnapshot, HudSnapshot } from '../types/game';
+import type { EquipmentSlot } from '../types/inventory';
 import type { FpsCap, GameSettings, GraphicsQuality, ResolutionScale } from '../types/settings';
 import type { WeaponId } from '../types/weapons';
 
@@ -27,6 +30,7 @@ export interface UiHandlers {
   onToggleBackpack: () => void;
   onUseBackpackItem: (index: number) => void;
   onDiscardBackpackItem: (index: number, discardAll: boolean) => void;
+  onUnequipSlot: (slot: EquipmentSlot) => void;
 }
 
 export class GameUiController {
@@ -126,7 +130,7 @@ export class GameUiController {
   private touchBackpackBtn: HTMLButtonElement;
   private onSelectWeaponSlot: (index: number) => void;
 
-  // Backpack Overlay Elements
+  // Backpack & Paperdoll Overlay Elements
   private hudBackpackBtn: HTMLButtonElement;
   private backpackOverlayEl: HTMLElement;
   private backpackCapacityEl: HTMLElement;
@@ -134,21 +138,36 @@ export class GameUiController {
   private backpackHpEl: HTMLElement;
   private backpackStaEl: HTMLElement;
   private backpackGrenEl: HTMLElement;
+  private backpackBagSubEl: HTMLElement;
   private backpackGridEl: HTMLElement;
+  private backpackPaperdollImgEl: HTMLImageElement;
+  private paperdollSlotButtons = new Map<EquipmentSlot, HTMLButtonElement>();
+  private statEquipResistEl: HTMLElement;
+  private statEquipSpeedEl: HTMLElement;
+  private statEquipHpEl: HTMLElement;
+  private statEquipStaminaEl: HTMLElement;
+  private statEquipReloadEl: HTMLElement;
   private backpackEmptyEl: HTMLElement;
   private backpackDetailEl: HTMLElement;
+  private backpackDetailImgEl: HTMLImageElement;
   private backpackDetailCatEl: HTMLElement;
   private backpackDetailQtyEl: HTMLElement;
   private backpackDetailNameEl: HTMLElement;
   private backpackDetailEffectEl: HTMLElement;
   private backpackDetailDescEl: HTMLElement;
   private backpackUseBtn: HTMLButtonElement;
+  private backpackDiscardRowEl: HTMLElement;
   private backpackDiscardOneBtn: HTMLButtonElement;
   private backpackDiscardAllBtn: HTMLButtonElement;
-  private selectedBackpackIndex = 0;
+  private backpackSelection:
+    | { type: 'bag'; index: number }
+    | { type: 'equip'; slot: EquipmentSlot } = { type: 'bag', index: 0 };
   private lastBackpackRenderSig = '';
+  private lastEquipRenderSig = '';
+  private lastHudSnapForBackpack: HudSnapshot | null = null;
   private onUseBackpackItem: (index: number) => void;
   private onDiscardBackpackItem: (index: number, discardAll: boolean) => void;
+  private onUnequipSlot: (slot: EquipmentSlot) => void;
 
   // Boss Health Bar Elements
   private bossBarWrapEl: HTMLElement;
@@ -301,19 +320,45 @@ export class GameUiController {
     this.backpackHpEl = this.requireEl('backpack-hp-val');
     this.backpackStaEl = this.requireEl('backpack-sta-val');
     this.backpackGrenEl = this.requireEl('backpack-gren-val');
+    this.backpackBagSubEl = this.requireEl('backpack-bag-sub');
     this.backpackGridEl = this.requireEl('backpack-grid');
+    this.backpackPaperdollImgEl = this.requireEl('backpack-paperdoll-img') as HTMLImageElement;
+    this.backpackPaperdollImgEl.src = SURVIVOR_PAPERDOLL_IMAGE;
+    this.statEquipResistEl = this.requireEl('stat-equip-resist');
+    this.statEquipSpeedEl = this.requireEl('stat-equip-speed');
+    this.statEquipHpEl = this.requireEl('stat-equip-hp');
+    this.statEquipStaminaEl = this.requireEl('stat-equip-stamina');
+    this.statEquipReloadEl = this.requireEl('stat-equip-reload');
+
+    const equipSlots: EquipmentSlot[] = ['helmet', 'vest', 'gloves', 'boots'];
+    for (const slot of equipSlots) {
+      const btn = document.querySelector<HTMLButtonElement>(`[data-equip-slot="${slot}"]`);
+      if (btn) {
+        this.paperdollSlotButtons.set(slot, btn);
+        btn.addEventListener('click', () => {
+          this.backpackSelection = { type: 'equip', slot };
+          if (this.lastHudSnapForBackpack) {
+            this.syncBackpackOverlay(this.lastHudSnapForBackpack);
+          }
+        });
+      }
+    }
+
     this.backpackEmptyEl = this.requireEl('backpack-inspector-empty');
     this.backpackDetailEl = this.requireEl('backpack-inspector-detail');
+    this.backpackDetailImgEl = this.requireEl('backpack-detail-img') as HTMLImageElement;
     this.backpackDetailCatEl = this.requireEl('backpack-detail-cat');
     this.backpackDetailQtyEl = this.requireEl('backpack-detail-qty');
     this.backpackDetailNameEl = this.requireEl('backpack-detail-name');
     this.backpackDetailEffectEl = this.requireEl('backpack-detail-effect');
     this.backpackDetailDescEl = this.requireEl('backpack-detail-desc');
     this.backpackUseBtn = this.requireEl('btn-backpack-use') as HTMLButtonElement;
+    this.backpackDiscardRowEl = this.requireEl('backpack-discard-row');
     this.backpackDiscardOneBtn = this.requireEl('btn-backpack-discard-one') as HTMLButtonElement;
     this.backpackDiscardAllBtn = this.requireEl('btn-backpack-discard-all') as HTMLButtonElement;
     this.onUseBackpackItem = handlers.onUseBackpackItem;
     this.onDiscardBackpackItem = handlers.onDiscardBackpackItem;
+    this.onUnequipSlot = handlers.onUnequipSlot;
 
     this.hudBackpackBtn.addEventListener('click', (e) => {
       e.preventDefault();
@@ -329,13 +374,21 @@ export class GameUiController {
       }
     });
     this.backpackUseBtn.addEventListener('click', () => {
-      this.onUseBackpackItem(this.selectedBackpackIndex);
+      if (this.backpackSelection.type === 'equip') {
+        this.onUnequipSlot(this.backpackSelection.slot);
+      } else {
+        this.onUseBackpackItem(this.backpackSelection.index);
+      }
     });
     this.backpackDiscardOneBtn.addEventListener('click', () => {
-      this.onDiscardBackpackItem(this.selectedBackpackIndex, false);
+      if (this.backpackSelection.type === 'bag') {
+        this.onDiscardBackpackItem(this.backpackSelection.index, false);
+      }
     });
     this.backpackDiscardAllBtn.addEventListener('click', () => {
-      this.onDiscardBackpackItem(this.selectedBackpackIndex, true);
+      if (this.backpackSelection.type === 'bag') {
+        this.onDiscardBackpackItem(this.backpackSelection.index, true);
+      }
     });
 
     // Boss Bar
@@ -1126,6 +1179,7 @@ export class GameUiController {
       const statusTags: string[] = [];
       if (snap.stealthed) statusTags.push('Furtivo');
       if (snap.staminaBoost) statusTags.push('Vigor+');
+      if (snap.adrenalineBoost) statusTags.push('Adrenalina+');
       if (snap.frostSlow) statusTags.push('Congelado');
       else if (snap.chilled) statusTags.push('Frio');
       if (snap.isNight) statusTags.push(snap.flashlightOn ? 'Lanterna ON [L]' : 'Lanterna OFF [L]');
@@ -1265,18 +1319,86 @@ export class GameUiController {
   }
 
   private syncBackpackOverlay(snap: HudSnapshot): void {
+    this.lastHudSnapForBackpack = snap;
     const items = snap.backpackItems;
     const maxSlots = snap.backpackMaxSlots;
     this.backpackCapacityEl.textContent = `${items.length} / ${maxSlots} SLOTS`;
+    this.backpackBagSubEl.textContent = `${items.length} de ${maxSlots} ocupados`;
     this.backpackHpEl.textContent = `${Math.ceil(snap.hp)} / ${snap.maxHp}`;
     this.backpackStaEl.textContent = `${Math.ceil(snap.stamina)} / ${snap.maxStamina}`;
     this.backpackGrenEl.textContent = String(snap.grenades);
 
-    if (items.length > 0 && this.selectedBackpackIndex >= items.length) {
-      this.selectedBackpackIndex = items.length - 1;
+    // Derived Tactical Stats on Paperdoll column
+    this.statEquipResistEl.textContent = `${snap.derivedStats.damageReductionPct}%`;
+    this.statEquipSpeedEl.textContent = `${snap.derivedStats.moveSpeedPct}%`;
+    this.statEquipHpEl.textContent = `${snap.derivedStats.maxHp}`;
+    this.statEquipStaminaEl.textContent = `${snap.derivedStats.maxStamina} · ${snap.derivedStats.staminaRegenPct}%`;
+    this.statEquipReloadEl.textContent = `${snap.derivedStats.reloadSpeedPct}%`;
+
+    // Paperdoll Equipment Slots
+    const eqSig = `${this.backpackSelection.type === 'equip' ? this.backpackSelection.slot : ''}|${snap.equippedGear
+      .map((g) => `${g.slot}:${g.id ?? ''}`)
+      .join(',')}`;
+
+    if (eqSig !== this.lastEquipRenderSig) {
+      this.lastEquipRenderSig = eqSig;
+      for (const eq of snap.equippedGear) {
+        const btn = this.paperdollSlotButtons.get(eq.slot);
+        if (!btn) continue;
+        const isSelected =
+          this.backpackSelection.type === 'equip' && this.backpackSelection.slot === eq.slot;
+        btn.classList.toggle('is-equipped', Boolean(eq.id));
+        btn.classList.toggle('is-selected', isSelected);
+        if (eq.accentColor) {
+          btn.style.setProperty('--equip-accent', eq.accentColor);
+        } else {
+          btn.style.removeProperty('--equip-accent');
+        }
+        btn.innerHTML = '';
+        if (eq.id) {
+          const thumbWrap = document.createElement('span');
+          thumbWrap.className = 'equip-slot__thumb-wrap';
+          const img = document.createElement('img');
+          img.className = 'equip-slot__img';
+          img.src = getItemImageUrl(eq.id);
+          img.alt = eq.name;
+          img.referrerPolicy = 'no-referrer';
+          thumbWrap.appendChild(img);
+
+          const textWrap = document.createElement('span');
+          textWrap.className = 'equip-slot__info';
+          const slotEl = document.createElement('span');
+          slotEl.className = 'equip-slot__label';
+          slotEl.textContent = eq.slotLabel;
+          const nameEl = document.createElement('strong');
+          nameEl.className = 'equip-slot__name';
+          nameEl.textContent = eq.name;
+          const bonusEl = document.createElement('span');
+          bonusEl.className = 'equip-slot__bonus';
+          bonusEl.textContent = eq.bonusLabel;
+          textWrap.append(slotEl, nameEl, bonusEl);
+          btn.append(thumbWrap, textWrap);
+        } else {
+          const slotEl = document.createElement('span');
+          slotEl.className = 'equip-slot__label';
+          slotEl.textContent = eq.slotLabel;
+          const emptyEl = document.createElement('span');
+          emptyEl.className = 'equip-slot__empty';
+          emptyEl.textContent = eq.bonusLabel;
+          btn.append(slotEl, emptyEl);
+        }
+      }
     }
 
-    const sig = `${maxSlots}|${this.selectedBackpackIndex}|${items
+    if (this.backpackSelection.type === 'bag') {
+      if (items.length > 0 && this.backpackSelection.index >= items.length) {
+        this.backpackSelection = { type: 'bag', index: items.length - 1 };
+      }
+    }
+
+    const bagSelectedIdx =
+      this.backpackSelection.type === 'bag' ? this.backpackSelection.index : -1;
+    const sig = `${maxSlots}|${bagSelectedIdx}|${items
       .map((it) => `${it.id}:${it.quantity}`)
       .join(',')}`;
 
@@ -1290,17 +1412,36 @@ export class GameUiController {
         slotEl.type = 'button';
         slotEl.setAttribute('role', 'listitem');
         if (item) {
-          const isSelected = i === this.selectedBackpackIndex;
+          const isSelected =
+            this.backpackSelection.type === 'bag' && this.backpackSelection.index === i;
           slotEl.className = `backpack-slot is-filled${isSelected ? ' is-selected' : ''}`;
           slotEl.style.setProperty('--item-accent', item.accentColor);
-          slotEl.innerHTML = `
-            <span class="backpack-slot__badge">${item.shortLabel}</span>
-            <span class="backpack-slot__name"></span>
-            <span class="backpack-slot__qty tabular">${item.quantity}/${item.maxStack}</span>
-          `;
-          slotEl.querySelector('.backpack-slot__name')!.textContent = item.name;
+
+          const media = document.createElement('div');
+          media.className = 'backpack-slot__media';
+          const img = document.createElement('img');
+          img.className = 'backpack-slot__img';
+          img.src = getItemImageUrl(item.id);
+          img.alt = item.name;
+          img.referrerPolicy = 'no-referrer';
+          const qtyEl = document.createElement('span');
+          qtyEl.className = 'backpack-slot__qty tabular';
+          qtyEl.textContent = `${item.quantity}/${item.maxStack}`;
+          media.append(img, qtyEl);
+
+          const nameEl = document.createElement('span');
+          nameEl.className = 'backpack-slot__name';
+          nameEl.textContent = item.name;
+
+          const subEl = document.createElement('span');
+          subEl.className = 'backpack-slot__sub';
+          subEl.textContent = item.equipSlot
+            ? item.bonusLabel || item.categoryLabel
+            : item.categoryLabel;
+
+          slotEl.append(media, nameEl, subEl);
           slotEl.addEventListener('click', () => {
-            this.selectedBackpackIndex = i;
+            this.backpackSelection = { type: 'bag', index: i };
             this.syncBackpackOverlay(snap);
           });
         } else {
@@ -1312,15 +1453,59 @@ export class GameUiController {
       }
     }
 
-    const selected = items[this.selectedBackpackIndex];
+    // Inspector Panel: either Equipped Slot or Bag Item
+    if (this.backpackSelection.type === 'equip') {
+      const targetSlot = this.backpackSelection.slot;
+      const eq = snap.equippedGear.find((g) => g.slot === targetSlot);
+      if (!eq || !eq.id) {
+        this.backpackEmptyEl.hidden = false;
+        this.backpackEmptyEl.textContent = `Slot ${eq?.slotLabel ?? ''} vazio. Colete equipamentos pelo mapa e clique em Equipar na mochila.`;
+        this.backpackDetailEl.hidden = true;
+        return;
+      }
+      const def = getItemDef(eq.id);
+      this.backpackEmptyEl.hidden = true;
+      this.backpackDetailEl.hidden = false;
+      this.backpackDetailImgEl.src = getItemImageUrl(def.id);
+      this.backpackDetailImgEl.alt = def.name;
+      this.backpackDetailCatEl.textContent = def.categoryLabel;
+      this.backpackDetailCatEl.style.color = def.accentColor;
+      this.backpackDetailQtyEl.textContent = 'Equipado';
+      this.backpackDetailNameEl.textContent = def.name;
+      this.backpackDetailEffectEl.textContent = formatEquipmentBonusLabel(def);
+      this.backpackDetailEffectEl.hidden = false;
+      this.backpackDetailDescEl.textContent = def.description;
+      this.backpackUseBtn.hidden = false;
+      this.backpackUseBtn.disabled = false;
+      this.backpackUseBtn.textContent = 'Desequipar';
+      this.backpackDiscardRowEl.hidden = true;
+      return;
+    }
+
+    const selected = items[this.backpackSelection.index];
     if (!selected) {
       this.backpackEmptyEl.hidden = false;
+      this.backpackEmptyEl.textContent =
+        'Selecione um item na mochila ou um slot do operador para ver detalhes, equipar ou consumir.';
       this.backpackDetailEl.hidden = true;
       return;
     }
 
+    const selectedDef = getItemDef(selected.id);
+    const isEquip = Boolean(selected.equipSlot);
+    const isHealingItem =
+      Boolean(selectedDef.effect?.hp) &&
+      !selectedDef.effect?.staminaBoostSec &&
+      !selectedDef.effect?.adrenalineSec &&
+      !selectedDef.effect?.ammoReserveAll &&
+      selectedDef.id !== 'agua_purificada';
+    const blockedByFullHp =
+      isHealingItem && snap.hp >= snap.maxHp && !snap.frostSlow && !snap.chilled;
+
     this.backpackEmptyEl.hidden = true;
     this.backpackDetailEl.hidden = false;
+    this.backpackDetailImgEl.src = getItemImageUrl(selected.id);
+    this.backpackDetailImgEl.alt = selected.name;
     this.backpackDetailCatEl.textContent = selected.categoryLabel;
     this.backpackDetailCatEl.style.color = selected.accentColor;
     this.backpackDetailQtyEl.textContent = `${selected.quantity} / ${selected.maxStack}`;
@@ -1328,8 +1513,27 @@ export class GameUiController {
     this.backpackDetailEffectEl.textContent = selected.effectLabel ?? '';
     this.backpackDetailEffectEl.hidden = !selected.effectLabel;
     this.backpackDetailDescEl.textContent = selected.description;
-    this.backpackUseBtn.hidden = !selected.consumable;
-    this.backpackUseBtn.disabled = !selected.consumable;
+
+    if (isEquip) {
+      this.backpackUseBtn.hidden = false;
+      this.backpackUseBtn.disabled = false;
+      this.backpackUseBtn.textContent = 'Equipar';
+    } else if (selected.consumable) {
+      this.backpackUseBtn.hidden = false;
+      this.backpackUseBtn.disabled = blockedByFullHp;
+      if (blockedByFullHp) {
+        this.backpackUseBtn.textContent = 'Vida Cheia';
+      } else if (selected.id === 'caixa_balas') {
+        this.backpackUseBtn.textContent = 'Usar Balas';
+      } else {
+        this.backpackUseBtn.textContent = 'Consumir';
+      }
+    } else {
+      this.backpackUseBtn.hidden = true;
+      this.backpackUseBtn.disabled = true;
+    }
+
+    this.backpackDiscardRowEl.hidden = false;
     this.backpackDiscardAllBtn.hidden = selected.quantity <= 1;
   }
 }

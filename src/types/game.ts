@@ -1,5 +1,5 @@
 import type { EnemyInstance, EnemyKind } from './enemies';
-import type { InventoryState, LoadoutPreset } from './inventory';
+import type { EquipmentSlot, InventoryState, LoadoutPreset } from './inventory';
 import type { GameSettings } from './settings';
 import type { WeaponId } from './weapons';
 import type { BackpackItemId } from '../data/items';
@@ -551,8 +551,26 @@ export interface HudSnapshot {
   stealthed?: boolean;
   frostSlow?: boolean;
   staminaBoost?: boolean;
+  adrenalineBoost?: boolean;
   backpackOpen?: boolean;
   backpackMaxSlots: number;
+  equippedGear: Array<{
+    slot: EquipmentSlot;
+    slotLabel: string;
+    id: BackpackItemId | null;
+    name: string;
+    bonusLabel: string;
+    tier?: 1 | 2;
+    accentColor?: string;
+  }>;
+  derivedStats: {
+    maxHp: number;
+    damageReductionPct: number;
+    moveSpeedPct: number;
+    maxStamina: number;
+    staminaRegenPct: number;
+    reloadSpeedPct: number;
+  };
   backpackItems: Array<{
     id: BackpackItemId;
     name: string;
@@ -562,6 +580,8 @@ export interface HudSnapshot {
     quantity: number;
     maxStack: number;
     consumable: boolean;
+    equipSlot?: EquipmentSlot;
+    bonusLabel?: string;
     accentColor: string;
     effectLabel?: string;
   }>;

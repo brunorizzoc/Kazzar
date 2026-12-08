@@ -1,5 +1,6 @@
 import { BALANCE_CONFIG } from '../data/balance';
 import { ENEMY_DEFS } from '../data/enemies';
+import type { BackpackItemId } from '../data/items';
 import type { EnemyInstance, EnemyKind } from '../types/enemies';
 import type {
   BarrelObstacle,
@@ -516,6 +517,47 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       supplyA,
     );
     pushSupplyPickup(b.x - b.hw * 0.35, b.y - b.hd * 0.22, supplyB);
+
+    // Guaranteed RPG equipment & RedBull / tactical ammo spawns distributed across sectors
+    const earlyGearPool: BackpackItemId[] = [
+      'capacete_tatico',
+      'colete_leve',
+      'luvas_taticas',
+      'botas_taticas',
+    ];
+    const lateGearPool: BackpackItemId[] = [
+      'capacete_pesado',
+      'colete_balistico',
+      'luvas_assalto',
+      'botas_combate',
+      'capacete_tatico',
+      'colete_leve',
+      'luvas_taticas',
+      'botas_taticas',
+    ];
+    if (idx === 0 || idx === 2 || idx === 4) {
+      const gearPool = config.stageIndex <= 2 ? earlyGearPool : lateGearPool;
+      const gearOffset = (config.stageIndex + idx) % gearPool.length;
+      const gearItemId = gearPool[gearOffset];
+      pickups.push({
+        id: nextPickupId++,
+        x: b.x + b.hw * 0.25,
+        y: b.y + b.hd * 0.18,
+        kind: 'item',
+        itemId: gearItemId,
+        amount: 1,
+      });
+    }
+    if (idx === 0) {
+      pickups.push({
+        id: nextPickupId++,
+        x: b.x - (b.hw + 32),
+        y: b.y,
+        kind: 'item',
+        itemId: 'energetico',
+        amount: 1,
+      });
+    }
 
     if (idx === 1 || idx === 2 || idx === 3) {
       const weaponId =

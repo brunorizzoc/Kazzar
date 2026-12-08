@@ -6,7 +6,12 @@ export type InventoryItemKind =
   | 'consumable'
   | 'ammo'
   | 'keycard'
-  | 'material';
+  | 'material'
+  | 'equipment';
+
+export type EquipmentSlot = 'helmet' | 'vest' | 'gloves' | 'boots';
+
+export type EquipmentState = Partial<Record<EquipmentSlot, string>>;
 
 export interface InventoryItem {
   id: string;
@@ -21,6 +26,7 @@ export interface InventoryState {
   weapons: WeaponInstance[];
   activeWeaponIndex: number;
   items: InventoryItem[];
+  equipment: EquipmentState;
   maxSlots: number;
 }
 

@@ -147,13 +147,13 @@
       </div>
     </div>
 
-    <!-- Tactical Backpack Overlay ([Tab]) -->
-    <section id="backpack-overlay" class="overlay overlay--backpack" aria-label="Mochila Tática" hidden>
+    <!-- Tactical Backpack & RPG Equipment Overlay ([Tab]) -->
+    <section id="backpack-overlay" class="overlay overlay--backpack" aria-label="Mochila e Equipamentos" hidden>
       <div class="backpack-modal">
         <header class="backpack-head">
           <div class="backpack-title-wrap">
-            <span class="backpack-kicker">INVENTÁRIO DE CAMPO // [TAB]</span>
-            <h2 class="backpack-title">Mochila Tática</h2>
+            <span class="backpack-kicker">Inventário de Campo · [Tab]</span>
+            <h2 class="backpack-title">Mochila &amp; Equipamento</h2>
           </div>
           <div class="backpack-head-right">
             <span id="backpack-capacity" class="backpack-capacity tabular">0 / 8 SLOTS</span>
@@ -175,28 +175,95 @@
             <strong id="backpack-gren-val" class="tabular">3</strong>
           </div>
           <div id="backpack-hint" class="backpack-hint">
-            Abata animais para obter carne e use [F] perto de fogueiras para assar.
+            Equipe capacete, colete, luvas e botas no operador · Itens mantêm entre setores (50% perdidos ao morrer).
           </div>
         </div>
 
         <div class="backpack-workspace">
-          <div id="backpack-grid" class="backpack-grid" role="list" aria-label="Slots da mochila"></div>
+          <!-- Left Column: Character Paperdoll & Derived Tactical Stats -->
+          <aside class="backpack-paperdoll" aria-label="Equipamento do Operador">
+            <div class="backpack-col-head">
+              <span class="backpack-col-title">Operador</span>
+              <span class="backpack-col-sub">4 Slots Táticos</span>
+            </div>
 
+            <div class="paperdoll-stage">
+              <div class="paperdoll-figure">
+                <img
+                  id="backpack-paperdoll-img"
+                  class="paperdoll-img"
+                  alt="Operador Kazzar"
+                  referrerpolicy="no-referrer"
+                />
+              </div>
+
+              <div class="paperdoll-slots" id="paperdoll-slots" role="list" aria-label="Slots equipados">
+                <button type="button" class="equip-slot equip-slot--helmet" data-equip-slot="helmet" role="listitem"></button>
+                <button type="button" class="equip-slot equip-slot--vest" data-equip-slot="vest" role="listitem"></button>
+                <button type="button" class="equip-slot equip-slot--gloves" data-equip-slot="gloves" role="listitem"></button>
+                <button type="button" class="equip-slot equip-slot--boots" data-equip-slot="boots" role="listitem"></button>
+              </div>
+            </div>
+
+            <div class="derived-stats" aria-label="Atributos táticos do operador">
+              <div class="derived-stat-row">
+                <span>Resistência</span>
+                <strong id="stat-equip-resist" class="tabular">0%</strong>
+              </div>
+              <div class="derived-stat-row">
+                <span>Velocidade</span>
+                <strong id="stat-equip-speed" class="tabular">100%</strong>
+              </div>
+              <div class="derived-stat-row">
+                <span>Vida Máx.</span>
+                <strong id="stat-equip-hp" class="tabular">100</strong>
+              </div>
+              <div class="derived-stat-row">
+                <span>Fôlego · Regen</span>
+                <strong id="stat-equip-stamina" class="tabular">100 · 100%</strong>
+              </div>
+              <div class="derived-stat-row">
+                <span>Vel. Recarga</span>
+                <strong id="stat-equip-reload" class="tabular">100%</strong>
+              </div>
+            </div>
+          </aside>
+
+          <!-- Center Column: Backpack Grid -->
+          <div class="backpack-bag-col">
+            <div class="backpack-col-head">
+              <span class="backpack-col-title">Mochila</span>
+              <span id="backpack-bag-sub" class="backpack-col-sub tabular">0 ocupados</span>
+            </div>
+            <div id="backpack-grid" class="backpack-grid" role="list" aria-label="Slots da mochila"></div>
+          </div>
+
+          <!-- Right Column: Item Inspector -->
           <aside id="backpack-inspector" class="backpack-inspector">
             <div id="backpack-inspector-empty" class="backpack-inspector-empty">
-              Selecione um slot à esquerda para ver detalhes, consumir ou descartar itens.
+              Selecione um item na mochila ou um slot do operador para ver detalhes, equipar ou consumir.
             </div>
             <div id="backpack-inspector-detail" class="backpack-inspector-detail" hidden>
-              <div class="backpack-detail-head">
-                <span id="backpack-detail-cat" class="backpack-detail-cat">Médico</span>
-                <span id="backpack-detail-qty" class="backpack-detail-qty tabular">1 / 3</span>
+              <div class="backpack-detail-visual">
+                <img
+                  id="backpack-detail-img"
+                  class="backpack-detail-img"
+                  alt=""
+                  referrerpolicy="no-referrer"
+                />
+                <div class="backpack-detail-meta">
+                  <div class="backpack-detail-head">
+                    <span id="backpack-detail-cat" class="backpack-detail-cat">Médico</span>
+                    <span id="backpack-detail-qty" class="backpack-detail-qty tabular">1 / 3</span>
+                  </div>
+                  <h3 id="backpack-detail-name" class="backpack-detail-name">Kit Médico</h3>
+                </div>
               </div>
-              <h3 id="backpack-detail-name" class="backpack-detail-name">Kit Médico</h3>
               <div id="backpack-detail-effect" class="backpack-detail-effect">+55 Vida · Cura Frio</div>
               <p id="backpack-detail-desc" class="backpack-detail-desc"></p>
               <div class="backpack-detail-actions">
                 <button id="btn-backpack-use" class="btn-primary" type="button">Consumir</button>
-                <div class="backpack-discard-row">
+                <div id="backpack-discard-row" class="backpack-discard-row">
                   <button id="btn-backpack-discard-one" class="btn-secondary btn-compact" type="button">Descartar 1</button>
                   <button id="btn-backpack-discard-all" class="btn-secondary btn-compact btn-danger-ghost" type="button">Descartar Tudo</button>
                 </div>

@@ -31,6 +31,7 @@ const ui = new GameUiController({
   onToggleBackpack: () => game.toggleBackpack(),
   onUseBackpackItem: (index) => game.useBackpackItem(index),
   onDiscardBackpackItem: (index, all) => game.discardBackpackItem(index, all),
+  onUnequipSlot: (slot) => game.unequipSlot(slot),
 });
 
 game = new KazzarGame(
