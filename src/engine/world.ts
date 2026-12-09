@@ -249,14 +249,175 @@ function buildLayoutCorridors(config: LevelConfig): LayoutCorridors {
   };
 }
 
+function buildTutorialWorld(config: LevelConfig, weather: WeatherKind): WorldData {
+  const R = createRng(config.seed);
+  const ww = config.worldSize;
+  const tileSize = config.tileSize;
+  const gridCount = Math.floor(ww / tileSize);
+  const roadY = 480;
+  const roadHalfW = 68;
+
+  const obstacles: WorldObstacle[] = [];
+  const fencePanels = 19;
+  const fenceHw = fencePanels * 52 * 0.5;
+  const fence: FenceObstacle = {
+    type: 'fence',
+    x: 340,
+    y: 480,
+    hw: fenceHw,
+    hd: 4,
+    h: 23,
+    panels: fencePanels,
+    rot: Math.PI / 2,
+  };
+  obstacles.push(fence);
+
+  const cornerTrees: Array<[number, number, number]> = [
+    [110, 110, 1.05],
+    [220, 125, 0.92],
+    [110, 845, 1.1],
+    [235, 830, 0.96],
+    [520, 115, 1.08],
+    [790, 120, 1.15],
+    [840, 840, 1.02],
+    [540, 845, 0.98],
+  ];
+  cornerTrees.forEach(([tx, ty, sc], idx) => {
+    obstacles.push({
+      type: 'tree',
+      x: tx,
+      y: ty,
+      r: 14,
+      scale: sc,
+      greenTone: 0.95 + (idx % 3) * 0.06,
+      seed: 100 + idx * 37,
+    });
+  });
+
+  const cornerCrates: Array<[number, number]> = [
+    [280, 185],
+    [280, 775],
+    [660, 210],
+    [660, 750],
+  ];
+  cornerCrates.forEach(([cx, cy], idx) => {
+    obstacles.push({
+      type: 'crate',
+      x: cx,
+      y: cy,
+      hw: 18,
+      hd: 18,
+      h: 24,
+      color: [122, 92, 58],
+      useGlb: true,
+      seed: 200 + idx * 19,
+      isLootCrate: false,
+      noJumpOver: true,
+    });
+  });
+
+  const tiles: GroundTile[] = [];
+  for (let i = 0; i < gridCount * gridCount; i++) {
+    const y = Math.floor(i / gridCount) * tileSize + tileSize * 0.5;
+    const onLane = Math.abs(y - roadY) < roadHalfW + 30;
+    const dirtWeight = onLane ? 0.85 : 0.15;
+    tiles.push({
+      dirtWeight,
+      shade: 0.9 + R() * 0.14,
+      hasPebbles: onLane && R() > 0.5,
+      tuftCount: onLane ? 0 : Math.floor(R() * 2),
+      seed: R() * 1000,
+    });
+  }
+
+  const def = ENEMY_DEFS.shambler;
+  const targetDummy: EnemyInstance = {
+    id: 1,
+    kind: 'shambler',
+    x: 540,
+    y: 480,
+    r: def.radius,
+    sc: def.scale,
+    hp: 40,
+    maxHp: 40,
+    speed: 0,
+    detectRadius: 0,
+    alerted: false,
+    hasGrowled: false,
+    attackCooldown: 0,
+    fireCooldown: 99,
+    hitFlash: 0,
+    ang: Math.PI,
+    wanderTimer: 99,
+    wanderAngle: Math.PI,
+    wandering: false,
+    phase: 0,
+    moving: false,
+    flankSide: 1,
+    flankPhase: 0,
+    unstuckTimer: 0,
+    unstuckAngle: 0,
+    stuckCheckX: 540,
+    stuckCheckY: 480,
+    stuckElapsed: 0,
+    losClear: true,
+  };
+
+  const dust: DustMote[] = [];
+  for (let i = 0; i < 24; i++) {
+    dust.push({
+      x: R() * ww,
+      y: R() * ww,
+      z: 20 + R() * 75,
+      vx: -6 + R() * 12,
+      vy: -6 + R() * 12,
+      phase: R() * Math.PI * 2,
+      alpha: 0.16 + R() * 0.18,
+    });
+  }
+
+  const worldData: WorldData = {
+    config,
+    weather,
+    hasRelief: false,
+    roadY,
+    roadHalfW,
+    railX: -9999,
+    railHalfW: 0,
+    streamY: -9999,
+    streamHalfW: 0,
+    bridges: [],
+    gridCount,
+    tiles,
+    puddles: [],
+    clutter: [],
+    fires: [],
+    obstacles,
+    buildings: [],
+    vehicles: [],
+    barrels: [],
+    pickups: [],
+    enemies: [targetDummy],
+    fauna: [],
+    objectives: [],
+    dust,
+    weatherDrops: [],
+  };
+  bakeTerrainHeightGrid(worldData, 101);
+  return worldData;
+}
+
 export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): WorldData {
+  const layout = config.layoutType ?? 'perimeter';
+  const weather = weatherOverride ?? config.weather ?? pickRandomWeather();
+  if (config.isTutorial || layout === 'tutorial') {
+    return buildTutorialWorld(config, weather);
+  }
   const R = createRng(config.seed);
   const range = (min: number, max: number) => min + R() * (max - min);
   const ww = config.worldSize;
   const tileSize = config.tileSize;
   const gridCount = Math.floor(ww / tileSize);
-  const layout = config.layoutType ?? 'perimeter';
-  const weather = weatherOverride ?? config.weather ?? pickRandomWeather();
 
   const {
     roadY,
@@ -477,37 +638,93 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
         ? stageSupplies[0]
         : stageSupplies[(idx + 2) % stageSupplies.length];
 
+    const isInsideBuildingInterior = (px: number, py: number, b: BuildingObstacle) =>
+      Math.abs(px - b.x) < b.hw - 16 && Math.abs(py - b.y) < b.hd - 16;
+
+    const isPickupSpotValid = (px: number, py: number): boolean => {
+      if (px < 65 || px > ww - 65 || py < 65 || py > ww - 65) return false;
+      const onBridge = bridges.some(
+        (br) => Math.abs(px - br.x) < br.hw - 10 && Math.abs(py - br.y) < br.hd,
+      );
+      if (streamHalfW > 0 && Math.abs(py - streamY) < streamHalfW + 16 && !onBridge) {
+        return false;
+      }
+      if (fires.some((f) => Math.hypot(px - f.x, py - f.y) < f.radius + 18)) return false;
+      if (objectives.some((obj) => Math.hypot(px - obj.x, py - obj.y) < obj.r + 18)) return false;
+      if (pickups.some((pk) => Math.hypot(px - pk.x, py - pk.y) < 20)) return false;
+      for (const o of obstacles) {
+        if (o.type === 'building') {
+          if (isInsideBuildingInterior(px, py, o)) continue;
+          if (Math.abs(px - o.x) < o.hw + 14 && Math.abs(py - o.y) < o.hd + 14) {
+            return false;
+          }
+          continue;
+        }
+        if (o.type === 'crate' || o.type === 'fence') {
+          const rot = o.rot ?? 0;
+          const cos = Math.cos(-rot);
+          const sin = Math.sin(-rot);
+          const dxW = px - o.x;
+          const dyW = py - o.y;
+          const lx = Math.abs(dxW * cos - dyW * sin);
+          const ly = Math.abs(dxW * sin + dyW * cos);
+          if (lx < o.hw + 14 && ly < o.hd + 14) return false;
+          continue;
+        }
+        if (o.type === 'vehicle') {
+          if (Math.abs(px - o.x) < o.hw + 14 && Math.abs(py - o.y) < o.hd + 14) return false;
+          continue;
+        }
+        if (Math.hypot(px - o.x, py - o.y) < o.r + 14) return false;
+      }
+      return true;
+    };
+
+    const pushPickupSafe = (
+      px: number,
+      py: number,
+      payload: Omit<Pickup, 'id' | 'x' | 'y'>,
+    ) => {
+      let fx = px;
+      let fy = py;
+      let placed = isPickupSpotValid(fx, fy);
+      if (!placed) {
+        const radii = [20, 34, 48, 64];
+        outer: for (const rad of radii) {
+          for (let a = 0; a < 8; a++) {
+            const ang = (a / 8) * Math.PI * 2;
+            const cx = px + Math.cos(ang) * rad;
+            const cy = py + Math.sin(ang) * rad;
+            if (isPickupSpotValid(cx, cy)) {
+              fx = cx;
+              fy = cy;
+              placed = true;
+              break outer;
+            }
+          }
+        }
+      }
+      if (placed) {
+        pickups.push({
+          id: nextPickupId++,
+          x: fx,
+          y: fy,
+          ...payload,
+        });
+      }
+    };
+
     const pushSupplyPickup = (
       px: number,
       py: number,
       entry: (typeof stageSupplies)[number],
     ) => {
       if (entry.kind === 'ammo') {
-        pickups.push({
-          id: nextPickupId++,
-          x: px,
-          y: py,
-          kind: 'ammo',
-          amount: entry.amount,
-        });
+        pushPickupSafe(px, py, { kind: 'ammo', amount: entry.amount });
       } else if (entry.kind === 'medkit') {
-        pickups.push({
-          id: nextPickupId++,
-          x: px,
-          y: py,
-          kind: 'medkit',
-          amount: entry.amount,
-          itemId: 'medkit',
-        });
+        pushPickupSafe(px, py, { kind: 'medkit', amount: entry.amount, itemId: 'medkit' });
       } else {
-        pickups.push({
-          id: nextPickupId++,
-          x: px,
-          y: py,
-          kind: 'item',
-          amount: entry.amount,
-          itemId: entry.itemId,
-        });
+        pushPickupSafe(px, py, { kind: 'item', amount: entry.amount, itemId: entry.itemId });
       }
     };
 
@@ -539,20 +756,14 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       const gearPool = config.stageIndex <= 2 ? earlyGearPool : lateGearPool;
       const gearOffset = (config.stageIndex + idx) % gearPool.length;
       const gearItemId = gearPool[gearOffset];
-      pickups.push({
-        id: nextPickupId++,
-        x: b.x + b.hw * 0.25,
-        y: b.y + b.hd * 0.18,
+      pushPickupSafe(b.x + b.hw * 0.25, b.y + b.hd * 0.18, {
         kind: 'item',
         itemId: gearItemId,
         amount: 1,
       });
     }
     if (idx === 0) {
-      pickups.push({
-        id: nextPickupId++,
-        x: b.x - (b.hw + 32),
-        y: b.y,
+      pushPickupSafe(b.x - (b.hw + 32), b.y, {
         kind: 'item',
         itemId: 'energetico',
         amount: 1,
@@ -562,14 +773,15 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     if (idx === 1 || idx === 2 || idx === 3) {
       const weaponId =
         idx === 1 ? 'escopeta_tatica' : idx === 2 ? 'sniper_tatica' : 'rifle_assalto';
-      pickups.push({
-        id: nextPickupId++,
-        x: b.x + (idx % 2 ? -1 : 1) * (b.hw + 42),
-        y: b.y + (idx % 2 ? 1 : -1) * (b.hd + 42),
-        kind: 'weapon',
-        amount: 1,
-        weaponId,
-      });
+      pushPickupSafe(
+        b.x + (idx % 2 ? -1 : 1) * (b.hw + 42),
+        b.y + (idx % 2 ? 1 : -1) * (b.hd + 42),
+        {
+          kind: 'weapon',
+          amount: 1,
+          weaponId,
+        },
+      );
     }
 
     clutter.push({
@@ -718,6 +930,13 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     if (buildings.some((b) => Math.abs(spec.x - b.x) < b.hw + 45 && Math.abs(spec.y - b.y) < b.hd + 45)) {
       continue;
     }
+    if (
+      bridges.some((br) => Math.abs(spec.x - br.x) < br.hw + 36 && Math.abs(spec.y - br.y) < br.hd + 36) ||
+      (streamHalfW > 0 && Math.abs(spec.y - streamY) < streamHalfW + 32) ||
+      (railHalfW > 0 && Math.abs(spec.x - railX) < railHalfW + 24)
+    ) {
+      continue;
+    }
     const len =
       spec.variant === 'tank'
         ? 46
@@ -821,7 +1040,12 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
           ];
 
   for (const [bx, by, explosive] of barrelSpots) {
-    if (buildings.some((b) => Math.abs(bx - b.x) < b.hw + 20 && Math.abs(by - b.y) < b.hd + 20)) {
+    if (
+      buildings.some((b) => Math.abs(bx - b.x) < b.hw + 20 && Math.abs(by - b.y) < b.hd + 20) ||
+      bridges.some((br) => Math.abs(bx - br.x) < br.hw + 18 && Math.abs(by - br.y) < br.hd + 18) ||
+      (streamHalfW > 0 && Math.abs(by - streamY) < streamHalfW + 18) ||
+      vehicles.some((v) => Math.abs(bx - v.x) < v.hw + 14 && Math.abs(by - v.y) < v.hd + 14)
+    ) {
       continue;
     }
     const barrel: BarrelObstacle = {
@@ -885,7 +1109,7 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
     fires.push(
       { x: 440, y: 2740, z: 4, radius: 16, seed: 12 },
       { x: 960, y: 2140, z: 4, radius: 18, seed: 47 },
-      { x: 1580, y: 1160, z: 4, radius: 20, seed: 89 },
+      { x: 1380, y: 1180, z: 4, radius: 20, seed: 89 },
       { x: 2360, y: 2420, z: 4, radius: 18, seed: 131 },
       { x: 2580, y: 580, z: 4, radius: 18, seed: 177 },
     );
@@ -1182,12 +1406,13 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       continue;
     }
     const blocked = obstacles.some((o) => {
-      if (o.type === 'building' || o.type === 'crate' || o.type === 'vehicle') {
+      if (o.type === 'building' || o.type === 'vehicle') {
         return Math.abs(x - o.x) < o.hw + 26 && Math.abs(y - o.y) < o.hd + 26;
       }
-      if (o.type === 'fence') {
-        const cos = Math.cos(-o.rot);
-        const sin = Math.sin(-o.rot);
+      if (o.type === 'crate' || o.type === 'fence') {
+        const rot = o.rot ?? 0;
+        const cos = Math.cos(-rot);
+        const sin = Math.sin(-rot);
         const dxW = x - o.x;
         const dyW = y - o.y;
         const lx = Math.abs(dxW * cos - dyW * sin);
@@ -1260,8 +1485,18 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       let sy = post.y;
       const isSpotClear = (px: number, py: number) =>
         !obstacles.some((o) => {
-          if (o.type === 'building' || o.type === 'crate' || o.type === 'vehicle' || o.type === 'fence') {
+          if (o.type === 'building' || o.type === 'vehicle') {
             return Math.abs(px - o.x) < o.hw + 22 && Math.abs(py - o.y) < o.hd + 22;
+          }
+          if (o.type === 'crate' || o.type === 'fence') {
+            const rot = o.rot ?? 0;
+            const cos = Math.cos(-rot);
+            const sin = Math.sin(-rot);
+            const dxW = px - o.x;
+            const dyW = py - o.y;
+            const lx = Math.abs(dxW * cos - dyW * sin);
+            const ly = Math.abs(dxW * sin + dyW * cos);
+            return lx < o.hw + 22 && ly < o.hd + 22;
           }
           return Math.hypot(px - o.x, py - o.y) < o.r + 22;
         });
@@ -1391,12 +1626,13 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       if (o.type === 'building') {
         return Math.abs(x - o.x) < o.hw + r + 38 && Math.abs(y - o.y) < o.hd + r + 48;
       }
-      if (o.type === 'crate' || o.type === 'vehicle') {
+      if (o.type === 'vehicle') {
         return Math.abs(x - o.x) < o.hw + r + 34 && Math.abs(y - o.y) < o.hd + r + 34;
       }
-      if (o.type === 'fence') {
-        const cos = Math.cos(-o.rot);
-        const sin = Math.sin(-o.rot);
+      if (o.type === 'crate' || o.type === 'fence') {
+        const rot = o.rot ?? 0;
+        const cos = Math.cos(-rot);
+        const sin = Math.sin(-rot);
         const dxW = x - o.x;
         const dyW = y - o.y;
         const lx = Math.abs(dxW * cos - dyW * sin);

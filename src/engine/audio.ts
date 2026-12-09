@@ -353,22 +353,42 @@ export class AudioEngine {
       maxBusVoices: 2,
     });
 
-    // Brass shell casing every 4th shot or on shotgun pump
+    // Mechanical pump/bolt follow-through & brass shell casing
+    if (weaponId === 'escopeta_tatica') {
+      this.pool.play(this.bank.reload.boltRack.next(), {
+        bus: 'sfx',
+        gain: 0.36,
+        rate: 0.9 + Math.random() * 0.08,
+        when: this.ctx.currentTime + 0.21,
+        priority: 30,
+        tag: 'pump_cycle',
+      });
+    } else if (weaponId === 'sniper_tatica') {
+      this.pool.play(this.bank.reload.boltRack.next(), {
+        bus: 'sfx',
+        gain: 0.38,
+        rate: 0.84 + Math.random() * 0.06,
+        when: this.ctx.currentTime + 0.36,
+        priority: 30,
+        tag: 'bolt_cycle',
+      });
+    }
+
     this.shotsSinceCasing++;
     const casingEvery =
       weaponId === 'escopeta_tatica' || weaponId === 'sniper_tatica'
         ? 1
         : weaponId === 'rifle_assalto'
-          ? 5
+          ? 4
           : 3;
     if (this.shotsSinceCasing >= casingEvery) {
       this.shotsSinceCasing = 0;
       const casingBuf = this.bank.casings.next();
       const casingDelay =
-        weaponId === 'sniper_tatica' ? 0.38 : weaponId === 'escopeta_tatica' ? 0.24 : 0.14;
+        weaponId === 'sniper_tatica' ? 0.48 : weaponId === 'escopeta_tatica' ? 0.32 : 0.14;
       this.pool.play(casingBuf, {
         bus: 'sfx',
-        gain: 0.34,
+        gain: 0.36,
         rate: 0.94 + Math.random() * 0.12,
         when: this.ctx.currentTime + casingDelay,
         priority: 15,
@@ -396,12 +416,12 @@ export class AudioEngine {
 
     const now = this.ctx.currentTime;
     const dur = Math.max(0.6, durationSec);
-    const scheduleBeat = (buf: AudioBuffer, offsetFrac: number, gain: number) => {
+    const scheduleBeat = (buf: AudioBuffer, offsetFrac: number, gain: number, baseRate = 1.0) => {
       if (!this.pool) return;
       const handle = this.pool.play(buf, {
         bus: 'sfx',
         gain,
-        rate: 0.97 + Math.random() * 0.06,
+        rate: baseRate * (0.97 + Math.random() * 0.06),
         when: now + dur * offsetFrac,
         priority: 65,
         tag: 'reload_beat',
@@ -410,22 +430,26 @@ export class AudioEngine {
     };
 
     if (weaponId === 'escopeta_tatica') {
-      scheduleBeat(this.bank.reload.clothSwish.next(), 0.04, 0.36);
-      scheduleBeat(this.bank.reload.magOut.next(), 0.14, 0.45);
-      scheduleBeat(this.bank.reload.shellInsert.next(), 0.32, 0.48);
-      scheduleBeat(this.bank.reload.shellInsert.next(), 0.54, 0.5);
-      scheduleBeat(this.bank.reload.boltRack.next(), 0.78, 0.62);
+      scheduleBeat(this.bank.reload.clothSwish.next(), 0.03, 0.42, 0.95);
+      scheduleBeat(this.bank.reload.shellInsert.next(), 0.16, 0.62, 0.94);
+      scheduleBeat(this.bank.reload.shellInsert.next(), 0.35, 0.64, 1.0);
+      scheduleBeat(this.bank.reload.shellInsert.next(), 0.54, 0.66, 1.05);
+      scheduleBeat(this.bank.reload.boltRack.next(), 0.77, 0.72, 0.86);
     } else if (weaponId === 'sniper_tatica') {
-      scheduleBeat(this.bank.reload.clothSwish.next(), 0.03, 0.35);
-      scheduleBeat(this.bank.reload.boltRack.next(), 0.1, 0.52);
-      scheduleBeat(this.bank.reload.magOut.next(), 0.28, 0.55);
-      scheduleBeat(this.bank.reload.magIn.next(), 0.56, 0.62);
-      scheduleBeat(this.bank.reload.boltRack.next(), 0.82, 0.68);
+      scheduleBeat(this.bank.reload.clothSwish.next(), 0.02, 0.42, 0.9);
+      scheduleBeat(this.bank.reload.boltRack.next(), 0.09, 0.58, 0.82);
+      scheduleBeat(this.bank.reload.magOut.next(), 0.28, 0.64, 0.86);
+      scheduleBeat(this.bank.reload.magIn.next(), 0.54, 0.7, 0.88);
+      scheduleBeat(this.bank.reload.boltRack.next(), 0.8, 0.74, 0.88);
+    } else if (weaponId === 'pistola_k9') {
+      scheduleBeat(this.bank.reload.magOut.next(), 0.08, 0.62, 1.18);
+      scheduleBeat(this.bank.reload.magIn.next(), 0.46, 0.68, 1.15);
+      scheduleBeat(this.bank.reload.boltRack.next(), 0.78, 0.7, 1.24);
     } else {
-      scheduleBeat(this.bank.reload.clothSwish.next(), 0.02, 0.35);
-      scheduleBeat(this.bank.reload.magOut.next(), 0.1, 0.52);
-      scheduleBeat(this.bank.reload.magIn.next(), 0.48, 0.58);
-      scheduleBeat(this.bank.reload.boltRack.next(), 0.76, 0.62);
+      scheduleBeat(this.bank.reload.clothSwish.next(), 0.02, 0.42, 1.0);
+      scheduleBeat(this.bank.reload.magOut.next(), 0.11, 0.64, 0.98);
+      scheduleBeat(this.bank.reload.magIn.next(), 0.47, 0.7, 1.0);
+      scheduleBeat(this.bank.reload.boltRack.next(), 0.76, 0.74, 1.02);
     }
   }
 

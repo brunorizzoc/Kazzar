@@ -13,6 +13,7 @@ let game: KazzarGame;
 const ui = new GameUiController({
   onSkipIntro: () => game.skipIntro(),
   onPrimaryMenuAction: () => game.startOrResume(),
+  onStartTutorial: () => game.startTutorial(),
   onStartNewCampaign: () => game.startNewCampaign(),
   onRestartRun: () => game.startNewRun(),
   onSelectStage: (levelId) => game.startFromStage(levelId, true),

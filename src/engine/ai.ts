@@ -66,12 +66,11 @@ export function isWalkPointBlocked(
         return true;
       }
     } else {
+      const railInset = 4.0;
       for (const br of world.bridges) {
-        if (Math.abs(x - br.x) <= br.hw + 8 && Math.abs(y - br.y) <= br.hd) {
-          if (Math.abs(y - world.streamY) < world.streamHalfW - 4) {
-            if (x < br.x - br.hw + r + 2 || x > br.x + br.hw - r - 2) {
-              return true;
-            }
+        if (Math.abs(x - br.x) <= br.hw + 8 && Math.abs(y - br.y) <= br.hd - 6) {
+          if (x < br.x - br.hw + railInset + r || x > br.x + br.hw - railInset - r) {
+            return true;
           }
         }
       }
@@ -262,7 +261,11 @@ export class NavField {
               blocked = true;
             }
           } else if (o.type === 'crate' || o.type === 'vehicle') {
-            if (Math.abs(wx - o.x) < o.hw + 9 && Math.abs(wy - o.y) < o.hd + 9) {
+            if (o.type === 'crate' && o.rot && Math.abs(o.rot) > 0.0001) {
+              if (isInsideOrientedRect(wx, wy, o.x, o.y, o.hw, o.hd, o.rot, 9)) {
+                blocked = true;
+              }
+            } else if (Math.abs(wx - o.x) < o.hw + 9 && Math.abs(wy - o.y) < o.hd + 9) {
               blocked = true;
             }
           } else if (o.type === 'barrel') {
@@ -587,6 +590,11 @@ export function computeEnemySteering(
       speed: 0,
       shouldFire: false,
     };
+  }
+
+  if (e.speed <= 0) {
+    e.losClear = false;
+    return { moveAngle: e.ang, aimAngle: e.ang, speed: 0, shouldFire: false };
   }
 
   // Alert check + local squad propagation (reduced radius when player is stealthed in cornfields)

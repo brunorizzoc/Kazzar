@@ -136,8 +136,15 @@ export class OperatorShowcaseRenderer {
   }
 
   private updateCameraFraming(): void {
-    this.camera.position.set(0, 1.15, 3.2);
-    this.camera.lookAt(0, 0.92, 0);
+    const aspect = Math.max(0.55, this.camera.aspect || 1);
+    const halfFovRad = THREE.MathUtils.degToRad(this.camera.fov * 0.5);
+    const halfHeightNeeded = 1.18;
+    const halfWidthNeeded = 0.68;
+    const distV = halfHeightNeeded / Math.tan(halfFovRad);
+    const distH = halfWidthNeeded / (Math.tan(halfFovRad) * aspect);
+    const dist = Math.max(3.65, distV, distH);
+    this.camera.position.set(0, 1.06, dist);
+    this.camera.lookAt(0, 0.98, 0);
   }
 
   private rebuildOperator(): void {

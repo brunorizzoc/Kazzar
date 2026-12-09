@@ -280,11 +280,14 @@ export function resolveObstacleCollisions(
         entity.y = distFromStream >= 0 ? streamY + limit : streamY - limit;
       }
     } else {
-      // Prevent walking off the left/right edges of the bridge into the water
+      // Prevent clipping through bridge concrete guardrails along the entire deck length
+      const railInset = 4.0;
       for (const br of bridges) {
-        if (Math.abs(entity.x - br.x) <= br.hw + 8 && Math.abs(entity.y - br.y) <= br.hd) {
-          if (Math.abs(entity.y - streamY) < streamHalfW - 4) {
-            entity.x = Math.max(br.x - br.hw + er, Math.min(br.x + br.hw - er, entity.x));
+        if (Math.abs(entity.x - br.x) <= br.hw + 8 && Math.abs(entity.y - br.y) <= br.hd - 6) {
+          const minX = br.x - br.hw + railInset + er;
+          const maxX = br.x + br.hw - railInset - er;
+          if (minX <= maxX) {
+            entity.x = Math.max(minX, Math.min(maxX, entity.x));
           }
         }
       }

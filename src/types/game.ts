@@ -33,6 +33,8 @@ export interface PlayerState {
   muzzleFlash: number;
   phase: number;
   moving: boolean;
+  moveForwardDot?: number;
+  moveStrafeDot?: number;
   grenades: number;
   grenadeCooldown: number;
   inventory: InventoryState;
@@ -399,11 +401,12 @@ export interface LevelConfig {
   enemyScaleMult?: number;
   weather?: WeatherKind;
   loadout: LoadoutPreset;
-  layoutType?: 'perimeter' | 'industrial' | 'hydro_plant' | 'canyon_coast' | 'urban_harbor' | string;
+  layoutType?: 'perimeter' | 'industrial' | 'hydro_plant' | 'canyon_coast' | 'urban_harbor' | 'tutorial' | string;
   stageIndex: number;
   nextLevelId?: string;
   interludeLoreId?: string;
   epilogueLoreId?: string;
+  isTutorial?: boolean;
   hasBoss?: boolean;
   bossSpawnKillCount?: number;
   bossConfig?: BossConfig;
@@ -498,6 +501,7 @@ export interface CampaignProgressSnapshot {
   currentLevelName: string;
   unlockedLevelIds: string[];
   completedLevelIds: string[];
+  tutorialCompleted: boolean;
   hasSavedProgress: boolean;
   updatedAt: string;
 }
@@ -593,6 +597,8 @@ export interface HudSnapshot {
     effectLabel?: string;
   }>;
   suppressEndScreen?: boolean;
+  isTutorial?: boolean;
+  tutorialStep?: number;
   campaign: CampaignProgressSnapshot;
 }
 

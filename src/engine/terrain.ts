@@ -197,10 +197,16 @@ export function getBridgeDeckWorldZ(
   for (let i = 0; i < world.bridges.length; i++) {
     const br = world.bridges[i];
     if (Math.abs(x - br.x) <= br.hw && Math.abs(y - br.y) <= br.hd) {
-      if (!world.hasRelief) return 3.6;
+      const distEnd = br.hd - Math.abs(y - br.y);
+      const rampT = Math.max(0, Math.min(1, distEnd / 18));
+      const baseTerrain = getTerrainHeight(world, x, y);
+      if (!world.hasRelief) {
+        return 3.6 * rampT;
+      }
       const northBank = getTerrainHeight(world, br.x, br.y - br.hd - 10);
       const southBank = getTerrainHeight(world, br.x, br.y + br.hd + 10);
-      return Math.max(northBank, southBank) + 3.6;
+      const flatDeck = Math.max(northBank, southBank) + 3.6;
+      return baseTerrain + (flatDeck - baseTerrain) * rampT;
     }
   }
   return null;
@@ -226,8 +232,8 @@ export function getGroundWorldZ(
 }
 
 /**
- * Computes highest horizontal support surface offset above getTerrainHeight(world, x, y)
- * that an entity at relative elevation `currentRelZ` can stand on (bridges, crates, vehicles, intact barrels, building roofs).
+ * Computes highest horizontal support surface offset above getGroundWorldZ(world, x, y)
+ * that an entity at relative elevation `currentRelZ` can stand on (crates, vehicles, intact barrels, building roofs).
  */
 export function getWalkableSupportOffsetZ(
   world: WorldData | null | undefined,
@@ -240,13 +246,7 @@ export function getWalkableSupportOffsetZ(
 
   let support = 0;
   const terrainZ = getTerrainHeight(world, x, y);
-
-  // Bridge deck over stream / canyon gorge
-  const bridgeZ = getBridgeDeckWorldZ(world, x, y);
-  if (bridgeZ !== null) {
-    const bridgeOffset = Math.max(0, bridgeZ - terrainZ);
-    if (bridgeOffset > support) support = bridgeOffset;
-  }
+  const baseGroundZ = getGroundWorldZ(world, x, y);
 
   const footMargin = entityRadius * 0.45;
   const obs = world.obstacles;
@@ -271,36 +271,39 @@ export function getWalkableSupportOffsetZ(
         inside = Math.abs(x - o.x) <= o.hw + footMargin && Math.abs(y - o.y) <= o.hd + footMargin;
       }
 
-      if (inside && currentRelZ >= o.h - 9 && o.h > support) {
-        support = o.h;
+      const relTop = Math.max(0, terrainZ + o.h - baseGroundZ);
+      if (inside && currentRelZ >= relTop - 9 && relTop > support) {
+        support = relTop;
       }
     } else if (o.type === 'vehicle') {
       if (o.destroyed) continue;
+      const relTop = Math.max(0, terrainZ + o.h - baseGroundZ);
       if (
         Math.abs(x - o.x) <= o.hw + footMargin &&
         Math.abs(y - o.y) <= o.hd + footMargin &&
-        currentRelZ >= o.h - 9 &&
-        o.h > support
+        currentRelZ >= relTop - 9 &&
+        relTop > support
       ) {
-        support = o.h;
+        support = relTop;
       }
     } else if (o.type === 'barrel') {
       if (o.destroyed) continue;
       const dx = x - o.x;
       const dy = y - o.y;
       const rad = o.r + footMargin;
-      if (dx * dx + dy * dy <= rad * rad && currentRelZ >= o.h - 8 && o.h > support) {
-        support = o.h;
+      const relTop = Math.max(0, terrainZ + o.h - baseGroundZ);
+      if (dx * dx + dy * dy <= rad * rad && currentRelZ >= relTop - 8 && relTop > support) {
+        support = relTop;
       }
     } else if (o.type === 'building') {
       const roofOverhang = 6;
       const inside =
         Math.abs(x - o.x) <= o.hw - 2 &&
         Math.abs(y - o.y) <= o.hd - 2;
-      const roofTop = o.h + 5.5;
+      const roofTop = Math.max(0, terrainZ + o.h + 5.5 - baseGroundZ);
       if (inside) {
-        // When inside the building, do NOT snap to roof top unless already standing on the roof (currentRelZ >= o.h)
-        if (currentRelZ >= o.h && roofTop > support) {
+        // When inside the building, do NOT snap to roof top unless already standing on the roof
+        if (currentRelZ >= roofTop - 6 && roofTop > support) {
           support = roofTop;
         }
       } else if (

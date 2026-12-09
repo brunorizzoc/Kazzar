@@ -279,37 +279,43 @@
 
     <!-- Intro Screen -->
     <section id="intro-screen" class="overlay overlay--intro" aria-label="Introdução">
+      <img
+        id="intro-backdrop-img"
+        class="intro-backdrop-img"
+        alt=""
+        aria-hidden="true"
+        referrerpolicy="no-referrer"
+      />
+      <div class="intro-vignette" aria-hidden="true"></div>
+      <div class="intro-embers" aria-hidden="true">
+        <span class="ember ember--1"></span>
+        <span class="ember ember--2"></span>
+        <span class="ember ember--3"></span>
+        <span class="ember ember--4"></span>
+        <span class="ember ember--5"></span>
+        <span class="ember ember--6"></span>
+      </div>
       <div class="intro-letterbox intro-letterbox--top" aria-hidden="true"></div>
       <div class="intro-letterbox intro-letterbox--bottom" aria-hidden="true"></div>
 
-      <div class="intro-stack">
-        <div class="intro-kicker">
-          <span>Setor 01</span>
-          <span aria-hidden="true">·</span>
-          <span>Zona Morta</span>
+      <div class="intro-stage">
+        <p class="intro-cold-open">
+          A quarentena não falhou por acidente.
+        </p>
+
+        <div class="intro-title-beat">
+          <span class="intro-kicker">QUARENTENA · ZONA MORTA</span>
+          <div class="intro-rule" aria-hidden="true"></div>
+          <h1 class="brand-title intro-brand">KAZZAR</h1>
+          <p class="intro-subtitle">Sobreviva aos setores infectados.</p>
         </div>
+      </div>
 
-        <div class="intro-rule" aria-hidden="true"></div>
-
-        <h1 class="brand-title intro-brand">KAZZAR</h1>
-
-        <div class="intro-story">
-          <p class="intro-line intro-line--1">
-            A quarentena rompeu. O perímetro foi tomado.
-          </p>
-          <p class="intro-line intro-line--2">
-            Neutralize as ameaças, vasculhe suprimentos e alcance a extração com vida.
-          </p>
-        </div>
-
-        <div class="intro-actions">
-          <div class="intro-progress-track" aria-hidden="true">
-            <div class="intro-progress-fill"></div>
-          </div>
-          <button id="btn-skip-intro" class="btn-secondary intro-skip-btn" type="button">
-            Entrar no setor
-          </button>
-        </div>
+      <div class="intro-skip-wrap">
+        <span class="intro-prompt">Clique ou pressione Espaço</span>
+        <button id="btn-skip-intro" class="intro-skip-btn" type="button">
+          Pular &rsaquo;
+        </button>
       </div>
     </section>
 
@@ -378,44 +384,111 @@
       </div>
     </section>
 
-    <!-- Cardless Left-Anchored Menu (Overlay directly over live world) -->
+    <!-- Atmospheric Vertical-Card Menu Showcase -->
     <aside id="left-menu" class="left-menu" aria-label="Menu do jogo" hidden>
+      <div class="menu-backdrop" aria-hidden="true">
+        <img
+          id="menu-backdrop-img"
+          class="menu-backdrop__img"
+          alt=""
+          referrerpolicy="no-referrer"
+        />
+        <div class="menu-backdrop__vignette"></div>
+        <div class="menu-embers">
+          <span class="ember ember--1"></span>
+          <span class="ember ember--2"></span>
+          <span class="ember ember--3"></span>
+          <span class="ember ember--4"></span>
+          <span class="ember ember--5"></span>
+          <span class="ember ember--6"></span>
+          <span class="ember ember--7"></span>
+        </div>
+      </div>
+
       <div class="left-menu__inner">
-        <header class="left-menu__header">
-          <h1 class="menu-title">KAZZAR</h1>
+        <header class="menu-topbar">
+          <div class="menu-topbar__brand">
+            <h1 class="menu-title">KAZZAR</h1>
+            <span id="menu-status-subtitle" class="menu-topbar__sub">SOBREVIVÊNCIA TÁTICA</span>
+          </div>
+          <div class="menu-topbar__actions">
+            <button id="btn-menu-restart" class="menu-top-btn" type="button" hidden>
+              Reiniciar setor
+            </button>
+            <button
+              id="btn-menu-newmode"
+              class="menu-top-btn menu-top-btn--muted"
+              type="button"
+              aria-disabled="true"
+              title="Modo em desenvolvimento — Em breve"
+            >
+              Novo Modo · Em Breve
+            </button>
+            <button id="btn-menu-header-back" class="menu-top-btn menu-top-btn--back" type="button" hidden>
+              VOLTAR &rsaquo;
+            </button>
+          </div>
         </header>
 
         <!-- Main Menu View -->
-        <div id="menu-view-main" class="menu-view">
-          <p id="menu-desc" class="lead lead--left">
-            Elimine todos os infectados do setor e alcance o ponto de extração. Procure munição perto das construções.
+        <div id="menu-view-main" class="menu-view menu-view--main">
+          <p id="menu-desc" class="menu-lead-line">
+            Elimine todos os infectados do setor e alcance o ponto de extração.
           </p>
 
-          <nav class="menu-nav" aria-label="Navegação principal">
-            <button id="btn-menu-newmode" class="menu-item menu-item--disabled menu-item--split" type="button" aria-disabled="true" title="Modo em desenvolvimento — Em breve">
-              <span>Novo Modo (em breve)</span>
-              <span class="menu-meta">Bloqueado</span>
+          <nav class="menu-cards-row" aria-label="Navegação principal">
+            <button id="btn-menu-primary" class="menu-card menu-card--primary" type="button">
+              <img id="menu-card-img-primary" class="menu-card__img" alt="Campanha Principal" referrerpolicy="no-referrer" />
+              <div class="menu-card__scrim" aria-hidden="true"></div>
+              <div class="menu-card__content">
+                <span id="menu-primary-sub" class="menu-card__meta">CAMPANHA</span>
+                <span id="menu-primary-label" class="menu-card__title">INICIAR</span>
+              </div>
             </button>
-            <button id="btn-menu-primary" class="menu-item menu-item--primary" type="button">
-              Iniciar Campanha
+
+            <button id="btn-menu-tutorial" class="menu-card menu-card--tutorial" type="button">
+              <img id="menu-card-img-tutorial" class="menu-card__img" alt="Tutorial Tático" referrerpolicy="no-referrer" />
+              <div class="menu-card__scrim" aria-hidden="true"></div>
+              <div class="menu-card__content">
+                <span id="menu-tutorial-badge" class="menu-card__meta">RECOMENDADO</span>
+                <span class="menu-card__title">TUTORIAL</span>
+              </div>
             </button>
-            <button id="btn-menu-restart" class="menu-item" type="button" hidden>
-              Reiniciar setor
+
+            <button id="btn-menu-campaign" class="menu-card" type="button">
+              <img id="menu-card-img-campaign" class="menu-card__img" alt="Capítulos da Campanha" referrerpolicy="no-referrer" />
+              <div class="menu-card__scrim" aria-hidden="true"></div>
+              <div class="menu-card__content">
+                <span id="menu-campaign-badge" class="menu-card__meta tabular">1/5 FASES</span>
+                <span class="menu-card__title">CAPÍTULOS</span>
+              </div>
             </button>
-            <button id="btn-menu-campaign" class="menu-item menu-item--split" type="button">
-              <span>Nova Campanha Linear</span>
-              <span id="menu-campaign-badge" class="menu-meta">1/5 Fases</span>
+
+            <button id="btn-menu-arsenal" class="menu-card" type="button">
+              <img id="menu-card-img-arsenal" class="menu-card__img" alt="Arsenal de Armas" referrerpolicy="no-referrer" />
+              <div class="menu-card__scrim" aria-hidden="true"></div>
+              <div class="menu-card__content">
+                <span id="menu-arsenal-badge" class="menu-card__meta">PISTOLA K-9</span>
+                <span class="menu-card__title">ARSENAL</span>
+              </div>
             </button>
-            <button id="btn-menu-arsenal" class="menu-item menu-item--split" type="button">
-              <span>Arsenal e Armas</span>
-              <span id="menu-arsenal-badge" class="menu-meta">Pistola K-9</span>
-            </button>
-            <button id="btn-menu-settings" class="menu-item" type="button">
-              Configurações
+
+            <button id="btn-menu-settings" class="menu-card" type="button">
+              <img id="menu-card-img-settings" class="menu-card__img" alt="Configurações e Controles" referrerpolicy="no-referrer" />
+              <div class="menu-card__scrim" aria-hidden="true"></div>
+              <div class="menu-card__content">
+                <span class="menu-card__meta">OPÇÕES · CONTROLES</span>
+                <span class="menu-card__title">CONFIGURAÇÕES</span>
+              </div>
             </button>
           </nav>
 
-          <div class="controls-note controls-note--left">
+          <section class="story-progress" aria-label="Progresso da Campanha">
+            <h2 class="story-progress__title">PROGRESSO DA CAMPANHA</h2>
+            <div id="menu-story-progress" class="story-progress__track"></div>
+          </section>
+
+          <div class="controls-note">
             WASD mover · Shift correr · Espaço pular · C agachar · F interagir/baús · Tab mochila · 0 Visão 1ª/3ª pessoa · Mouse mirar/atirar · Botão Dir. mira sniper · G granada · L lanterna · Q/E girar mapa · R recarregar · 1-4 armas · M som · ESC menu
           </div>
         </div>

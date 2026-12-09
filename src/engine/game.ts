@@ -137,6 +137,10 @@ export class KazzarGame {
   private staminaBoostTimer = 0;
   private adrenalineTimer = 0;
   private lastBackpackFullNotify = 0;
+  private tutorialStep: 1 | 2 | 3 | 4 = 1;
+  private lastTutorialWarnTime = 0;
+  private tutorialClearTimer = 0;
+  private lastHazardToastTime = 0;
   private lastSnapshot: HudSnapshot | null = null;
   private onShowLore?: (
     loreId: string,
@@ -228,6 +232,10 @@ export class KazzarGame {
       window.clearTimeout(this.bossClearTimer);
       this.bossClearTimer = 0;
     }
+    if (this.tutorialClearTimer) {
+      window.clearTimeout(this.tutorialClearTimer);
+      this.tutorialClearTimer = 0;
+    }
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('orientationchange', this.handleOrientationChange);
     window.removeEventListener('pointerdown', this.handleFirstGestureUnlock);
@@ -255,6 +263,10 @@ export class KazzarGame {
     if (this.bossClearTimer) {
       window.clearTimeout(this.bossClearTimer);
       this.bossClearTimer = 0;
+    }
+    if (this.tutorialClearTimer) {
+      window.clearTimeout(this.tutorialClearTimer);
+      this.tutorialClearTimer = 0;
     }
     this.sectorTransitioning = false;
     this.suppressEndScreen = false;
@@ -294,7 +306,27 @@ export class KazzarGame {
     this.startCampaign(true);
   }
 
+  public startTutorial(): void {
+    this.audio.unlock();
+    this.audio.play('ui');
+    if (!this.campaignSave.tutorialCompleted) {
+      this.campaignSave = saveCampaignSave({
+        ...this.campaignSave,
+        tutorialCompleted: true,
+      });
+    }
+    this.launchSector('tutorial', false);
+    this.onNotify?.('Tutorial (1/3): Aproxime-se da cerca e pule com [Espaço]!');
+  }
+
   public startNewRun(): void {
+    if (
+      this.level.isTutorial &&
+      (this.state === 'PAUSED' || this.state === 'GAMEOVER' || this.state === 'VICTORY')
+    ) {
+      this.startTutorial();
+      return;
+    }
     if (this.state === 'GAMEOVER') {
       this.startFromStage(this.level.id, true);
       return;
@@ -553,14 +585,20 @@ export class KazzarGame {
       this.stats = this.createEmptyStats();
     }
 
-    const unlocked = new Set(this.campaignSave.unlockedLevelIds);
-    unlocked.add(this.level.id);
-    this.campaignSave = saveCampaignSave({
-      ...this.campaignSave,
-      currentLevelId: this.level.id,
-      unlockedLevelIds: Array.from(unlocked),
-      carryover: this.createCarryoverSnapshot(this.level.id, this.player.hp, this.player.grenades),
-    });
+    if (this.level.isTutorial) {
+      this.player.grenades = 6;
+    }
+
+    if (!this.level.isTutorial) {
+      const unlocked = new Set(this.campaignSave.unlockedLevelIds);
+      unlocked.add(this.level.id);
+      this.campaignSave = saveCampaignSave({
+        ...this.campaignSave,
+        currentLevelId: this.level.id,
+        unlockedLevelIds: Array.from(unlocked),
+        carryover: this.createCarryoverSnapshot(this.level.id, this.player.hp, this.player.grenades),
+      });
+    }
 
     this.bullets = [];
     this.grenades = [];
@@ -572,7 +610,7 @@ export class KazzarGame {
     this.killStreakTimer = 0;
     this.inLowHpState = false;
     this.touchAimHoldTimer = 0;
-    this.enemiesTotal = this.world.enemies.length;
+    this.enemiesTotal = this.level.isTutorial ? 2 : this.world.enemies.length;
     this.kills = 0;
     this.elapsedSeconds = 0;
     this.shake = 0;
@@ -587,6 +625,13 @@ export class KazzarGame {
       window.clearTimeout(this.bossClearTimer);
       this.bossClearTimer = 0;
     }
+    if (this.tutorialClearTimer) {
+      window.clearTimeout(this.tutorialClearTimer);
+      this.tutorialClearTimer = 0;
+    }
+    this.tutorialStep = 1;
+    this.lastTutorialWarnTime = 0;
+    this.lastHazardToastTime = 0;
     this.commonEnemiesKilledInSector = 0;
     this.bossSpawned = false;
     this.activeBoss = null;
@@ -1264,8 +1309,25 @@ export class KazzarGame {
     this.audio.play('ui');
   }
 
+  private notifyHazardWarning(msg: string): void {
+    if (this.elapsedSeconds - this.lastHazardToastTime >= 2.4) {
+      this.lastHazardToastTime = this.elapsedSeconds;
+      this.onNotify?.(msg);
+    }
+  }
+
   private throwGrenade(): void {
     if (this.state !== 'PLAYING') return;
+    if (this.level.isTutorial) {
+      if (this.tutorialStep === 1) {
+        this.onNotify?.('Etapa 1/3: Pule a cerca primeiro usando [Espaço]!');
+        return;
+      }
+      if (this.tutorialStep === 3) {
+        this.onNotify?.('Treino de Tiro: elimine o último inimigo ATIRANDO (clique para disparar)!');
+        return;
+      }
+    }
     const p = this.player;
     if (p.grenades <= 0 || p.grenadeCooldown > 0) return;
 
@@ -1481,9 +1543,9 @@ export class KazzarGame {
       return;
     }
 
-    // 3. Search nearby crate for supplies (using BALANCE_CONFIG loot table)
+    // 3. Search nearby loot crate for supplies (skip decorative/structural props marked isLootCrate === false)
     for (const o of this.world.obstacles) {
-      if (o.type !== 'crate') continue;
+      if (o.type !== 'crate' || o.isLootCrate === false) continue;
       const key = `${Math.round(o.x)}_${Math.round(o.y)}`;
       if (this.searchedCrates.has(key)) continue;
       if (Math.hypot(p.x - o.x, p.y - o.y) < Math.max(o.hw, o.hd) + 34) {
@@ -1503,14 +1565,17 @@ export class KazzarGame {
           if (added > 0) {
             this.onNotify?.(`+${def.name} encontrado e guardado na mochila!`);
           } else {
-            this.world.pickups.push({
-              id: this.nextPickupId++,
-              x: o.x,
-              y: o.y,
-              kind: outcome === 'medkit' ? 'medkit' : 'item',
-              itemId: outcome,
-              amount: 1,
-            });
+            const angToPlayer = Math.atan2(p.y - o.y, p.x - o.x);
+            const dropRadius = Math.max(o.hw, o.hd) + 18;
+            this.dropPickupSafe(
+              o.x + Math.cos(angToPlayer) * dropRadius,
+              o.y + Math.sin(angToPlayer) * dropRadius,
+              {
+                kind: outcome === 'medkit' ? 'medkit' : 'item',
+                itemId: outcome,
+                amount: 1,
+              },
+            );
             this.onNotify?.(`Mochila cheia — ${def.name} deixado no chão.`);
           }
         }
@@ -1584,13 +1649,13 @@ export class KazzarGame {
 
     if (this.state === 'INTRO') {
       this.introElapsed += dt;
-      const t = Math.min(1, this.introElapsed / 5.4);
+      const t = Math.min(1, this.introElapsed / 6.2);
       const ease = t * t * (3 - 2 * t);
-      this.cameraX = 460 + ease * 1140 + Math.sin(timeSec * 0.45) * 38;
-      this.cameraY = 480 + ease * 820 + Math.cos(timeSec * 0.38) * 38;
-      this.targetCameraAngle = -0.45 + ease * 0.45;
-      this.targetZoom = 0.82 + ease * 0.24;
-      if (this.introElapsed >= 5.4) {
+      this.cameraX = 480 + ease * 1020 + Math.sin(timeSec * 0.4) * 32;
+      this.cameraY = 520 + ease * 740 + Math.cos(timeSec * 0.34) * 32;
+      this.targetCameraAngle = -0.52 + ease * 0.52;
+      this.targetZoom = 0.8 + ease * 0.25;
+      if (this.introElapsed >= 6.2) {
         this.enterMenu();
       }
     } else if (this.state === 'MENU') {
@@ -1791,6 +1856,9 @@ export class KazzarGame {
       }
       const len = Math.hypot(wx, wy);
       moveWorldAng = Math.atan2(wy, wx);
+      const relAng = this.normalizeAngleDiff(moveWorldAng, p.ang);
+      p.moveForwardDot = Math.cos(relAng);
+      p.moveStrafeDot = Math.sin(relAng);
       const canSprint = move.sprinting && p.stamina > 0 && !p.tired && !p.crouching;
       p.sprinting = canSprint;
       const frostMult = this.frostSlowTimer > 0 ? 0.68 : 1.0;
@@ -1811,6 +1879,9 @@ export class KazzarGame {
         this.stepTimer = canSprint ? 0.24 : p.crouching ? 0.44 : 0.33;
         this.audio.play('step');
       }
+    } else {
+      p.moveForwardDot = 0;
+      p.moveStrafeDot = 0;
     }
 
     if (!p.sprinting || !p.moving) {
@@ -1841,6 +1912,22 @@ export class KazzarGame {
       p.jumpVz = -18;
     }
     this.stats.distanceMeters += Math.hypot(p.x - prevX, p.y - prevY) * 0.05;
+
+    if (this.level.isTutorial) {
+      if (this.tutorialStep === 1 && p.x > 356) {
+        this.tutorialStep = 2;
+        this.audio.play('pick');
+        this.onNotify?.(
+          '✅ Etapa 1/3: Cerca pulada! Mire no inimigo à frente e aperte [G] para jogar uma granada.',
+        );
+        this.emitSnapshot();
+      }
+      if (this.tutorialStep === 2 && p.grenades <= 0 && this.grenades.length === 0) {
+        p.grenades = 3;
+        this.onNotify?.('Granadas reabastecidas (+3)! Mire no alvo e aperte [G].');
+        this.emitSnapshot();
+      }
+    }
 
     // Ambient smoke from damaged/wrecked vehicles and embers from fires
     if (this.settings.particles) {
@@ -1888,9 +1975,10 @@ export class KazzarGame {
     this.fireTickTimer = Math.max(0, this.fireTickTimer - dt);
     if (this.fireTickTimer <= 0 && p.jumpZ < 14) {
       for (const f of this.world.fires) {
-        if (Math.hypot(p.x - f.x, p.y - f.y) < f.radius * 1.05) {
-          this.fireTickTimer = 0.55;
-          this.damagePlayer(7, 4, 0.22, true);
+        if (Math.hypot(p.x - f.x, p.y - f.y) < f.radius * 0.9) {
+          this.fireTickTimer = 0.72;
+          this.damagePlayer(6, 4, 0.22, true);
+          this.notifyHazardWarning('🔥 Você está se queimando — afaste-se das chamas!');
           break;
         }
       }
@@ -2227,7 +2315,9 @@ export class KazzarGame {
     this.updateParticles(dt);
     this.updatePickups();
     this.updateInteractionPrompt();
-    this.updateExtraction(dt);
+    if (!this.level.isTutorial) {
+      this.updateExtraction(dt);
+    }
 
     this.shake *= 0.86;
     this.hurtTimer = Math.max(0, this.hurtTimer - dt);
@@ -2408,6 +2498,21 @@ export class KazzarGame {
           const localZ = b.z !== undefined ? b.z - enemyGroundZ : undefined;
           if (localZ !== undefined && (localZ < -4 || localZ > maxHitZ)) continue;
           if (e.hp > 0 && Math.hypot(e.x - b.x, e.y - b.y) < e.r + 4) {
+            if (this.level.isTutorial && this.tutorialStep < 3) {
+              b.life = 0;
+              const burstZ = b.z !== undefined ? Math.max(groundAtB + 6, b.z) : 16;
+              this.spawnBurst(b.x, b.y, burstZ, 5, '#ffd966', b.z !== undefined);
+              this.audio.play('tink', { spatial: { x: e.x, y: e.y, family: 'impact' } });
+              if (this.elapsedSeconds - this.lastTutorialWarnTime >= 2.0) {
+                this.lastTutorialWarnTime = this.elapsedSeconds;
+                this.onNotify?.(
+                  this.tutorialStep === 1
+                    ? 'Etapa 1/3: Pule a cerca primeiro com [Espaço]!'
+                    : 'Treino de Granada: aperte [G] para eliminar este inimigo com granada!',
+                );
+              }
+              break;
+            }
             const headMinZ = e.isBoss ? 42 : e.kind === 'tank' ? 33 : 25;
             const isHeadshot =
               b.headshotTargetId === e.id ||
@@ -2557,6 +2662,7 @@ export class KazzarGame {
       }
     }
     this.grenades = this.grenades.filter((g) => g.fuse > 0);
+    this.world.enemies = this.world.enemies.filter((e) => e.hp > 0);
   }
 
   private tryHitDestructible(bx: number, by: number, chipDmg: number): boolean {
@@ -2625,32 +2731,12 @@ export class KazzarGame {
     this.spawnBurst(obj.x, obj.y, 16, 14, '#df4b24');
     const nestRoll = Math.random();
     if (nestRoll < 0.45) {
-      this.world.pickups.push({
-        id: this.nextPickupId++,
-        x: obj.x,
-        y: obj.y,
-        kind: 'ammo',
-        amount: 20,
-      });
+      this.dropPickupSafe(obj.x, obj.y, { kind: 'ammo', amount: 20 });
     } else if (nestRoll < 0.8) {
       const rewardItem: BackpackItemId = Math.random() < 0.5 ? 'bandagem' : 'energetico';
-      this.world.pickups.push({
-        id: this.nextPickupId++,
-        x: obj.x,
-        y: obj.y,
-        kind: 'item',
-        itemId: rewardItem,
-        amount: 1,
-      });
+      this.dropPickupSafe(obj.x, obj.y, { kind: 'item', itemId: rewardItem, amount: 1 });
     } else {
-      this.world.pickups.push({
-        id: this.nextPickupId++,
-        x: obj.x,
-        y: obj.y,
-        kind: 'medkit',
-        itemId: 'medkit',
-        amount: 1,
-      });
+      this.dropPickupSafe(obj.x, obj.y, { kind: 'medkit', itemId: 'medkit', amount: 1 });
     }
     const done = this.world.objectives.filter((o) => o.completed).length;
     const total = this.world.objectives.length;
@@ -2716,6 +2802,7 @@ export class KazzarGame {
         ) {
           this.acidTickTimer = 0.45;
           this.damagePlayer(6, 3, 0.16);
+          this.notifyHazardWarning('☢ Poça tóxica — saia da área verde!');
         }
       }
     }
@@ -2866,25 +2953,79 @@ export class KazzarGame {
       }
     }
 
-    if (Math.random() < BALANCE_CONFIG.enemyAmmoDropChance) {
-      this.world.pickups.push({
-        id: this.nextPickupId++,
-        x: ex,
-        y: ey,
-        kind: 'ammo',
-        amount: BALANCE_CONFIG.enemyAmmoDropAmount,
-      });
-    }
-    if (Math.random() < BALANCE_CONFIG.enemySupplyDropChance) {
-      const dropItemId = rollEnemySupplyDrop(this.level.stageIndex);
-      this.world.pickups.push({
-        id: this.nextPickupId++,
-        x: ex + rnd(-14, 14),
-        y: ey + rnd(-14, 14),
-        kind: 'item',
-        itemId: dropItemId,
-        amount: 1,
-      });
+    if (!this.level.isTutorial) {
+      if (Math.random() < BALANCE_CONFIG.enemyAmmoDropChance) {
+        this.dropPickupSafe(ex, ey, {
+          kind: 'ammo',
+          amount: BALANCE_CONFIG.enemyAmmoDropAmount,
+        });
+      }
+      if (Math.random() < BALANCE_CONFIG.enemySupplyDropChance) {
+        const dropItemId = rollEnemySupplyDrop(this.level.stageIndex);
+        this.dropPickupSafe(ex + rnd(-16, 16), ey + rnd(-16, 16), {
+          kind: 'item',
+          itemId: dropItemId,
+          amount: 1,
+        });
+      }
+    } else {
+      if (this.tutorialStep === 2) {
+        this.tutorialStep = 3;
+        this.audio.play('pick_med');
+        this.onNotify?.(
+          '✅ Etapa 2/3: Alvo destruído com granada! Agora elimine o último inimigo ATIRANDO!',
+        );
+        const def = ENEMY_DEFS.shambler;
+        const nextEnemy: EnemyInstance = {
+          id: 2,
+          kind: 'shambler',
+          x: 740,
+          y: 480,
+          r: def.radius,
+          sc: def.scale,
+          hp: 25,
+          maxHp: 25,
+          speed: 50,
+          detectRadius: 480,
+          alerted: true,
+          hasGrowled: false,
+          attackCooldown: 0,
+          fireCooldown: 99,
+          hitFlash: 0,
+          ang: Math.PI,
+          wanderTimer: 0,
+          wanderAngle: Math.PI,
+          wandering: false,
+          phase: 0,
+          moving: false,
+          flankSide: 1,
+          flankPhase: 0,
+          unstuckTimer: 0,
+          unstuckAngle: 0,
+          stuckCheckX: 740,
+          stuckCheckY: 480,
+          stuckElapsed: 0,
+          losClear: true,
+        };
+        this.world.enemies.push(nextEnemy);
+        this.spawnBurst(740, 480, 20, 16, '#ffd866');
+        this.emitSnapshot();
+      } else if (this.tutorialStep === 3) {
+        this.tutorialStep = 4;
+        this.sectorCleared = true;
+        this.audio.play('win');
+        this.onNotify?.('✅ Treino Tático concluído!');
+        this.emitSnapshot();
+        if (this.tutorialClearTimer) {
+          window.clearTimeout(this.tutorialClearTimer);
+        }
+        this.tutorialClearTimer = window.setTimeout(() => {
+          this.tutorialClearTimer = 0;
+          if (this.state === 'PLAYING' && this.level.isTutorial) {
+            this.finishRun(true);
+          }
+        }, 1200);
+      }
     }
 
     if (this.level.hasBoss) {
@@ -2973,10 +3114,7 @@ export class KazzarGame {
     this.stats.faunaKilled++;
     const meatAmount = rollFaunaMeatDropCount(kind);
     if (meatAmount > 0) {
-      this.world.pickups.push({
-        id: this.nextPickupId++,
-        x: fx,
-        y: fy,
+      this.dropPickupSafe(fx, fy, {
         kind: 'item',
         itemId: 'carne_crua',
         amount: meatAmount,
@@ -3163,7 +3301,7 @@ export class KazzarGame {
 
       e.abilityCooldown = (e.abilityCooldown ?? 3.6) - dt;
       if (e.abilityCooldown <= 0 && dist < 740) {
-        e.abilityCooldown = 4.6;
+        e.abilityCooldown = 5.2;
         for (let i = 0; i < 2; i++) {
           const jx = i === 0 ? 0 : rnd(-95, 95);
           const jy = i === 0 ? 0 : rnd(-95, 95);
@@ -3173,11 +3311,12 @@ export class KazzarGame {
             x: Math.max(50, Math.min(this.level.worldSize - 50, p.x + jx)),
             y: Math.max(50, Math.min(this.level.worldSize - 50, p.y + jy)),
             radius: 85,
-            timer: 1.45,
-            maxTimer: 1.45,
+            timer: 1.9,
+            maxTimer: 1.9,
           });
         }
         this.audio.play('efire', { spatial: { x: e.x, y: e.y, family: 'boss' } });
+        this.notifyHazardWarning('⚠ Alvo Ômega lançou morteiros — saia da zona vermelha!');
       }
       return;
     }
@@ -3474,7 +3613,9 @@ export class KazzarGame {
     const derived = this.getPlayerDerivedStats();
     const effectiveAmount = Math.max(1, Math.round(amount * (1 - derived.damageReduction)));
     const prevHp = p.hp;
-    p.hp = Math.max(0, p.hp - effectiveAmount);
+    p.hp = this.level.isTutorial
+      ? Math.max(25, p.hp - effectiveAmount)
+      : Math.max(0, p.hp - effectiveAmount);
     this.stats.damageTaken += effectiveAmount;
     if (isFire) {
       this.stats.fireDamageTaken += effectiveAmount;
@@ -3558,7 +3699,7 @@ export class KazzarGame {
     }
     if (!prompt) {
       for (const o of this.world.obstacles) {
-        if (o.type !== 'crate') continue;
+        if (o.type !== 'crate' || o.isLootCrate === false) continue;
         const key = `${Math.round(o.x)}_${Math.round(o.y)}`;
         if (this.searchedCrates.has(key)) continue;
         if (Math.hypot(p.x - o.x, p.y - o.y) < Math.max(o.hw, o.hd) + 34) {
@@ -3728,50 +3869,58 @@ export class KazzarGame {
       this.bossClearTimer = 0;
     }
 
-    const isFinalCampaignClear = victory && !this.level.nextLevelId;
+    if (this.tutorialClearTimer) {
+      window.clearTimeout(this.tutorialClearTimer);
+      this.tutorialClearTimer = 0;
+    }
+
+    const isTutorial = Boolean(this.level.isTutorial);
+    const isFinalCampaignClear = !isTutorial && victory && !this.level.nextLevelId;
     if (isFinalCampaignClear) {
       this.sectorTransitioning = true;
     }
     this.extractionTimer = 0;
 
-    if (victory) {
-      const completed = new Set(this.campaignSave.completedLevelIds);
-      completed.add(this.level.id);
-      const unlocked = new Set(this.campaignSave.unlockedLevelIds);
-      unlocked.add(this.level.id);
-      this.campaignSave = saveCampaignSave({
-        ...this.campaignSave,
-        currentLevelId: this.level.id,
-        unlockedLevelIds: Array.from(unlocked),
-        completedLevelIds: Array.from(completed),
-        carryover: null,
-      });
-    } else {
-      const hadItems = this.player.inventory.items.length > 0;
-      if (hadItems) {
-        this.applyDeathBackpackPenalty();
-      }
-      const derived = this.getPlayerDerivedStats();
-      const safeWeapons = this.player.inventory.weapons.map((w) => {
-        const def = WEAPONS[w.defId];
-        return {
-          defId: w.defId,
-          ammoInMag: def.magSize,
-          reserveAmmo: Math.max(w.reserveAmmo, def.defaultReserve),
-        };
-      });
-      this.campaignSave = saveCampaignSave({
-        ...this.campaignSave,
-        currentLevelId: this.level.id,
-        carryover: this.createCarryoverSnapshot(
-          this.level.id,
-          derived.maxHp,
-          Math.max(this.player.grenades, 3),
-          safeWeapons,
-        ),
-      });
-      if (hadItems) {
-        this.onNotify?.('Você caiu! Itens da mochila reduzidos pela metade.');
+    if (!isTutorial) {
+      if (victory) {
+        const completed = new Set(this.campaignSave.completedLevelIds);
+        completed.add(this.level.id);
+        const unlocked = new Set(this.campaignSave.unlockedLevelIds);
+        unlocked.add(this.level.id);
+        this.campaignSave = saveCampaignSave({
+          ...this.campaignSave,
+          currentLevelId: this.level.id,
+          unlockedLevelIds: Array.from(unlocked),
+          completedLevelIds: Array.from(completed),
+          carryover: null,
+        });
+      } else {
+        const hadItems = this.player.inventory.items.length > 0;
+        if (hadItems) {
+          this.applyDeathBackpackPenalty();
+        }
+        const derived = this.getPlayerDerivedStats();
+        const safeWeapons = this.player.inventory.weapons.map((w) => {
+          const def = WEAPONS[w.defId];
+          return {
+            defId: w.defId,
+            ammoInMag: def.magSize,
+            reserveAmmo: Math.max(w.reserveAmmo, def.defaultReserve),
+          };
+        });
+        this.campaignSave = saveCampaignSave({
+          ...this.campaignSave,
+          currentLevelId: this.level.id,
+          carryover: this.createCarryoverSnapshot(
+            this.level.id,
+            derived.maxHp,
+            Math.max(this.player.grenades, 3),
+            safeWeapons,
+          ),
+        });
+        if (hadItems) {
+          this.onNotify?.('Você caiu! Itens da mochila reduzidos pela metade.');
+        }
       }
     }
 
@@ -3795,6 +3944,63 @@ export class KazzarGame {
         () => this.startNewCampaign(),
       );
     }
+  }
+
+  private dropPickupSafe(
+    rawX: number,
+    rawY: number,
+    payload: Omit<Pickup, 'id' | 'x' | 'y'>,
+  ): void {
+    const ww = this.level.worldSize;
+    const isSpotClean = (cx: number, cy: number): boolean => {
+      if (cx < 55 || cx > ww - 55 || cy < 55 || cy > ww - 55) return false;
+      const onBridge = this.world.bridges.some(
+        (br) => Math.abs(cx - br.x) < br.hw - 8 && Math.abs(cy - br.y) < br.hd,
+      );
+      if (
+        this.world.streamHalfW > 0 &&
+        Math.abs(cy - this.world.streamY) < this.world.streamHalfW + 14 &&
+        !onBridge
+      ) {
+        return false;
+      }
+      if (this.world.pickups.some((pk) => Math.hypot(cx - pk.x, cy - pk.y) < 16)) {
+        return false;
+      }
+      return !isPointBlocked(cx, cy, this.world.obstacles, undefined, this.world);
+    };
+
+    let fx = Math.max(60, Math.min(ww - 60, rawX));
+    let fy = Math.max(60, Math.min(ww - 60, rawY));
+    if (!isSpotClean(fx, fy)) {
+      const radii = [18, 30, 44, 60];
+      let found = false;
+      outer: for (const rad of radii) {
+        for (let a = 0; a < 8; a++) {
+          const ang = (a / 8) * Math.PI * 2;
+          const cx = Math.max(60, Math.min(ww - 60, rawX + Math.cos(ang) * rad));
+          const cy = Math.max(60, Math.min(ww - 60, rawY + Math.sin(ang) * rad));
+          if (isSpotClean(cx, cy)) {
+            fx = cx;
+            fy = cy;
+            found = true;
+            break outer;
+          }
+        }
+      }
+      if (!found) {
+        // Guaranteed safe fallback near player so dynamic loot is never lost inside solid colliders
+        fx = Math.max(60, Math.min(ww - 60, this.player.x + 12));
+        fy = Math.max(60, Math.min(ww - 60, this.player.y + 12));
+      }
+    }
+
+    this.world.pickups.push({
+      id: this.nextPickupId++,
+      x: fx,
+      y: fy,
+      ...payload,
+    });
   }
 
   private spawnBurst(
@@ -3841,17 +4047,30 @@ export class KazzarGame {
 
     const triggerKills = this.level.bossSpawnKillCount ?? this.level.enemyCount;
     const bossLabel = this.level.bossConfig?.name ?? 'Chefe';
-    const campaignNotice = this.level.hasBoss
-      ? !this.bossSpawned
+    let campaignNotice: string | undefined;
+    if (this.level.isTutorial) {
+      if (this.tutorialStep === 1) {
+        campaignNotice = 'Tutorial (1/3): Pule a cerca à frente com [Espaço]';
+      } else if (this.tutorialStep === 2) {
+        campaignNotice = 'Tutorial (2/3): Jogue uma granada com [G] no inimigo';
+      } else if (this.tutorialStep === 3) {
+        campaignNotice = 'Tutorial (3/3): Mate o último inimigo ATIRANDO';
+      } else {
+        campaignNotice = 'Tutorial Concluído!';
+      }
+    } else if (this.level.hasBoss) {
+      campaignNotice = !this.bossSpawned
         ? `Elimine os infectados (${Math.min(triggerKills, this.commonEnemiesKilledInSector)}/${triggerKills})`
         : this.activeBoss
           ? `⚠ Aniquile o ${bossLabel} (Chefe)!`
-          : undefined
-      : undefined;
+          : undefined;
+    }
 
     const snap: HudSnapshot = {
       state: this.state,
       hasActiveRun: this.hasActiveRun,
+      isTutorial: Boolean(this.level.isTutorial),
+      tutorialStep: this.level.isTutorial ? this.tutorialStep : undefined,
       levelName: this.level.name,
       sectorCode: this.level.sectorCode,
       hp: this.player.hp,
@@ -3884,7 +4103,9 @@ export class KazzarGame {
       selectedLoadoutWeapon: this.settings.selectedWeapon,
       medkits,
       grenades: this.player.grenades,
-      enemiesRemaining: this.world.enemies.length,
+      enemiesRemaining: this.level.isTutorial
+        ? Math.max(0, 2 - this.kills)
+        : this.world.enemies.length,
       enemiesTotal: this.enemiesTotal,
       sectorCleared: this.sectorCleared,
       extractionProgress: this.extractionTimer / this.level.extractionDuration,
@@ -3987,6 +4208,7 @@ export class KazzarGame {
           unlockedLevelIds: [...this.campaignSave.unlockedLevelIds],
           completedLevelIds: [...this.campaignSave.completedLevelIds],
           hasSavedProgress: savedLevel.id !== 'sector_01',
+          tutorialCompleted: Boolean(this.campaignSave.tutorialCompleted),
           updatedAt: this.campaignSave.updatedAt,
         };
       })(),

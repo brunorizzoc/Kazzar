@@ -1,3 +1,9 @@
+import menuBackdropImg from '../assets/images/menu_backdrop_forest_1796849464180.jpg';
+import menuCardArsenalImg from '../assets/images/menu_card_arsenal_1796849463868.jpg';
+import menuCardCampaignImg from '../assets/images/menu_card_campaign_1796849462904.jpg';
+import menuCardContinueImg from '../assets/images/menu_card_continue_1796849462250.jpg';
+import menuCardSettingsImg from '../assets/images/menu_card_settings_1796849463279.jpg';
+import menuCardTutorialImg from '../assets/images/menu_card_tutorial_1796849463526.jpg';
 import type { CampaignLoreScreen } from '../data/campaignLore';
 import { formatEquipmentBonusLabel, getItemDef } from '../data/items';
 import { getItemImageUrl, SURVIVOR_PAPERDOLL_IMAGE } from '../data/itemVisuals';
@@ -15,6 +21,7 @@ type MenuView = 'main' | 'arsenal' | 'campaign' | 'settings';
 export interface UiHandlers {
   onSkipIntro: () => void;
   onPrimaryMenuAction: () => void;
+  onStartTutorial: () => void;
   onStartNewCampaign: () => void;
   onRestartRun: () => void;
   onSelectStage: (levelId: string) => void;
@@ -89,9 +96,17 @@ export class GameUiController {
   private progFill: HTMLElement;
 
   private menuDesc: HTMLElement;
+  private menuStatusSubtitleEl: HTMLElement;
   private menuPrimaryBtn: HTMLButtonElement;
+  private menuPrimaryLabelEl: HTMLElement;
+  private menuPrimarySubEl: HTMLElement;
+  private menuTutorialBtn: HTMLButtonElement;
+  private menuTutorialBadgeEl: HTMLElement;
+  private menuStoryProgressEl: HTMLElement;
+  private menuHeaderBackBtn: HTMLButtonElement;
   private menuNewCampaignBtn: HTMLButtonElement;
   private menuRestartBtn: HTMLButtonElement;
+  private lastStoryProgressSig = '';
   private hudMenuBtn: HTMLButtonElement;
   private hudMuteBtn: HTMLButtonElement;
   private hudPerspectiveBtn: HTMLButtonElement;
@@ -263,12 +278,27 @@ export class GameUiController {
     this.progFill = this.requireEl('pf');
 
     this.menuDesc = this.requireEl('menu-desc');
+    this.menuStatusSubtitleEl = this.requireEl('menu-status-subtitle');
     this.menuPrimaryBtn = this.requireEl('btn-menu-primary') as HTMLButtonElement;
+    this.menuPrimaryLabelEl = this.requireEl('menu-primary-label');
+    this.menuPrimarySubEl = this.requireEl('menu-primary-sub');
+    this.menuTutorialBtn = this.requireEl('btn-menu-tutorial') as HTMLButtonElement;
+    this.menuTutorialBadgeEl = this.requireEl('menu-tutorial-badge');
+    this.menuStoryProgressEl = this.requireEl('menu-story-progress');
+    this.menuHeaderBackBtn = this.requireEl('btn-menu-header-back') as HTMLButtonElement;
     this.menuNewCampaignBtn = this.requireEl('btn-menu-new-campaign') as HTMLButtonElement;
     this.menuRestartBtn = this.requireEl('btn-menu-restart') as HTMLButtonElement;
     this.hudMenuBtn = this.requireEl('btn-hud-menu') as HTMLButtonElement;
     this.hudMuteBtn = this.requireEl('btn-hud-mute') as HTMLButtonElement;
     this.hudPerspectiveBtn = this.requireEl('btn-hud-perspective') as HTMLButtonElement;
+
+    (this.requireEl('intro-backdrop-img') as HTMLImageElement).src = menuBackdropImg;
+    (this.requireEl('menu-backdrop-img') as HTMLImageElement).src = menuBackdropImg;
+    (this.requireEl('menu-card-img-primary') as HTMLImageElement).src = menuCardContinueImg;
+    (this.requireEl('menu-card-img-tutorial') as HTMLImageElement).src = menuCardTutorialImg;
+    (this.requireEl('menu-card-img-campaign') as HTMLImageElement).src = menuCardCampaignImg;
+    (this.requireEl('menu-card-img-arsenal') as HTMLImageElement).src = menuCardArsenalImg;
+    (this.requireEl('menu-card-img-settings') as HTMLImageElement).src = menuCardSettingsImg;
     this.fpsCrosshairEl = this.requireEl('fps-crosshair');
     this.sniperScopeEl = this.requireEl('sniper-scope');
     this.sniperScopeMagEl = this.requireEl('sniper-scope-mag');
@@ -441,11 +471,13 @@ export class GameUiController {
     this.introEl.addEventListener('click', () => handlers.onSkipIntro());
 
     this.menuPrimaryBtn.addEventListener('click', () => handlers.onPrimaryMenuAction());
+    this.menuTutorialBtn.addEventListener('click', () => handlers.onStartTutorial());
     this.menuNewCampaignBtn.addEventListener('click', () => handlers.onStartNewCampaign());
     this.menuRestartBtn.addEventListener('click', () => handlers.onRestartRun());
     this.requireEl('btn-menu-campaign').addEventListener('click', () => this.setMenuView('campaign'));
     this.requireEl('btn-menu-arsenal').addEventListener('click', () => this.setMenuView('arsenal'));
     this.requireEl('btn-menu-settings').addEventListener('click', () => this.setMenuView('settings'));
+    this.menuHeaderBackBtn.addEventListener('click', () => this.setMenuView('main'));
     this.requireEl('btn-campaign-back').addEventListener('click', () => this.setMenuView('main'));
     this.requireEl('btn-arsenal-back').addEventListener('click', () => this.setMenuView('main'));
     this.requireEl('btn-settings-back').addEventListener('click', () => this.setMenuView('main'));
@@ -825,8 +857,10 @@ export class GameUiController {
   private syncCampaignStagesList(campaign: CampaignProgressSnapshot): void {
     const unlockedCount = campaign.unlockedLevelIds.length;
     const totalCount = LEVELS.length;
-    this.menuCampaignBadgeEl.textContent = `${unlockedCount}/${totalCount} Fases`;
+    this.menuCampaignBadgeEl.textContent = `${unlockedCount}/${totalCount} FASES`;
     this.campaignProgressMetaEl.textContent = `${unlockedCount}/${totalCount} Desbloqueadas`;
+
+    this.syncStoryProgressBar(campaign);
 
     const sig = `${campaign.currentLevelId}|${campaign.unlockedLevelIds.join(',')}|${campaign.completedLevelIds.join(',')}`;
     if (sig === this.lastCampaignStagesSig) return;
@@ -908,6 +942,63 @@ export class GameUiController {
         card.addEventListener('click', () => this.onSelectStage(lvl.id));
       }
       this.campaignStagesListEl.appendChild(card);
+    });
+  }
+
+  private syncStoryProgressBar(campaign: CampaignProgressSnapshot): void {
+    const sig = `${campaign.currentLevelId}|${campaign.unlockedLevelIds.join(',')}|${campaign.completedLevelIds.join(',')}`;
+    if (sig === this.lastStoryProgressSig) return;
+    this.lastStoryProgressSig = sig;
+
+    const unlockedSet = new Set(campaign.unlockedLevelIds);
+    const completedSet = new Set(campaign.completedLevelIds);
+    this.menuStoryProgressEl.innerHTML = '';
+
+    LEVELS.forEach((lvl, idx) => {
+      if (idx > 0) {
+        const line = document.createElement('div');
+        const prevCompleted = completedSet.has(LEVELS[idx - 1].id);
+        line.className = `story-progress__line${prevCompleted ? ' is-lit' : ''}`;
+        line.setAttribute('aria-hidden', 'true');
+        this.menuStoryProgressEl.appendChild(line);
+      }
+
+      const isUnlocked = unlockedSet.has(lvl.id);
+      const isCompleted = completedSet.has(lvl.id);
+      const isCurrent = campaign.currentLevelId === lvl.id;
+
+      const nodeWrap = document.createElement('div');
+      nodeWrap.className = 'story-progress__step';
+
+      const segLabel = document.createElement('span');
+      segLabel.className = 'story-progress__label';
+      segLabel.textContent = lvl.sectorCode.toUpperCase();
+
+      const nodeBtn = document.createElement('button');
+      nodeBtn.type = 'button';
+      nodeBtn.disabled = !isUnlocked;
+      nodeBtn.className = [
+        'story-progress__node',
+        isCurrent ? 'is-current' : '',
+        isCompleted ? 'is-completed' : '',
+        isUnlocked && !isCompleted && !isCurrent ? 'is-unlocked' : '',
+        !isUnlocked ? 'is-locked' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      nodeBtn.title = isUnlocked
+        ? `${lvl.sectorCode} — ${lvl.name} (Clique para jogar)`
+        : `${lvl.sectorCode} — Bloqueado`;
+      nodeBtn.setAttribute(
+        'aria-label',
+        `${lvl.sectorCode} ${lvl.name}: ${isCompleted ? 'Concluído' : isCurrent ? 'Atual' : isUnlocked ? 'Desbloqueado' : 'Bloqueado'}`,
+      );
+      if (isUnlocked) {
+        nodeBtn.addEventListener('click', () => this.onSelectStage(lvl.id));
+      }
+
+      nodeWrap.append(segLabel, nodeBtn);
+      this.menuStoryProgressEl.appendChild(nodeWrap);
     });
   }
 
@@ -1001,6 +1092,8 @@ export class GameUiController {
     this.menuArsenalView.hidden = view !== 'arsenal';
     this.menuCampaignView.hidden = view !== 'campaign';
     this.menuSettingsView.hidden = view !== 'settings';
+    this.menuHeaderBackBtn.hidden = view === 'main';
+    this.leftMenuEl.classList.toggle('is-subview-open', view !== 'main');
     this.leftMenuEl.classList.toggle('is-settings-open', view === 'settings');
     this.leftMenuEl.classList.toggle('is-arsenal-open', view === 'arsenal');
     this.syncPreviewVisibility();
@@ -1101,10 +1194,30 @@ export class GameUiController {
       this.syncSettingsButtons(snap.settings);
       this.syncArsenalCards(snap.selectedLoadoutWeapon);
       this.syncCampaignStagesList(snap.campaign);
-      if (snap.state === 'PAUSED' && snap.hasActiveRun) {
-        this.menuDesc.textContent =
-          'Jogo pausado. Pressione ESC ou clique em Continuar para fechar o menu.';
-        this.menuPrimaryBtn.textContent = 'Continuar';
+
+      const isPausedRun = snap.state === 'PAUSED' && snap.hasActiveRun;
+      this.leftMenuEl.classList.toggle('is-paused-overlay', isPausedRun);
+
+      const tutorialDone = Boolean(snap.campaign.tutorialCompleted);
+      this.menuTutorialBtn.classList.toggle('is-recommended', !tutorialDone && !isPausedRun);
+      this.menuTutorialBadgeEl.textContent = tutorialDone ? 'CONCLUÍDO · TREINO' : 'RECOMENDADO';
+
+      if (isPausedRun) {
+        if (snap.isTutorial) {
+          this.menuStatusSubtitleEl.textContent = 'TUTORIAL PAUSADO';
+          this.menuDesc.textContent =
+            'Tutorial pausado. Pressione ESC ou clique em Continuar para retornar ao treino.';
+          this.menuPrimaryLabelEl.textContent = 'CONTINUAR';
+          this.menuPrimarySubEl.textContent = 'TUTORIAL ATIVO';
+          this.menuRestartBtn.textContent = 'Reiniciar Tutorial';
+        } else {
+          this.menuStatusSubtitleEl.textContent = `PAUSADO · ${snap.sectorCode.toUpperCase()}`;
+          this.menuDesc.textContent =
+            'Jogo pausado. Pressione ESC ou clique em Continuar para retornar ao combate.';
+          this.menuPrimaryLabelEl.textContent = 'CONTINUAR';
+          this.menuPrimarySubEl.textContent = snap.sectorCode.toUpperCase();
+          this.menuRestartBtn.textContent = 'Reiniciar setor';
+        }
         this.menuNewCampaignBtn.hidden = true;
         this.menuRestartBtn.hidden = false;
         this.campaignStartBtn.textContent = 'Continuar';
@@ -1113,9 +1226,12 @@ export class GameUiController {
           'Selecione [1], [2], [3] ou [4] para equipar imediatamente e clique em Continuar para retornar ao setor.';
         this.arsenalStartBtn.textContent = 'Continuar';
       } else if (snap.campaign.hasSavedProgress) {
+        this.menuStatusSubtitleEl.textContent = `CAMPANHA · ${snap.campaign.currentSectorCode.toUpperCase()}`;
         this.menuDesc.textContent =
-          `Progresso salvo no ${snap.campaign.currentSectorCode} (${snap.campaign.currentLevelName}). Continue de onde parou ou escolha uma fase desbloqueada em Nova Campanha Linear.`;
-        this.menuPrimaryBtn.textContent = `Continuar · ${snap.campaign.currentSectorCode}`;
+          `Progresso salvo no ${snap.campaign.currentSectorCode} (${snap.campaign.currentLevelName}). Retome de onde parou ou selecione qualquer capítulo desbloqueado.`;
+        this.menuPrimaryLabelEl.textContent = 'CONTINUAR';
+        this.menuPrimarySubEl.textContent = `${snap.campaign.currentSectorCode.toUpperCase()} · ${snap.campaign.currentLevelName.toUpperCase()}`;
+        this.menuRestartBtn.textContent = 'Reiniciar setor';
         this.menuNewCampaignBtn.hidden = false;
         this.menuRestartBtn.hidden = true;
         this.campaignStartBtn.textContent = `Continuar · ${snap.campaign.currentSectorCode}`;
@@ -1124,9 +1240,15 @@ export class GameUiController {
           'Escolha sua arma inicial. Todas as 4 armas ficam disponíveis durante a partida pelas teclas [1], [2], [3] e [4] ou pelos botões no HUD.';
         this.arsenalStartBtn.textContent = `Continuar · ${snap.campaign.currentSectorCode}`;
       } else {
-        this.menuDesc.textContent =
-          'Elimine os infectados do setor e avance pela Campanha. Procure munição perto das construções.';
-        this.menuPrimaryBtn.textContent = 'Iniciar Campanha';
+        this.menuStatusSubtitleEl.textContent = tutorialDone
+          ? 'SOBREVIVÊNCIA TÁTICA'
+          : 'RECOMENDAÇÃO: FAÇA O TUTORIAL';
+        this.menuDesc.textContent = tutorialDone
+          ? 'Elimine os infectados do setor, vasculhe suprimentos e alcance o ponto de extração.'
+          : 'Novo no perímetro? Recomendamos começar pelo Tutorial ao lado para dominar salto, granada e mira.';
+        this.menuPrimaryLabelEl.textContent = 'INICIAR';
+        this.menuPrimarySubEl.textContent = 'SETOR 01 · CAMPANHA';
+        this.menuRestartBtn.textContent = 'Reiniciar setor';
         this.menuNewCampaignBtn.hidden = true;
         this.menuRestartBtn.hidden = true;
         this.campaignStartBtn.textContent = 'Iniciar Campanha';
@@ -1188,9 +1310,11 @@ export class GameUiController {
         this.syncBackpackOverlay(snap);
       }
 
-      const baseInfo = snap.boss
-        ? `${snap.boss.name.toUpperCase()} ATIVO`
-        : `Infectados: ${snap.enemiesRemaining} / ${snap.enemiesTotal}`;
+      const baseInfo = snap.isTutorial
+        ? `Etapa ${Math.min(3, snap.tutorialStep ?? 1)}/3 · Alvos: ${snap.enemiesRemaining} / ${snap.enemiesTotal}`
+        : snap.boss
+          ? `${snap.boss.name.toUpperCase()} ATIVO`
+          : `Infectados: ${snap.enemiesRemaining} / ${snap.enemiesTotal}`;
       const statusTags: string[] = [];
       if (snap.stealthed) statusTags.push('Furtivo');
       if (snap.staminaBoost) statusTags.push('Vigor+');
@@ -1212,7 +1336,17 @@ export class GameUiController {
       const objDone = snap.objectivesCompleted ?? 0;
       const isHoldout = snap.holdoutRemaining !== undefined;
       this.objEl.classList.toggle('is-holdout', isHoldout);
-      if (isHoldout) {
+      if (snap.isTutorial) {
+        if (snap.tutorialStep === 1) {
+          this.objEl.textContent = 'Tutorial (1/3): Pule a cerca com [Espaço]';
+        } else if (snap.tutorialStep === 2) {
+          this.objEl.textContent = 'Tutorial (2/3): Jogue uma granada com [G] no inimigo';
+        } else if (snap.tutorialStep === 3) {
+          this.objEl.textContent = 'Tutorial (3/3): Mate o inimigo atirando';
+        } else {
+          this.objEl.textContent = 'Tutorial concluído!';
+        }
+      } else if (isHoldout) {
         this.objEl.textContent = `⚠ DEFENDA A EXTRAÇÃO: ${snap.holdoutRemaining}s`;
       } else if (snap.boss) {
         const objRem = objTotal - objDone;
@@ -1284,17 +1418,29 @@ export class GameUiController {
         }
       }
 
-      this.endTitle.textContent = won ? 'Campanha Concluída — Porto Liberado!' : 'Você caiu em combate';
-      this.endTitle.dataset.outcome = won ? 'win' : 'lose';
-      this.endCallout.textContent = callout;
-      this.endRank.textContent = rank;
-      this.endRank.dataset.rank = rank;
-      this.endReplayBtn.textContent = won
-        ? 'Nova Campanha (Setor 01)'
-        : `Tentar novamente (${snap.sectorCode})`;
-      this.endDesc.textContent = won
-        ? `Setores concluídos com ${Math.ceil(snap.hp)} HP restantes em ${timeStr}.`
-        : `${snap.kills} de ${snap.enemiesTotal} infectados abatidos no ${snap.sectorCode} (${timeStr}).`;
+      if (snap.isTutorial && won) {
+        this.endTitle.textContent = 'Tutorial Concluído!';
+        this.endTitle.dataset.outcome = 'win';
+        this.endCallout.textContent = 'TREINO BÁSICO COMPLETO';
+        this.endRank.textContent = rank;
+        this.endRank.dataset.rank = rank;
+        this.endReplayBtn.textContent = 'Repetir Tutorial';
+        this.endDesc.textContent = `Você pulou a cerca, usou granada [G] e eliminou o alvo atirando em ${timeStr}.`;
+      } else {
+        this.endTitle.textContent = won ? 'Campanha Concluída — Porto Liberado!' : 'Você caiu em combate';
+        this.endTitle.dataset.outcome = won ? 'win' : 'lose';
+        this.endCallout.textContent = callout;
+        this.endRank.textContent = rank;
+        this.endRank.dataset.rank = rank;
+        this.endReplayBtn.textContent = snap.isTutorial
+          ? 'Repetir Tutorial'
+          : won
+            ? 'Nova Campanha (Setor 01)'
+            : `Tentar novamente (${snap.sectorCode})`;
+        this.endDesc.textContent = won
+          ? `Setores concluídos com ${Math.ceil(snap.hp)} HP restantes em ${timeStr}.`
+          : `${snap.kills} de ${snap.enemiesTotal} infectados abatidos no ${snap.sectorCode} (${timeStr}).`;
+      }
 
       const bossKills =
         (st.enemiesByKind.boss_alfa ?? 0) +

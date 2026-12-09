@@ -63,7 +63,16 @@ export interface CharacterRig {
   root: THREE.Group;
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
+  leftKnee: THREE.Group;
+  rightKnee: THREE.Group;
   torso: THREE.Group;
+  scale?: number;
+  animState?: {
+    crouch: number;
+    fDot: number;
+    sDot: number;
+    moveBlend: number;
+  };
   weaponPivot?: THREE.Group;
   weaponGroups?: Record<WeaponId, THREE.Group>;
   activeWeaponId?: WeaponId;
@@ -145,6 +154,7 @@ export interface BuiltWorldScene {
   tufts: THREE.InstancedMesh;
   fenceDebugGroup: THREE.Group;
   waterUniforms: WaterUniforms;
+  registerDisposable: <T extends { dispose: () => void }>(item: T) => T;
   dispose: () => void;
 }
 
@@ -393,23 +403,40 @@ export function buildCharacterRig(
   shadowDecal.position.y = 0.02;
   root.add(shadowDecal);
 
-  // Articulated legs
+  // Articulated hip + knee legs so walking, backpedaling and crouching bend naturally
   const makeLeg = (offsetZ: number) => {
-    const pivot = new THREE.Group();
-    pivot.position.set(0, 0.62 * s, offsetZ * s);
-    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.14 * s, 0.34 * s, 4, 8), legMat);
-    thigh.position.y = -0.26 * s;
+    const hip = new THREE.Group();
+    hip.position.set(0, 0.62 * s, offsetZ * s);
+
+    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.125 * s, 0.22 * s, 4, 8), legMat);
+    thigh.position.y = -0.15 * s;
     thigh.castShadow = true;
-    pivot.add(thigh);
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.28 * s, 0.16 * s, 0.2 * s), bootMat);
-    boot.position.set(0.05 * s, -0.54 * s, 0);
+    hip.add(thigh);
+
+    const knee = new THREE.Group();
+    knee.name = 'knee_pivot';
+    knee.position.set(0, -0.30 * s, 0);
+    hip.add(knee);
+
+    const shin = new THREE.Mesh(new THREE.BoxGeometry(0.19 * s, 0.24 * s, 0.19 * s), legMat);
+    shin.position.y = -0.12 * s;
+    shin.castShadow = true;
+    knee.add(shin);
+
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.27 * s, 0.14 * s, 0.20 * s), bootMat);
+    boot.position.set(0.05 * s, -0.25 * s, 0);
     boot.castShadow = true;
-    pivot.add(boot);
-    root.add(pivot);
-    return pivot;
+    knee.add(boot);
+
+    root.add(hip);
+    return { hip, knee };
   };
-  const leftLeg = makeLeg(-0.18);
-  const rightLeg = makeLeg(0.18);
+  const leftLegBuilt = makeLeg(-0.18);
+  const rightLegBuilt = makeLeg(0.18);
+  const leftLeg = leftLegBuilt.hip;
+  const rightLeg = rightLegBuilt.hip;
+  const leftKnee = leftLegBuilt.knee;
+  const rightKnee = rightLegBuilt.knee;
 
   // Upper body group (faces +X when ang === 0)
   const torso = new THREE.Group();
@@ -779,7 +806,11 @@ export function buildCharacterRig(
     root,
     leftLeg,
     rightLeg,
+    leftKnee,
+    rightKnee,
     torso,
+    scale: s,
+    animState: { crouch: 0, fDot: 1, sDot: 0, moveBlend: 0 },
     weaponPivot,
     weaponGroups,
     activeWeaponId: opts.isPlayer ? 'pistola_k9' : undefined,
@@ -942,22 +973,25 @@ export function syncRigEquipment(
       metalness: isCombat ? 0.6 : 0.25,
     });
     for (const legPivot of [rig.leftLeg, rig.rightLeg]) {
-      const existingShin = legPivot.getObjectByName('gear_shin');
-      if (existingShin) {
-        legPivot.remove(existingShin);
-        existingShin.traverse((o) => {
-          if (o instanceof THREE.Mesh) {
-            o.geometry?.dispose();
-            if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose());
-            else o.material?.dispose();
-          }
-        });
+      const kneePivot = legPivot.getObjectByName('knee_pivot') ?? legPivot;
+      for (const container of [legPivot, kneePivot]) {
+        const existingShin = container.getObjectByName('gear_shin');
+        if (existingShin) {
+          container.remove(existingShin);
+          existingShin.traverse((o) => {
+            if (o instanceof THREE.Mesh) {
+              o.geometry?.dispose();
+              if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose());
+              else o.material?.dispose();
+            }
+          });
+        }
       }
-      const shin = new THREE.Mesh(new THREE.BoxGeometry(0.24 * s, 0.28 * s, 0.22 * s), bootMat);
+      const shin = new THREE.Mesh(new THREE.BoxGeometry(0.23 * s, 0.24 * s, 0.22 * s), bootMat);
       shin.name = 'gear_shin';
-      shin.position.set(0.04 * s, -0.42 * s, 0);
+      shin.position.set(0.02 * s, -0.14 * s, 0);
       shin.castShadow = true;
-      legPivot.add(shin);
+      kneePivot.add(shin);
     }
   }
 }
@@ -2139,6 +2173,14 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     ) {
       return false;
     }
+    if (world.streamHalfW > 0 && Math.abs(py - world.streamY) < world.streamHalfW + margin + 12) {
+      return false;
+    }
+    for (const br of world.bridges) {
+      if (Math.abs(px - br.x) < br.hw + margin + 16 && Math.abs(py - br.y) < br.hd + margin + 22) {
+        return false;
+      }
+    }
     for (const b of world.buildings) {
       if (Math.abs(px - b.x) < b.hw + margin && Math.abs(py - b.y) < b.hd + margin) return false;
     }
@@ -2146,6 +2188,15 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       if (o.type === 'building') continue;
       const or = 'r' in o ? o.r : Math.max(o.hw, o.hd);
       if (Math.hypot(px - o.x, py - o.y) < or + margin) return false;
+    }
+    for (const f of world.fires) {
+      if (Math.hypot(px - f.x, py - f.y) < f.radius + margin + 18) return false;
+    }
+    for (const obj of world.objectives) {
+      if (Math.hypot(px - obj.x, py - obj.y) < obj.r + margin + 24) return false;
+    }
+    for (const pk of world.pickups) {
+      if (Math.hypot(px - pk.x, py - pk.y) < margin + 18) return false;
     }
     for (const e of world.enemies) {
       if (Math.hypot(px - e.x, py - e.y) < e.r + margin + 20) return false;
@@ -2887,178 +2938,10 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     enemyRigs.set(e.id, rig);
   }
 
-  // Fauna GLB Rigs (5 random animals per round)
+  // Fauna GLB Rigs (including dynamic summons like Boss Omega wolves)
   const faunaRigs = new Map<number, FaunaRig>();
   for (const f of world.fauna) {
-    const fRoot = new THREE.Group();
-    fRoot.position.set(f.x * S, getGroundWorldZ(world, f.x, f.y) * S, f.y * S);
-    const modelGroup = new THREE.Group();
-    fRoot.add(modelGroup);
-
-    const shadowDecal = new THREE.Mesh(
-      track(new THREE.CircleGeometry(f.r * S * 0.9, 14)),
-      track(
-        new THREE.MeshBasicMaterial({
-          color: 0x050704,
-          transparent: true,
-          opacity: 0.38,
-          depthWrite: false,
-          polygonOffset: true,
-          polygonOffsetFactor: -1,
-        }),
-      ),
-    );
-    shadowDecal.rotation.x = -Math.PI / 2;
-    shadowDecal.position.y = 0.02;
-    fRoot.add(shadowDecal);
-
-    const hpBarBg = new THREE.Mesh(
-      track(new THREE.PlaneGeometry(1.05, 0.12)),
-      track(new THREE.MeshBasicMaterial({ color: 0x0b0c0a, transparent: true, opacity: 0.78 })),
-    );
-    hpBarBg.position.set(0, 1.85, 0);
-    hpBarBg.visible = false;
-    fRoot.add(hpBarBg);
-
-    const hpBarFill = new THREE.Mesh(
-      track(new THREE.PlaneGeometry(0.98, 0.08)),
-      track(new THREE.MeshBasicMaterial({ color: f.hostile ? 0xcf5a3e : 0xe0bb4e })),
-    );
-    hpBarFill.position.set(0, 1.85, 0.01);
-    hpBarFill.visible = false;
-    fRoot.add(hpBarFill);
-
-    const hitMaterials: THREE.MeshStandardMaterial[] = [];
-    const baseEmissives: THREE.Color[] = [];
-    const legBones: FaunaLegBone[] = [];
-
-    const rigObj: FaunaRig = {
-      root: fRoot,
-      modelGroup,
-      hitMaterials,
-      baseEmissives,
-      hpBarBg,
-      hpBarFill,
-      legBones,
-      lastAnimTime: 0,
-    };
-
-    spawnAsset(
-      modelGroup,
-      null,
-      f.kind,
-      { x: 0, y: 0, z: 0 },
-      { seed: f.seed, gameplayCoords: false },
-    ).then((res) => {
-      if (!res || !faunaRigs.has(f.id)) return;
-      // Align animal forward (+X when ang === 0) if model is oriented along +Z
-      if (res.localSize.z > res.localSize.x * 1.15) {
-        res.group.rotation.y = Math.PI / 2;
-      }
-      modelGroup.updateMatrixWorld(true);
-      const barY = Math.max(1.2, res.localSize.y + 0.38);
-      hpBarBg.position.y = barY;
-      hpBarFill.position.y = barY;
-
-      res.group.traverse((child) => {
-        if ((child as THREE.Mesh).isMesh) {
-          const mesh = child as THREE.Mesh;
-          if (Array.isArray(mesh.material)) {
-            const cloned = mesh.material.map((m) => m.clone());
-            mesh.material = cloned;
-            for (const cm of cloned) {
-              if ((cm as THREE.MeshStandardMaterial).emissive) {
-                const sm = cm as THREE.MeshStandardMaterial;
-                hitMaterials.push(sm);
-                baseEmissives.push(sm.emissive.clone());
-              }
-            }
-          } else if (mesh.material) {
-            const cloned = mesh.material.clone();
-            mesh.material = cloned;
-            if ((cloned as THREE.MeshStandardMaterial).emissive) {
-              const sm = cloned as THREE.MeshStandardMaterial;
-              hitMaterials.push(sm);
-              baseEmissives.push(sm.emissive.clone());
-            }
-          }
-        }
-      });
-
-      const anims = res.animations ?? [];
-      const walkClip =
-        anims.find((a) => /^walk$/i.test(a.name)) ??
-        anims.find((a) => /walk|trot/i.test(a.name));
-      const runClip =
-        anims.find((a) => /^gallop$/i.test(a.name)) ??
-        anims.find((a) => /gallop|run/i.test(a.name));
-      const idleClip =
-        anims.find((a) => /^idle$/i.test(a.name)) ??
-        anims.find((a) => /idle/i.test(a.name));
-
-      if (walkClip || runClip) {
-        const mixer = new THREE.AnimationMixer(res.group);
-        rigObj.mixer = mixer;
-        if (idleClip) {
-          rigObj.idleAction = mixer.clipAction(idleClip);
-          rigObj.idleAction.play();
-          rigObj.activeClip = 'idle';
-        }
-        if (walkClip) {
-          rigObj.walkAction = mixer.clipAction(walkClip);
-        }
-        if (runClip) {
-          rigObj.runAction = mixer.clipAction(runClip);
-        }
-      } else {
-        // Fallback articulated bone cycling (GLTFLoader strips dots from Blender names like FrontUpperLeg.L -> FrontUpperLegL)
-        const legSpecs: Array<{ name: string; phaseOffset: number; amp: number }> = [
-          { name: 'FrontUpperLeg.L', phaseOffset: 0, amp: 0.48 },
-          { name: 'FrontLowerLeg.L', phaseOffset: -0.65, amp: 0.38 },
-          { name: 'BackUpperLeg.L', phaseOffset: Math.PI, amp: 0.45 },
-          { name: 'BackLowerLeg.L', phaseOffset: Math.PI - 0.65, amp: 0.34 },
-          { name: 'FrontUpperLeg.R', phaseOffset: Math.PI, amp: 0.48 },
-          { name: 'FrontLowerLeg.R', phaseOffset: Math.PI - 0.65, amp: 0.38 },
-          { name: 'BackUpperLeg.R', phaseOffset: 0, amp: 0.45 },
-          { name: 'BackLowerLeg.R', phaseOffset: -0.65, amp: 0.34 },
-          { name: 'FrontShoulder.L', phaseOffset: 0, amp: 0.24 },
-          { name: 'FrontShoulder.R', phaseOffset: Math.PI, amp: 0.24 },
-          { name: 'BackLeg.L', phaseOffset: Math.PI, amp: 0.42 },
-          { name: 'BackLeg.R', phaseOffset: 0, amp: 0.42 },
-          { name: 'FrontLeg.L', phaseOffset: 0, amp: 0.44 },
-          { name: 'FrontLeg.R', phaseOffset: Math.PI, amp: 0.44 },
-        ];
-        const findBone = (target: string): THREE.Object3D | undefined => {
-          const stripped = target.replace(/\./g, '');
-          let found: THREE.Object3D | undefined;
-          res.group.traverse((obj) => {
-            if (!found && (obj.name === target || obj.name === stripped)) {
-              found = obj;
-            }
-          });
-          return found;
-        };
-        const worldQ = new THREE.Quaternion();
-        for (const spec of legSpecs) {
-          const bone = findBone(spec.name);
-          if (!bone) continue;
-          bone.getWorldQuaternion(worldQ);
-          const localAxis = new THREE.Vector3(0, 0, 1)
-            .applyQuaternion(worldQ.invert())
-            .normalize();
-          legBones.push({
-            bone,
-            baseQuat: bone.quaternion.clone(),
-            localAxis,
-            phaseOffset: spec.phaseOffset,
-            amp: spec.amp,
-          });
-        }
-      }
-    });
-
-    root.add(fRoot);
-    faunaRigs.set(f.id, rigObj);
+    createFaunaRig(f, world, root, faunaRigs, track);
   }
 
   // 14. Physical Quarantine Perimeter Wall around the Playable Quadrant (0..worldMeters)
@@ -3421,6 +3304,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     tufts,
     fenceDebugGroup,
     waterUniforms,
+    registerDisposable: track,
     dispose: () => {
       for (const d of disposables) d.dispose();
     },
@@ -3527,11 +3411,13 @@ export function syncEnemyRigs(
     rig.torso.rotation.z =
       e.kind === 'boss_alfa' && (e.dashTimer ?? 0) > 0 ? -0.28 : 0;
 
-    const stride = e.moving ? Math.sin(e.phase) * 0.58 : 0;
+    const stride = e.moving ? Math.sin(e.phase) * 0.56 : 0;
     rig.leftLeg.rotation.z = stride;
     rig.rightLeg.rotation.z = -stride;
+    rig.leftKnee.rotation.z = e.moving ? -0.18 - Math.max(0, Math.cos(e.phase)) * 0.45 : -0.04;
+    rig.rightKnee.rotation.z = e.moving ? -0.18 - Math.max(0, -Math.cos(e.phase)) * 0.45 : -0.04;
     rig.torso.position.y =
-      0.64 * e.sc + (e.moving ? Math.abs(Math.sin(e.phase)) * 0.08 : Math.sin(timeSec * 2 + e.id) * 0.02);
+      0.64 * e.sc + (e.moving ? Math.abs(Math.sin(e.phase)) * 0.06 : Math.sin(timeSec * 2 + e.id) * 0.02);
 
     // Hit flash feedback (+ Boss Nemesis Phase 2 purple aura)
     const flash = e.hitFlash > 0 ? 1 : 0;
@@ -3574,6 +3460,184 @@ export function syncEnemyRigs(
 
 const faunaTmpQuat = new THREE.Quaternion();
 
+function createFaunaRig(
+  f: FaunaInstance,
+  world: WorldData | undefined,
+  root: THREE.Group,
+  faunaRigs: Map<number, FaunaRig>,
+  track: <T extends { dispose: () => void }>(item: T) => T,
+): FaunaRig {
+  const S = WORLD_SCALE;
+  const fRoot = new THREE.Group();
+  fRoot.position.set(f.x * S, getGroundWorldZ(world, f.x, f.y) * S, f.y * S);
+  const modelGroup = new THREE.Group();
+  fRoot.add(modelGroup);
+
+  const shadowDecal = new THREE.Mesh(
+    track(new THREE.CircleGeometry(f.r * S * 0.9, 14)),
+    track(
+      new THREE.MeshBasicMaterial({
+        color: 0x050704,
+        transparent: true,
+        opacity: 0.38,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
+    ),
+  );
+  shadowDecal.rotation.x = -Math.PI / 2;
+  shadowDecal.position.y = 0.02;
+  fRoot.add(shadowDecal);
+
+  const hpBarBg = new THREE.Mesh(
+    track(new THREE.PlaneGeometry(1.05, 0.12)),
+    track(new THREE.MeshBasicMaterial({ color: 0x0b0c0a, transparent: true, opacity: 0.78 })),
+  );
+  hpBarBg.position.set(0, 1.85, 0);
+  hpBarBg.visible = false;
+  fRoot.add(hpBarBg);
+
+  const hpBarFill = new THREE.Mesh(
+    track(new THREE.PlaneGeometry(0.98, 0.08)),
+    track(new THREE.MeshBasicMaterial({ color: f.hostile ? 0xcf5a3e : 0xe0bb4e })),
+  );
+  hpBarFill.position.set(0, 1.85, 0.01);
+  hpBarFill.visible = false;
+  fRoot.add(hpBarFill);
+
+  const hitMaterials: THREE.MeshStandardMaterial[] = [];
+  const baseEmissives: THREE.Color[] = [];
+  const legBones: FaunaLegBone[] = [];
+
+  const rigObj: FaunaRig = {
+    root: fRoot,
+    modelGroup,
+    hitMaterials,
+    baseEmissives,
+    hpBarBg,
+    hpBarFill,
+    legBones,
+    lastAnimTime: 0,
+  };
+
+  spawnAsset(
+    modelGroup,
+    null,
+    f.kind,
+    { x: 0, y: 0, z: 0 },
+    { seed: f.seed, gameplayCoords: false },
+  ).then((res) => {
+    if (!res || !faunaRigs.has(f.id)) return;
+    if (res.localSize.z > res.localSize.x * 1.15) {
+      res.group.rotation.y = Math.PI / 2;
+    }
+    modelGroup.updateMatrixWorld(true);
+    const barY = Math.max(1.2, res.localSize.y + 0.38);
+    hpBarBg.position.y = barY;
+    hpBarFill.position.y = barY;
+
+    res.group.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        const mesh = child as THREE.Mesh;
+        if (Array.isArray(mesh.material)) {
+          const cloned = mesh.material.map((m) => track(m.clone()));
+          mesh.material = cloned;
+          for (const cm of cloned) {
+            if ((cm as THREE.MeshStandardMaterial).emissive) {
+              const sm = cm as THREE.MeshStandardMaterial;
+              hitMaterials.push(sm);
+              baseEmissives.push(sm.emissive.clone());
+            }
+          }
+        } else if (mesh.material) {
+          const cloned = track(mesh.material.clone());
+          mesh.material = cloned;
+          if ((cloned as THREE.MeshStandardMaterial).emissive) {
+            const sm = cloned as THREE.MeshStandardMaterial;
+            hitMaterials.push(sm);
+            baseEmissives.push(sm.emissive.clone());
+          }
+        }
+      }
+    });
+
+    const anims = res.animations ?? [];
+    const walkClip =
+      anims.find((a) => /^walk$/i.test(a.name)) ??
+      anims.find((a) => /walk|trot/i.test(a.name));
+    const runClip =
+      anims.find((a) => /^gallop$/i.test(a.name)) ??
+      anims.find((a) => /gallop|run/i.test(a.name));
+    const idleClip =
+      anims.find((a) => /^idle$/i.test(a.name)) ??
+      anims.find((a) => /idle/i.test(a.name));
+
+    if (walkClip || runClip) {
+      const mixer = new THREE.AnimationMixer(res.group);
+      rigObj.mixer = mixer;
+      if (idleClip) {
+        rigObj.idleAction = mixer.clipAction(idleClip);
+        rigObj.idleAction.play();
+        rigObj.activeClip = 'idle';
+      }
+      if (walkClip) {
+        rigObj.walkAction = mixer.clipAction(walkClip);
+      }
+      if (runClip) {
+        rigObj.runAction = mixer.clipAction(runClip);
+      }
+    } else {
+      const legSpecs: Array<{ name: string; phaseOffset: number; amp: number }> = [
+        { name: 'FrontUpperLeg.L', phaseOffset: 0, amp: 0.48 },
+        { name: 'FrontLowerLeg.L', phaseOffset: -0.65, amp: 0.38 },
+        { name: 'BackUpperLeg.L', phaseOffset: Math.PI, amp: 0.45 },
+        { name: 'BackLowerLeg.L', phaseOffset: Math.PI - 0.65, amp: 0.34 },
+        { name: 'FrontUpperLeg.R', phaseOffset: Math.PI, amp: 0.48 },
+        { name: 'FrontLowerLeg.R', phaseOffset: Math.PI - 0.65, amp: 0.38 },
+        { name: 'BackUpperLeg.R', phaseOffset: 0, amp: 0.45 },
+        { name: 'BackLowerLeg.R', phaseOffset: -0.65, amp: 0.34 },
+        { name: 'FrontShoulder.L', phaseOffset: 0, amp: 0.24 },
+        { name: 'FrontShoulder.R', phaseOffset: Math.PI, amp: 0.24 },
+        { name: 'BackLeg.L', phaseOffset: Math.PI, amp: 0.42 },
+        { name: 'BackLeg.R', phaseOffset: 0, amp: 0.42 },
+        { name: 'FrontLeg.L', phaseOffset: 0, amp: 0.44 },
+        { name: 'FrontLeg.R', phaseOffset: Math.PI, amp: 0.44 },
+      ];
+      const findBone = (target: string): THREE.Object3D | undefined => {
+        const stripped = target.replace(/\./g, '');
+        let found: THREE.Object3D | undefined;
+        res.group.traverse((obj) => {
+          if (!found && (obj.name === target || obj.name === stripped)) {
+            found = obj;
+          }
+        });
+        return found;
+      };
+      const worldQ = new THREE.Quaternion();
+      for (const spec of legSpecs) {
+        const bone = findBone(spec.name);
+        if (!bone) continue;
+        bone.getWorldQuaternion(worldQ);
+        const localAxis = new THREE.Vector3(0, 0, 1)
+          .applyQuaternion(worldQ.invert())
+          .normalize();
+        legBones.push({
+          bone,
+          baseQuat: bone.quaternion.clone(),
+          localAxis,
+          phaseOffset: spec.phaseOffset,
+          amp: spec.amp,
+        });
+      }
+    }
+  });
+
+  root.add(fRoot);
+  faunaRigs.set(f.id, rigObj);
+  return rigObj;
+}
+
 export function syncFaunaRigs(
   built: BuiltWorldScene,
   fauna: FaunaInstance[],
@@ -3585,8 +3649,9 @@ export function syncFaunaRigs(
   for (const f of fauna) {
     if (f.hp <= 0) continue;
     activeIds.add(f.id);
-    const rig = built.faunaRigs.get(f.id);
-    if (!rig) continue;
+    const rig =
+      built.faunaRigs.get(f.id) ??
+      createFaunaRig(f, world, built.root, built.faunaRigs, built.registerDisposable);
 
     const dt =
       rig.lastAnimTime && rig.lastAnimTime > 0

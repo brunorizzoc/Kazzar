@@ -145,9 +145,12 @@ export class IsometricRenderer {
     group: THREE.Group;
     fillMat: THREE.MeshBasicMaterial;
     ringMat: THREE.MeshBasicMaterial;
+    pillarMesh: THREE.Mesh;
+    pillarMat: THREE.MeshBasicMaterial;
   }> = [];
   private hazardFillGeo: THREE.CircleGeometry;
   private hazardRingGeo: THREE.RingGeometry;
+  private hazardPillarGeo: THREE.CylinderGeometry;
   private sniperLaserGeo: THREE.PlaneGeometry;
   private sniperLaserPool: THREE.Mesh[] = [];
   private chargeTelegraphMesh: THREE.Mesh;
@@ -191,6 +194,8 @@ export class IsometricRenderer {
   private headRaySphere = new THREE.Sphere();
   private headRayHit = new THREE.Vector3();
   private camGroundY = 0;
+  private lastAnimSec = 0;
+  private currentEyeOffset = 1.62;
 
   // 1st-person viewmodel (arms + active weapon attached to camera)
   private fpWeaponRoot: THREE.Group;
@@ -496,6 +501,7 @@ export class IsometricRenderer {
     this.hazardFillGeo.rotateX(-Math.PI / 2);
     this.hazardRingGeo = new THREE.RingGeometry(0.84, 1.0, 28);
     this.hazardRingGeo.rotateX(-Math.PI / 2);
+    this.hazardPillarGeo = new THREE.CylinderGeometry(0.18, 0.36, 1.8, 16, 1, true);
     for (let i = 0; i < MAX_HAZARDS; i++) {
       const grp = new THREE.Group();
       const fillMat = new THREE.MeshBasicMaterial({
@@ -511,13 +517,22 @@ export class IsometricRenderer {
         side: THREE.DoubleSide,
         depthWrite: false,
       });
+      const pillarMat = new THREE.MeshBasicMaterial({
+        color: 0xff5522,
+        transparent: true,
+        opacity: 0.36,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
       const fillMesh = new THREE.Mesh(this.hazardFillGeo, fillMat);
       const ringMesh = new THREE.Mesh(this.hazardRingGeo, ringMat);
-      ringMesh.position.y = 0.012;
-      grp.add(fillMesh, ringMesh);
+      ringMesh.position.y = 0.015;
+      const pillarMesh = new THREE.Mesh(this.hazardPillarGeo, pillarMat);
+      pillarMesh.position.y = 0.9;
+      grp.add(fillMesh, ringMesh, pillarMesh);
       grp.visible = false;
       this.scene.add(grp);
-      this.hazardPool.push({ group: grp, fillMat, ringMat });
+      this.hazardPool.push({ group: grp, fillMat, ringMat, pillarMesh, pillarMat });
     }
 
     // Pooled sniper laser lock telegraphs
@@ -780,7 +795,9 @@ export class IsometricRenderer {
           : 0;
       this.camGroundY = pGroundY;
       const jumpY = playerState ? (playerState.jumpZ ?? 0) * WORLD_SCALE : 0;
-      const eyeHeight = pGroundY + (playerState && playerState.crouching ? 0.95 : 1.62) + jumpY;
+      const targetEyeOffset = playerState && playerState.crouching ? 1.04 : 1.62;
+      this.currentEyeOffset += (targetEyeOffset - this.currentEyeOffset) * 0.22;
+      const eyeHeight = pGroundY + this.currentEyeOffset + jumpY;
 
       this.camera.position.set(tx, eyeHeight, tz);
 
@@ -1374,22 +1391,26 @@ export class IsometricRenderer {
       const slot = this.hazardPool[i];
       if (i < hazards.length) {
         const hz = hazards[i];
-        const hy = getGroundWorldZ(world, hz.x, hz.y) * WORLD_SCALE + 0.055;
+        const hy = getGroundWorldZ(world, hz.x, hz.y) * WORLD_SCALE + (world.hasRelief ? 0.14 : 0.06);
         slot.group.visible = true;
         slot.group.position.set(hz.x * WORLD_SCALE, hy, hz.y * WORLD_SCALE);
         slot.group.scale.setScalar(Math.max(0.5, hz.radius * WORLD_SCALE));
         if (hz.kind === 'mortar') {
           const prog = 1 - Math.max(0, Math.min(1, hz.timer / Math.max(0.05, hz.maxTimer)));
           slot.fillMat.color.setHex(0xff3b20);
-          slot.fillMat.opacity = 0.18 + prog * 0.34;
+          slot.fillMat.opacity = 0.22 + prog * 0.36;
           slot.ringMat.color.setHex(0xffa436);
-          slot.ringMat.opacity = 0.72 + Math.sin(timeSec * 16) * 0.25;
+          slot.ringMat.opacity = 0.78 + Math.sin(timeSec * 16) * 0.22;
+          slot.pillarMesh.visible = true;
+          slot.pillarMat.color.setHex(prog > 0.72 ? 0xffdd55 : 0xff4a22);
+          slot.pillarMat.opacity = 0.22 + prog * 0.42;
         } else {
           const fade = Math.min(1, hz.timer * 1.4);
           slot.fillMat.color.setHex(0x62e62c);
           slot.fillMat.opacity = (0.26 + Math.sin(timeSec * 6 + hz.id) * 0.07) * fade;
           slot.ringMat.color.setHex(0x9eff52);
           slot.ringMat.opacity = 0.78 * fade;
+          slot.pillarMesh.visible = false;
         }
       } else {
         slot.group.visible = false;
@@ -1432,23 +1453,75 @@ export class IsometricRenderer {
     const activeId: WeaponId =
       player.inventory.weapons[player.inventory.activeWeaponIndex]?.defId ?? 'pistola_k9';
 
+    const animDt =
+      this.lastAnimSec > 0 ? Math.min(0.05, Math.max(0.001, timeSec - this.lastAnimSec)) : 0.016;
+    this.lastAnimSec = timeSec;
+
     const showPlayer = state !== 'INTRO';
     this.playerRig.root.visible = showPlayer && !this.firstPerson;
     if (this.playerRig.root.visible) {
       const jumpY = (player.jumpZ ?? 0) * WORLD_SCALE;
-      const crouchFactor = player.crouching ? 0.72 : 1.0;
+      const airborne = jumpY > 0.08;
       syncRigEquipment(this.playerRig, player.inventory.equipment, activeId);
       this.playerRig.root.position.set(player.x * WORLD_SCALE, pGroundY + jumpY, player.y * WORLD_SCALE);
       this.playerRig.root.rotation.y = -player.ang;
       this.playerRig.torso.rotation.y = 0;
-      this.playerRig.torso.scale.set(1, crouchFactor, 1);
+      this.playerRig.torso.scale.set(1, 1, 1);
 
-      const stride = player.moving && jumpY < 0.05 ? Math.sin(player.phase) * 0.62 : 0;
-      this.playerRig.leftLeg.rotation.z = stride;
-      this.playerRig.rightLeg.rotation.z = -stride;
-      this.playerRig.torso.position.y =
-        (player.crouching ? 0.42 : 0.64) +
-        (player.moving && jumpY < 0.05 ? Math.abs(Math.sin(player.phase)) * 0.06 : 0);
+      const st =
+        this.playerRig.animState ??
+        (this.playerRig.animState = { crouch: 0, fDot: 1, sDot: 0, moveBlend: 0 });
+      const blendSpeed = Math.min(1, animDt * 14);
+      const targetCrouch = player.crouching ? 1 : 0;
+      const targetMove = player.moving && !airborne ? 1 : 0;
+      const targetFDot = player.moving ? (player.moveForwardDot ?? 1) : st.fDot;
+      const targetSDot = player.moving ? (player.moveStrafeDot ?? 0) : 0;
+
+      st.crouch += (targetCrouch - st.crouch) * Math.min(1, animDt * 12);
+      st.moveBlend += (targetMove - st.moveBlend) * blendSpeed;
+      st.fDot += (targetFDot - st.fDot) * blendSpeed;
+      st.sDot += (targetSDot - st.sDot) * blendSpeed;
+
+      const c = st.crouch;
+      const m = st.moveBlend;
+      const dirSign = st.fDot >= -0.05 ? 1 : -1;
+      const ph = player.phase;
+
+      // Standing vs kneeling tactical crouch pose without squashing the upper body
+      const hipY = 0.62 - 0.20 * c;
+      this.playerRig.leftLeg.position.y = hipY;
+      this.playerRig.rightLeg.position.y = hipY;
+
+      // Directional stride: forward walks forward, backpedal reverses swing cleanly, strafe opens legs laterally
+      const fwdSwing = Math.sin(ph) * (0.56 * st.fDot) * m;
+      const strafeRoll = Math.sin(ph) * (0.28 * st.sDot) * m;
+      const leftLift = Math.max(0, Math.cos(ph * dirSign));
+      const rightLift = Math.max(0, -Math.cos(ph * dirSign));
+
+      const standHipL = airborne ? 0.34 : fwdSwing;
+      const standHipR = airborne ? -0.26 : -fwdSwing;
+      const standKneeL = airborne ? -0.68 : -0.14 - leftLift * 0.56 * m;
+      const standKneeR = airborne ? -0.45 : -0.14 - rightLift * 0.56 * m;
+
+      // Tactical kneeling crouch stance: front leg bent upright (thigh forward, shin vertical), rear leg tucked down
+      const crouchStep = Math.sin(ph) * 0.30 * st.fDot * m;
+      const crouchHipL = 1.14 + crouchStep;
+      const crouchHipR = 0.10 - crouchStep * 0.85;
+      const crouchKneeL = -1.16 - Math.max(0, Math.cos(ph)) * 0.22 * m;
+      const crouchKneeR = -1.42 + Math.max(0, -Math.cos(ph)) * 0.22 * m;
+
+      this.playerRig.leftLeg.rotation.z = standHipL + (crouchHipL - standHipL) * c;
+      this.playerRig.rightLeg.rotation.z = standHipR + (crouchHipR - standHipR) * c;
+      this.playerRig.leftKnee.rotation.z = standKneeL + (crouchKneeL - standKneeL) * c;
+      this.playerRig.rightKnee.rotation.z = standKneeR + (crouchKneeR - standKneeR) * c;
+
+      const lateralSplay = strafeRoll * (1 - c * 0.65);
+      this.playerRig.leftLeg.rotation.x = lateralSplay;
+      this.playerRig.rightLeg.rotation.x = -lateralSplay;
+
+      const bob = airborne ? 0 : Math.abs(Math.sin(ph)) * 0.045 * m * (1 - c * 0.45);
+      this.playerRig.torso.position.y = hipY + 0.02 + bob;
+      this.playerRig.torso.rotation.z = -0.06 * m * st.fDot * (1 - c) - 0.18 * c;
 
       if (this.playerRig.weaponGroups && this.playerRig.activeWeaponId !== activeId) {
         for (const [wid, grp] of Object.entries(this.playerRig.weaponGroups)) {

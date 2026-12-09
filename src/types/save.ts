@@ -32,6 +32,7 @@ export interface CampaignSaveData {
   currentLevelId: string;
   unlockedLevelIds: string[];
   completedLevelIds: string[];
+  tutorialCompleted?: boolean;
   carryover: SavedCarryover | null;
   stash?: SavedBackpackItem[];
   settings?: GameSettings;
