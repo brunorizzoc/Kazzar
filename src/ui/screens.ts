@@ -11,6 +11,12 @@ import { LEVELS } from '../data/levels';
 import { WEAPON_ORDER, WEAPONS } from '../data/weapons';
 import { WeaponShowcaseRenderer } from '../engine/weaponPreview';
 import { OperatorShowcaseRenderer } from '../engine/characterPreview';
+import {
+  exitAppFullscreen,
+  requestAppFullscreen,
+  setupFullscreenShortcuts,
+  toggleAppFullscreen,
+} from '../engine/fullscreen';
 import type { CampaignProgressSnapshot, HudSnapshot } from '../types/game';
 import type { EquipmentSlot } from '../types/inventory';
 import type { FpsCap, GameSettings, GraphicsQuality, ResolutionScale } from '../types/settings';
@@ -467,9 +473,47 @@ export class GameUiController {
     const skipBtn = this.requireEl('btn-skip-intro');
     skipBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      requestAppFullscreen();
       handlers.onSkipIntro();
     });
-    this.introEl.addEventListener('click', () => handlers.onSkipIntro());
+    this.introEl.addEventListener('click', () => {
+      requestAppFullscreen();
+      handlers.onSkipIntro();
+    });
+
+    const fsBtn = this.requireEl('btn-fullscreen-toggle');
+    fsBtn.addEventListener('click', () => {
+      toggleAppFullscreen();
+    });
+
+    const fsOnBtn = document.getElementById('btn-setting-fullscreen-on');
+    const fsOffBtn = document.getElementById('btn-setting-fullscreen-off');
+    if (fsOnBtn && fsOffBtn) {
+      fsOnBtn.addEventListener('click', () => {
+        requestAppFullscreen();
+      });
+      fsOffBtn.addEventListener('click', () => {
+        exitAppFullscreen();
+      });
+    }
+
+    const updateFsUi = (isFs: boolean) => {
+      fsBtn.textContent = isFs ? '⛷ Janela [F11]' : '⛶ Tela Cheia [F11]';
+      fsBtn.setAttribute('aria-pressed', isFs ? 'true' : 'false');
+      if (fsOnBtn && fsOffBtn) {
+        fsOnBtn.classList.toggle('is-active', isFs);
+        fsOffBtn.classList.toggle('is-active', !isFs);
+      }
+    };
+    setupFullscreenShortcuts(updateFsUi);
+
+    // If player didn't click during intro and intro ended naturally on timer,
+    // the first interaction on the menu after the intro immediately requests fullscreen
+    const onMenuInitialClick = () => {
+      requestAppFullscreen();
+      this.leftMenuEl.removeEventListener('click', onMenuInitialClick);
+    };
+    this.leftMenuEl.addEventListener('click', onMenuInitialClick);
 
     this.menuPrimaryBtn.addEventListener('click', () => handlers.onPrimaryMenuAction());
     this.menuTutorialBtn.addEventListener('click', () => handlers.onStartTutorial());

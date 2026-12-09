@@ -97,7 +97,7 @@
 
     <div id="prog" hidden><div id="pf"></div></div>
     <div id="fps-readout" class="fps-readout tabular" hidden>60 FPS</div>
-    <div id="help" hidden>WASD mover · Shift correr · Espaço pular · C agachar · F interagir/baús · Tab mochila · 0 Visão 1ª/3ª pessoa · Mouse mirar/atirar · Botão Dir. mira sniper · G granada · L lanterna · Q/E câmera · R recarregar · 1-4 armas · ESC menu</div>
+    <div id="help" hidden>WASD mover · Shift correr · Espaço pular · C agachar · F interagir/baús · Tab mochila · 0 Visão 1ª/3ª pessoa · Mouse mirar/atirar · Botão Dir. mira sniper · G granada · L lanterna · Q/E câmera · R recarregar · 1-4 armas · F11 tela cheia · ESC menu</div>
 
 
     <!-- Mobile Touch Controls (Left: Movement Joystick · Right: Aim/Fire & Action Buttons) -->
@@ -312,9 +312,9 @@
       </div>
 
       <div class="intro-skip-wrap">
-        <span class="intro-prompt">Clique ou pressione Espaço</span>
+        <span class="intro-prompt">Clique ou Espaço · Tela Cheia [F11]</span>
         <button id="btn-skip-intro" class="intro-skip-btn" type="button">
-          Pular &rsaquo;
+          Entrar no Menu ⛶
         </button>
       </div>
     </section>
@@ -412,6 +412,9 @@
             <span id="menu-status-subtitle" class="menu-topbar__sub">SOBREVIVÊNCIA TÁTICA</span>
           </div>
           <div class="menu-topbar__actions">
+            <button id="btn-fullscreen-toggle" class="menu-top-btn" type="button" title="Alternar Modo Tela Cheia (F11)">
+              ⛶ Tela Cheia [F11]
+            </button>
             <button id="btn-menu-restart" class="menu-top-btn" type="button" hidden>
               Reiniciar setor
             </button>
@@ -657,6 +660,14 @@
                   <button type="button" class="seg-btn" data-setting="muted" data-value="true">Desligado</button>
                 </div>
               </div>
+
+              <div class="setting-row">
+                <span class="setting-label">Modo de Exibição</span>
+                <div class="seg-group" role="group" aria-label="Modo de Exibição">
+                  <button type="button" id="btn-setting-fullscreen-on" class="seg-btn">Tela Cheia [F11]</button>
+                  <button type="button" id="btn-setting-fullscreen-off" class="seg-btn">Janela</button>
+                </div>
+              </div>
             </div>
 
             <section class="controls-guide-section" aria-label="Controles">
@@ -729,6 +740,10 @@
                 <div class="control-guide-row">
                   <span class="control-key"><kbd>M</kbd></span>
                   <span class="control-action">Silenciar / Ativar áudio e efeitos</span>
+                </div>
+                <div class="control-guide-row">
+                  <span class="control-key"><kbd>F11</kbd></span>
+                  <span class="control-action">Alternar Modo Tela Cheia (Fullscreen)</span>
                 </div>
                 <div class="control-guide-row">
                   <span class="control-key"><kbd>ESC</kbd></span>

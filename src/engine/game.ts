@@ -54,6 +54,7 @@ import {
 import { loadSettings, saveSettings } from './settings';
 import { getGroundWorldZ, getTerrainHeight, getWalkableSupportOffsetZ } from './terrain';
 import { buildWorld } from './world';
+import { requestAppFullscreen } from './fullscreen';
 
 export class KazzarGame {
   private renderer: IsometricRenderer;
@@ -188,7 +189,7 @@ export class KazzarGame {
       onToggleMute: () => this.toggleMute(),
       onConfirm: () => {
         if (this.state === 'INTRO') {
-          this.enterMenu();
+          this.skipIntro();
         } else if ((this.state === 'VICTORY' && !this.suppressEndScreen) || this.state === 'GAMEOVER') {
           this.startNewRun();
         }
@@ -198,7 +199,13 @@ export class KazzarGame {
       onWeaponCycle: () => this.cycleWeaponSlot(),
       onPointerActivate: () => this.audio.unlock(),
       onZoom: (deltaY) => this.adjustZoom(deltaY),
-      onJump: () => this.triggerJump(),
+      onJump: () => {
+        if (this.state === 'INTRO') {
+          this.skipIntro();
+          return;
+        }
+        this.triggerJump();
+      },
       onTogglePerspective: () => this.togglePerspective(),
       onToggleCrouch: () => this.toggleCrouch(),
       onInteract: () => this.handleInteract(),
@@ -250,6 +257,7 @@ export class KazzarGame {
 
   public skipIntro(): void {
     if (this.state !== 'INTRO') return;
+    requestAppFullscreen();
     this.audio.unlock();
     this.audio.play('ui');
     this.enterMenu();
