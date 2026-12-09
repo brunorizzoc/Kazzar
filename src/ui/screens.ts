@@ -217,6 +217,7 @@ export class GameUiController {
   private loreSecondaryCallback: (() => void) | null = null;
   private loreAutoAdvanceTimer = 0;
   private loreRevealTimer = 0;
+  private menuFadeTimer = 0;
   private loreInputReady = false;
 
   // Toast feedback
@@ -797,6 +798,10 @@ export class GameUiController {
       window.clearTimeout(this.loreRevealTimer);
       this.loreRevealTimer = 0;
     }
+    if (this.menuFadeTimer) {
+      window.clearTimeout(this.menuFadeTimer);
+      this.menuFadeTimer = 0;
+    }
     this.loreInputReady = false;
     this.loreScreenEl.hidden = true;
     this.loreScreenEl.classList.remove('is-entering', 'overlay--lore-black', 'overlay--lore-credits');
@@ -830,6 +835,23 @@ export class GameUiController {
         this.blackFadeCurtainEl.classList.remove('is-black');
       });
     });
+  }
+
+  public transitionWithFade(onBlackCallback: () => void): void {
+    if (this.menuFadeTimer) {
+      window.clearTimeout(this.menuFadeTimer);
+      this.menuFadeTimer = 0;
+    }
+    this.blackFadeCurtainEl.classList.add('is-black');
+    this.menuFadeTimer = window.setTimeout(() => {
+      this.menuFadeTimer = 0;
+      onBlackCallback();
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          this.blackFadeCurtainEl.classList.remove('is-black');
+        });
+      });
+    }, 2050);
   }
 
   public isLoreActive(): boolean {
@@ -1311,7 +1333,9 @@ export class GameUiController {
       }
 
       const baseInfo = snap.isTutorial
-        ? `Etapa ${Math.min(3, snap.tutorialStep ?? 1)}/3 · Alvos: ${snap.enemiesRemaining} / ${snap.enemiesTotal}`
+        ? snap.tutorialStep === 4
+          ? 'Etapa 4/4 · Zona de extração'
+          : `Etapa ${Math.min(4, snap.tutorialStep ?? 1)}/4 · Alvos: ${snap.enemiesRemaining} / ${snap.enemiesTotal}`
         : snap.boss
           ? `${snap.boss.name.toUpperCase()} ATIVO`
           : `Infectados: ${snap.enemiesRemaining} / ${snap.enemiesTotal}`;
@@ -1338,13 +1362,16 @@ export class GameUiController {
       this.objEl.classList.toggle('is-holdout', isHoldout);
       if (snap.isTutorial) {
         if (snap.tutorialStep === 1) {
-          this.objEl.textContent = 'Tutorial (1/3): Pule a cerca com [Espaço]';
+          this.objEl.textContent = 'Tutorial (1/4): Pule a cerca com [Espaço]';
         } else if (snap.tutorialStep === 2) {
-          this.objEl.textContent = 'Tutorial (2/3): Jogue uma granada com [G] no inimigo';
+          this.objEl.textContent = 'Tutorial (2/4): Jogue uma granada com [G] no inimigo';
         } else if (snap.tutorialStep === 3) {
-          this.objEl.textContent = 'Tutorial (3/3): Mate o inimigo atirando';
+          this.objEl.textContent = 'Tutorial (3/4): Mate o inimigo atirando';
         } else {
-          this.objEl.textContent = 'Tutorial concluído!';
+          this.objEl.textContent =
+            snap.extractionProgress > 0
+              ? 'Extraindo do tutorial… permaneça na zona'
+              : 'Tutorial (4/4): Entre na zona de extração e aguarde 3s';
         }
       } else if (isHoldout) {
         this.objEl.textContent = `⚠ DEFENDA A EXTRAÇÃO: ${snap.holdoutRemaining}s`;

@@ -201,6 +201,7 @@ export class IsometricRenderer {
   private fpWeaponRoot: THREE.Group;
   private fpWeaponHolder: THREE.Group;
   private fpWeaponMeshes: Record<WeaponId, THREE.Group>;
+  private fpGloveMat: THREE.MeshStandardMaterial;
   private fpActiveWeaponId: WeaponId | null = null;
   private fpMuzzleFlash: THREE.Mesh;
   private fpRecoilOffset = 0;
@@ -276,6 +277,7 @@ export class IsometricRenderer {
       metalness: 0.1,
       envMapIntensity: 0.35,
     });
+    this.fpGloveMat = fpGloveMat;
 
     const rightForearm = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.36), fpSleeveMat);
     rightForearm.position.set(0.06, -0.095, 0.22);
@@ -367,7 +369,7 @@ export class IsometricRenderer {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Player 3D articulated rig
+    // Player 3D articulated rig (fully articulated joints for walking, knee bending, crouching, and recoil)
     this.playerRig = buildCharacterRig({
       scale: 1.0,
       palette: {
@@ -1453,6 +1455,22 @@ export class IsometricRenderer {
     const activeId: WeaponId =
       player.inventory.weapons[player.inventory.activeWeaponIndex]?.defId ?? 'pistola_k9';
 
+    // Sync 1st-person glove appearance when gloves are equipped
+    const gloveId = player.inventory.equipment.gloves;
+    if (gloveId === 'luvas_assalto') {
+      this.fpGloveMat.color.setHex(0x1c2026);
+      this.fpGloveMat.metalness = 0.6;
+      this.fpGloveMat.roughness = 0.4;
+    } else if (gloveId === 'luvas_taticas') {
+      this.fpGloveMat.color.setHex(0x36483a);
+      this.fpGloveMat.metalness = 0.25;
+      this.fpGloveMat.roughness = 0.65;
+    } else {
+      this.fpGloveMat.color.setHex(0x202221);
+      this.fpGloveMat.metalness = 0.1;
+      this.fpGloveMat.roughness = 0.78;
+    }
+
     const animDt =
       this.lastAnimSec > 0 ? Math.min(0.05, Math.max(0.001, timeSec - this.lastAnimSec)) : 0.016;
     this.lastAnimSec = timeSec;
@@ -1465,8 +1483,6 @@ export class IsometricRenderer {
       syncRigEquipment(this.playerRig, player.inventory.equipment, activeId);
       this.playerRig.root.position.set(player.x * WORLD_SCALE, pGroundY + jumpY, player.y * WORLD_SCALE);
       this.playerRig.root.rotation.y = -player.ang;
-      this.playerRig.torso.rotation.y = 0;
-      this.playerRig.torso.scale.set(1, 1, 1);
 
       const st =
         this.playerRig.animState ??
@@ -1486,6 +1502,10 @@ export class IsometricRenderer {
       const m = st.moveBlend;
       const dirSign = st.fDot >= -0.05 ? 1 : -1;
       const ph = player.phase;
+
+      this.playerRig.torso.rotation.y = 0;
+      this.playerRig.torso.rotation.x = 0;
+      this.playerRig.torso.scale.set(1, 1, 1);
 
       // Standing vs kneeling tactical crouch pose without squashing the upper body
       const hipY = 0.62 - 0.20 * c;
@@ -1866,6 +1886,15 @@ export class IsometricRenderer {
   public destroy(): void {
     delete (window as unknown as { __kazzarSetDebugFences?: (enabled: boolean) => void })
       .__kazzarSetDebugFences;
+    this.scene.remove(this.playerRig.root);
+    this.playerRig.root.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        m.geometry?.dispose();
+        if (Array.isArray(m.material)) m.material.forEach((mat) => mat.dispose());
+        else m.material?.dispose();
+      }
+    });
     if (this.builtWorld) {
       this.scene.remove(this.builtWorld.root);
       this.builtWorld.dispose();

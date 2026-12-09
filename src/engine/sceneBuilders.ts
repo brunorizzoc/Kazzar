@@ -964,7 +964,23 @@ export function syncRigEquipment(
     }
   }
 
-  // Boots
+  // Boots (always clean up previous shin meshes before re-adding if equipped)
+  for (const legPivot of [rig.leftLeg, rig.rightLeg]) {
+    const kneePivot = legPivot.getObjectByName('knee_pivot') ?? legPivot;
+    for (const container of [legPivot, kneePivot]) {
+      const existingShin = container.getObjectByName('gear_shin');
+      if (existingShin) {
+        container.remove(existingShin);
+        existingShin.traverse((o) => {
+          if (o instanceof THREE.Mesh) {
+            o.geometry?.dispose();
+            if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose());
+            else o.material?.dispose();
+          }
+        });
+      }
+    }
+  }
   if (equipment.boots) {
     const isCombat = equipment.boots === 'botas_combate';
     const bootMat = new THREE.MeshStandardMaterial({
@@ -974,19 +990,6 @@ export function syncRigEquipment(
     });
     for (const legPivot of [rig.leftLeg, rig.rightLeg]) {
       const kneePivot = legPivot.getObjectByName('knee_pivot') ?? legPivot;
-      for (const container of [legPivot, kneePivot]) {
-        const existingShin = container.getObjectByName('gear_shin');
-        if (existingShin) {
-          container.remove(existingShin);
-          existingShin.traverse((o) => {
-            if (o instanceof THREE.Mesh) {
-              o.geometry?.dispose();
-              if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose());
-              else o.material?.dispose();
-            }
-          });
-        }
-      }
       const shin = new THREE.Mesh(new THREE.BoxGeometry(0.23 * s, 0.24 * s, 0.22 * s), bootMat);
       shin.name = 'gear_shin';
       shin.position.set(0.02 * s, -0.14 * s, 0);

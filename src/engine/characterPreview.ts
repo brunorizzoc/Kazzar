@@ -21,6 +21,7 @@ export class OperatorShowcaseRenderer {
   private ringGroup: THREE.Group;
 
   private visible = false;
+  private destroyed = false;
   private rafId = 0;
   private lastTs = 0;
   private lastWidth = 0;
@@ -147,7 +148,7 @@ export class OperatorShowcaseRenderer {
     this.camera.lookAt(0, 0.98, 0);
   }
 
-  private rebuildOperator(): void {
+  private clearOperatorRoot(): void {
     while (this.operatorRoot.children.length > 0) {
       const child = this.operatorRoot.children[0];
       this.operatorRoot.remove(child);
@@ -162,6 +163,10 @@ export class OperatorShowcaseRenderer {
         }
       });
     }
+  }
+
+  private rebuildOperator(): void {
+    this.clearOperatorRoot();
 
     const rig = buildCharacterRig({
       scale: 1.15,
@@ -242,7 +247,7 @@ export class OperatorShowcaseRenderer {
   private startLoop(): void {
     cancelAnimationFrame(this.rafId);
     const tick = (ts: number) => {
-      if (!this.visible) return;
+      if (!this.visible || this.destroyed) return;
       const dt = Math.min(0.05, Math.max(0.001, (ts - this.lastTs) / 1000));
       this.lastTs = ts;
 
@@ -260,7 +265,7 @@ export class OperatorShowcaseRenderer {
   }
 
   private renderOnce(): void {
-    if (!this.renderer) return;
+    if (!this.renderer || this.destroyed) return;
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -285,6 +290,7 @@ export class OperatorShowcaseRenderer {
   };
 
   public destroy(): void {
+    this.destroyed = true;
     this.visible = false;
     cancelAnimationFrame(this.rafId);
     cancelAnimationFrame(this.resizeRafId);

@@ -148,6 +148,7 @@ export class KazzarGame {
     onSecondary?: () => void,
   ) => void;
   private onNotify?: (message: string) => void;
+  private onFadeToMenu?: (onBlack: () => void) => void;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -158,6 +159,7 @@ export class KazzarGame {
       onSecondary?: () => void,
     ) => void,
     onNotify?: (message: string) => void,
+    onFadeToMenu?: (onBlack: () => void) => void,
   ) {
     this.campaignSave = loadCampaignSave();
     this.settings = this.campaignSave.settings ?? loadSettings();
@@ -169,6 +171,7 @@ export class KazzarGame {
     this.onSnapshot = onSnapshot;
     this.onShowLore = onShowLore;
     this.onNotify = onNotify;
+    this.onFadeToMenu = onFadeToMenu;
 
     this.level = getLevelById(this.campaignSave.currentLevelId);
     this.world = buildWorld(this.level);
@@ -316,7 +319,7 @@ export class KazzarGame {
       });
     }
     this.launchSector('tutorial', false);
-    this.onNotify?.('Tutorial (1/3): Aproxime-se da cerca e pule com [Espaço]!');
+    this.onNotify?.('Tutorial (1/4): Aproxime-se da cerca e pule com [Espaço]!');
   }
 
   public startNewRun(): void {
@@ -1320,7 +1323,7 @@ export class KazzarGame {
     if (this.state !== 'PLAYING') return;
     if (this.level.isTutorial) {
       if (this.tutorialStep === 1) {
-        this.onNotify?.('Etapa 1/3: Pule a cerca primeiro usando [Espaço]!');
+        this.onNotify?.('Etapa 1/4: Pule a cerca primeiro usando [Espaço]!');
         return;
       }
       if (this.tutorialStep === 3) {
@@ -1918,7 +1921,7 @@ export class KazzarGame {
         this.tutorialStep = 2;
         this.audio.play('pick');
         this.onNotify?.(
-          '✅ Etapa 1/3: Cerca pulada! Mire no inimigo à frente e aperte [G] para jogar uma granada.',
+          '✅ Etapa 1/4: Cerca pulada! Mire no inimigo à frente e aperte [G] para jogar uma granada.',
         );
         this.emitSnapshot();
       }
@@ -2315,7 +2318,7 @@ export class KazzarGame {
     this.updateParticles(dt);
     this.updatePickups();
     this.updateInteractionPrompt();
-    if (!this.level.isTutorial) {
+    if (!this.level.isTutorial || this.tutorialStep === 4) {
       this.updateExtraction(dt);
     }
 
@@ -2973,7 +2976,7 @@ export class KazzarGame {
         this.tutorialStep = 3;
         this.audio.play('pick_med');
         this.onNotify?.(
-          '✅ Etapa 2/3: Alvo destruído com granada! Agora elimine o último inimigo ATIRANDO!',
+          '✅ Etapa 2/4: Alvo destruído com granada! Agora elimine o último inimigo ATIRANDO!',
         );
         const def = ENEMY_DEFS.shambler;
         const nextEnemy: EnemyInstance = {
@@ -3014,17 +3017,10 @@ export class KazzarGame {
         this.tutorialStep = 4;
         this.sectorCleared = true;
         this.audio.play('win');
-        this.onNotify?.('✅ Treino Tático concluído!');
+        this.onNotify?.(
+          '✅ Etapa 3/4: Alvo eliminado! Entre na zona verde de extração e aguarde 3s para voltar ao menu.',
+        );
         this.emitSnapshot();
-        if (this.tutorialClearTimer) {
-          window.clearTimeout(this.tutorialClearTimer);
-        }
-        this.tutorialClearTimer = window.setTimeout(() => {
-          this.tutorialClearTimer = 0;
-          if (this.state === 'PLAYING' && this.level.isTutorial) {
-            this.finishRun(true);
-          }
-        }, 1200);
       }
     }
 
@@ -3770,6 +3766,39 @@ export class KazzarGame {
         this.audio.play('tick');
       }
       if (this.extractionTimer >= this.level.extractionDuration) {
+        if (this.level.isTutorial) {
+          if (this.sectorTransitioning || this.state !== 'PLAYING') return;
+          this.sectorTransitioning = true;
+          this.state = 'TRANSITION';
+          this.hasActiveRun = false;
+          this.backpackOpen = false;
+          this.extractionTimer = 0;
+          this.sniperScoped = false;
+          this.audio.cancelReload();
+          this.audio.updateAmbience({
+            weather: this.world.weather,
+            paused: true,
+            silent: true,
+            nearFireMeters: 999,
+            unseenEnemyMeters: 999,
+          });
+          this.input.clearInputs();
+          this.syncInputPerspective();
+          this.audio.play('win');
+          this.emitSnapshot();
+          this.onNotify?.('✅ Tutorial concluído! Agora você está pronto para iniciar a campanha.');
+
+          const finishReturnToMenu = () => {
+            this.previewLevelInMenu(this.campaignSave.currentLevelId);
+            this.enterMenu();
+          };
+          if (this.onFadeToMenu) {
+            this.onFadeToMenu(finishReturnToMenu);
+          } else {
+            finishReturnToMenu();
+          }
+          return;
+        }
         if (this.level.nextLevelId) {
           this.advanceToNextSector(this.level.nextLevelId);
         } else {
@@ -4050,13 +4079,13 @@ export class KazzarGame {
     let campaignNotice: string | undefined;
     if (this.level.isTutorial) {
       if (this.tutorialStep === 1) {
-        campaignNotice = 'Tutorial (1/3): Pule a cerca à frente com [Espaço]';
+        campaignNotice = 'Tutorial (1/4): Pule a cerca à frente com [Espaço]';
       } else if (this.tutorialStep === 2) {
-        campaignNotice = 'Tutorial (2/3): Jogue uma granada com [G] no inimigo';
+        campaignNotice = 'Tutorial (2/4): Jogue uma granada com [G] no inimigo';
       } else if (this.tutorialStep === 3) {
-        campaignNotice = 'Tutorial (3/3): Mate o último inimigo ATIRANDO';
+        campaignNotice = 'Tutorial (3/4): Mate o último inimigo ATIRANDO';
       } else {
-        campaignNotice = 'Tutorial Concluído!';
+        campaignNotice = 'Tutorial (4/4): Entre na zona de extração e aguarde 3s';
       }
     } else if (this.level.hasBoss) {
       campaignNotice = !this.bossSpawned

@@ -51,6 +51,9 @@ game = new KazzarGame(
   (message) => {
     ui.showToast(message);
   },
+  (onBlack) => {
+    ui.transitionWithFade(onBlack);
+  },
 );
 
 game.startLoop();
