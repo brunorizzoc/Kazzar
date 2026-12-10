@@ -2581,9 +2581,8 @@ export class KazzarGame {
             this.openBaseModal('workshop');
           } else if (st.kind === 'infirmary') {
             this.healAtBaseInfirmary();
-            this.openBaseUpgradeStation(st);
           } else if (st.kind === 'raid_gate') {
-            this.openBaseUpgradeStation(st);
+            this.openBaseModal('deploy');
           }
           return;
         }
