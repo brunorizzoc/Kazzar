@@ -1053,8 +1053,6 @@ export function buildWorldScene(
       if (hasStream && distStream < streamHalfZM + 1.2) {
         const t = Math.max(0, 1 - distStream / (streamHalfZM + 1.2));
         vy = -0.38 * (t * t);
-      } else {
-        vy = Math.sin(vx * 0.14) * Math.cos(vz * 0.14) * 0.06;
       }
     }
     posAttr.setY(i, vy);

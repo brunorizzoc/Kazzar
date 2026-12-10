@@ -1222,7 +1222,7 @@ export class IsometricRenderer {
           m.opacity = alpha;
         }
       }
-      const frontOpacity = 0.45 + 0.55 * alpha;
+      const frontOpacity = this.firstPerson ? 1 : 0.45 + 0.55 * alpha;
       for (const m of bRig.frontMaterials) {
         m.opacity = frontOpacity;
       }
