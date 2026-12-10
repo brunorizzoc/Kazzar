@@ -142,7 +142,7 @@ export interface Pickup {
 
 export type WeatherKind = 'normal' | 'drizzle' | 'heavy_rain' | 'snow';
 
-export type BuildingStyle = 'cabin' | 'brick' | 'shelter';
+export type BuildingStyle = 'cabin' | 'brick' | 'shelter' | 'warehouse';
 
 export interface BuildingObstacle {
   type: 'building';

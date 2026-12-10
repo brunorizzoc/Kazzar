@@ -140,6 +140,7 @@ export interface BaseStationRig {
   group: THREE.Group;
   ringMat: THREE.MeshStandardMaterial;
   beaconMat: THREE.MeshStandardMaterial;
+  upgradePips: THREE.Mesh[];
   spinMesh?: THREE.Object3D;
 }
 
@@ -1434,6 +1435,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     cabin: 0x7b4e3e,
     brick: 0x5c5852,
     shelter: 0x626b5c,
+    warehouse: 0x566268,
   };
 
   for (const b of world.buildings) {
@@ -1456,9 +1458,24 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     foundMesh.receiveShadow = true;
     bGroup.add(foundMesh);
 
+    const floorMaterial =
+      b.style === 'cabin'
+        ? woodMat
+        : b.style === 'warehouse'
+          ? track(
+              new THREE.MeshStandardMaterial({
+                color: 0x929996,
+                map: libs.concrete.map,
+                bumpMap: libs.concrete.bumpMap,
+                bumpScale: 0.035,
+                roughnessMap: libs.concrete.roughnessMap,
+                roughness: 0.9,
+              }),
+            )
+          : concreteMat;
     const floorMesh = new THREE.Mesh(
       track(new THREE.BoxGeometry(hw * 2 - 0.2, 0.06, hd * 2 - 0.2)),
-      b.style === 'cabin' ? woodMat : concreteMat,
+      floorMaterial,
     );
     floorMesh.position.set(b.x * S, 0.15, b.y * S);
     floorMesh.receiveShadow = true;
@@ -1482,16 +1499,17 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       THREE.SRGBColorSpace,
     );
     const makeWallMat = (isFront: boolean) => {
-      const tex = b.style === 'cabin' ? libs.wood : libs.concrete;
+      const isWarehouse = b.style === 'warehouse';
+      const tex = b.style === 'cabin' ? libs.wood : isWarehouse ? libs.corrugated : libs.concrete;
       const m = track(
         new THREE.MeshStandardMaterial({
           color: wallCol,
           map: tex.map,
           bumpMap: tex.bumpMap,
-          bumpScale: 0.08,
+          bumpScale: isWarehouse ? 0.12 : 0.08,
           roughnessMap: tex.roughnessMap,
-          roughness: 0.9,
-          metalness: 0.04,
+          roughness: isWarehouse ? 0.72 : 0.9,
+          metalness: isWarehouse ? 0.5 : 0.04,
           transparent: isFront,
           opacity: 1,
         }),
@@ -1516,7 +1534,12 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       bGroup.add(mesh);
 
       // Exterior recessed window trim on south-left / east walls
-      if (b.style !== 'shelter' && ((w.side === 'south-left' && w.hw * S > 0.9) || (w.side === 'east' && w.hd * S > 0.9))) {
+      if (
+        b.style !== 'shelter' &&
+        b.style !== 'warehouse' &&
+        ((w.side === 'south-left' && w.hw * S > 0.9) ||
+          (w.side === 'east' && w.hd * S > 0.9))
+      ) {
         const winGlass = new THREE.Mesh(
           track(
             new THREE.BoxGeometry(
@@ -1573,16 +1596,21 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
 
     // Corrugated zinc roof / tarp roof (transparent cutout when player enters)
     const roofBaseColor = isSnow ? 0xadb8c2 : roofTintMap[b.style];
-    const roofTex = b.style === 'cabin' ? libs.corrugated : b.style === 'shelter' ? libs.groundDetail : libs.concrete;
+    const roofTex =
+      b.style === 'cabin' || b.style === 'warehouse'
+        ? libs.corrugated
+        : b.style === 'shelter'
+          ? libs.groundDetail
+          : libs.concrete;
     const roofMat = track(
       new THREE.MeshStandardMaterial({
         color: roofBaseColor,
         map: roofTex.map,
         bumpMap: roofTex.bumpMap,
-        bumpScale: b.style === 'cabin' ? 0.14 : 0.08,
+        bumpScale: b.style === 'cabin' || b.style === 'warehouse' ? 0.14 : 0.08,
         roughnessMap: roofTex.roughnessMap,
-        roughness: b.style === 'cabin' ? 0.62 : 0.88,
-        metalness: b.style === 'cabin' ? 0.48 : 0.08,
+        roughness: b.style === 'cabin' ? 0.62 : b.style === 'warehouse' ? 0.72 : 0.88,
+        metalness: b.style === 'cabin' || b.style === 'warehouse' ? 0.48 : 0.08,
         transparent: true,
         opacity: 1,
       }),
@@ -1620,6 +1648,95 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       patch.position.set(b.x * S - hw * 0.35, 0.14 + bh + 0.24, b.y * S + hd * 0.2);
       patch.castShadow = true;
       roofGroup.add(patch);
+    } else if (b.style === 'warehouse') {
+      const roofRise = Math.min(2.2, rD * 0.08);
+      const roofAngle = Math.atan2(roofRise, rD * 0.5);
+      const roofPanelGeo = track(new THREE.BoxGeometry(rW, 0.14, rD * 0.58));
+      for (const side of [-1, 1]) {
+        const roofPanel = new THREE.Mesh(roofPanelGeo, roofMat);
+        roofPanel.position.set(
+          b.x * S,
+          0.14 + bh + roofRise * 0.45,
+          b.y * S + side * rD * 0.25,
+        );
+        roofPanel.rotation.x = side * roofAngle;
+        roofPanel.castShadow = true;
+        roofPanel.receiveShadow = true;
+        roofGroup.add(roofPanel);
+      }
+
+      const gableShape = new THREE.Shape();
+      gableShape.moveTo(-hw, 0);
+      gableShape.lineTo(0, roofRise);
+      gableShape.lineTo(hw, 0);
+      gableShape.closePath();
+      const gableGeo = track(new THREE.ShapeGeometry(gableShape));
+      const frontGable = new THREE.Mesh(gableGeo, wallMatFront);
+      frontGable.position.set(b.x * S, 0.14 + bh, (b.y + b.hd) * S);
+      frontGable.castShadow = true;
+      bGroup.add(frontGable);
+      const backGable = new THREE.Mesh(gableGeo, wallMatBack);
+      backGable.position.set(b.x * S, 0.14 + bh, (b.y - b.hd) * S);
+      backGable.rotation.y = Math.PI;
+      backGable.castShadow = true;
+      bGroup.add(backGable);
+
+      const lampMat = track(
+        new THREE.MeshStandardMaterial({
+          color: 0xdce9e7,
+          emissive: 0xb8dbd5,
+          emissiveIntensity: 1.8,
+          roughness: 0.4,
+        }),
+      );
+      const lampGeo = track(new THREE.BoxGeometry(2.2, 0.08, 0.38));
+      for (const xOffset of [-8, 8]) {
+        for (const zOffset of [-8, 8]) {
+          const lamp = new THREE.Mesh(lampGeo, lampMat);
+          lamp.position.set(
+            b.x * S + xOffset,
+            0.14 + bh - 0.52,
+            b.y * S + zOffset,
+          );
+          bGroup.add(lamp);
+
+          const light = new THREE.PointLight(0xc9e1df, 38, 34, 2);
+          light.position.copy(lamp.position);
+          bGroup.add(light);
+        }
+      }
+
+      const safetyStripeMat = track(
+        new THREE.MeshBasicMaterial({ color: 0xb48c36, side: THREE.DoubleSide }),
+      );
+      const safetyStripeGeo = track(new THREE.BoxGeometry(0.08, 0.02, 13));
+      for (const xOffset of [-3.8, 3.8]) {
+        const stripe = new THREE.Mesh(safetyStripeGeo, safetyStripeMat);
+        stripe.position.set(
+          b.x * S + xOffset,
+          0.2,
+          (b.y + b.hd) * S - 6.5,
+        );
+        bGroup.add(stripe);
+      }
+
+      const ridgeMat = track(
+        new THREE.MeshStandardMaterial({
+          color: 0x455158,
+          map: libs.rustMetal.map,
+          roughness: 0.72,
+          metalness: 0.58,
+          transparent: true,
+        }),
+      );
+      roofMaterials.push(ridgeMat);
+      const ridge = new THREE.Mesh(
+        track(new THREE.BoxGeometry(rW + 0.2, 0.2, 0.28)),
+        ridgeMat,
+      );
+      ridge.position.set(b.x * S, 0.14 + bh + roofRise, b.y * S);
+      ridge.castShadow = true;
+      roofGroup.add(ridge);
     } else if (b.style === 'shelter') {
       const tarp = new THREE.Mesh(track(new THREE.BoxGeometry(rW, 0.14, rD)), roofMat);
       tarp.position.set(b.x * S, 0.14 + bh + 0.08, b.y * S);
@@ -2203,8 +2320,9 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
   // Extra Biome-Exclusive GLB Landmarks & Props
   const isPropSpotClear = (px: number, py: number, margin: number): boolean => {
     if (
-      Math.hypot(px - world.config.spawn.x, py - world.config.spawn.y) < 160 ||
-      Math.hypot(px - world.config.extraction.x, py - world.config.extraction.y) < 160
+      !world.config.isBaseHub &&
+      (Math.hypot(px - world.config.spawn.x, py - world.config.spawn.y) < 160 ||
+        Math.hypot(px - world.config.extraction.x, py - world.config.extraction.y) < 160)
     ) {
       return false;
     }
@@ -2216,8 +2334,10 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
         return false;
       }
     }
-    for (const b of world.buildings) {
-      if (Math.abs(px - b.x) < b.hw + margin && Math.abs(py - b.y) < b.hd + margin) return false;
+    if (!world.config.isBaseHub) {
+      for (const b of world.buildings) {
+        if (Math.abs(px - b.x) < b.hw + margin && Math.abs(py - b.y) < b.hd + margin) return false;
+      }
     }
     for (const o of world.obstacles) {
       if (o.type === 'building') continue;
@@ -2724,21 +2844,24 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       }
     }
   } else if (layout === 'base_outpost') {
-    // Base Segura Outpost — tactical safe shelter compound props (chests, benches, military jeep, signs, crates)
+    // Secure warehouse props: storage, staging benches, and a vehicle by the exit.
     const baseProps: Array<{ kind: string; x: number; y: number; rot: number; margin: number; seed?: number }> = [
-      { kind: 'bau', x: 255, y: 455, rot: Math.PI / 2, margin: 14, seed: 0 },
-      { kind: 'bau', x: 255, y: 485, rot: Math.PI / 2, margin: 14, seed: 1 },
+      { kind: 'bau', x: 250, y: 455, rot: Math.PI / 2, margin: 14, seed: 0 },
+      { kind: 'bau', x: 250, y: 490, rot: Math.PI / 2, margin: 14, seed: 1 },
       { kind: 'banco', x: 405, y: 420, rot: 0.4, margin: 16, seed: 0 },
       { kind: 'banco', x: 515, y: 420, rot: -0.4, margin: 16, seed: 1 },
-      { kind: 'jeep', x: 645, y: 760, rot: Math.PI * 0.85, margin: 28 },
+      { kind: 'caixa', x: 610, y: 555, rot: 0.2, margin: 16, seed: 0 },
+      { kind: 'caixa', x: 640, y: 555, rot: -0.1, margin: 16, seed: 1 },
+      { kind: 'jeep', x: 790, y: 760, rot: Math.PI * 0.85, margin: 28 },
       { kind: 'placaatencao', x: 525, y: 745, rot: 0, margin: 14 },
       { kind: 'placapare', x: 395, y: 745, rot: 0, margin: 14 },
-      { kind: 'tomateiro', x: 175, y: 205, rot: 0.3, margin: 16 },
-      { kind: 'tomateiro', x: 175, y: 255, rot: 1.1, margin: 16 },
     ];
     for (const bp of baseProps) {
       if (isPropSpotClear(bp.x, bp.y, bp.margin)) {
-        spawnAsset(root, world.obstacles, bp.kind, { x: bp.x, y: bp.y }, { rot: bp.rot, seed: bp.seed });
+        spawnAsset(root, world.obstacles, bp.kind, { x: bp.x, y: bp.y }, {
+          rot: bp.rot,
+          seed: bp.seed,
+        });
       }
     }
   }
@@ -2830,15 +2953,17 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
   );
   const tuftRng = createRng(9123);
   const tuftCount =
-    layout === 'industrial'
-      ? 120
-      : layout === 'urban_harbor'
-        ? 135
-        : layout === 'hydro_plant'
-          ? 200
-          : layout === 'canyon_coast'
-            ? 220
-            : 240;
+    layout === 'base_outpost'
+      ? 0
+      : layout === 'industrial'
+        ? 120
+        : layout === 'urban_harbor'
+          ? 135
+          : layout === 'hydro_plant'
+            ? 200
+            : layout === 'canyon_coast'
+              ? 220
+              : 240;
   const tufts = new THREE.InstancedMesh(tuftGeo, tuftMat, tuftCount);
   const cTmp = new THREE.Color();
   let placedTufts = 0;
@@ -3444,12 +3569,25 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       spinMesh = beacon;
     }
 
+    const pipGeo = track(new THREE.BoxGeometry(0.1, 0.1, 0.1));
+    const pipsY =
+      st.kind === 'raid_gate' ? 3.28 : st.kind === 'infirmary' ? 1.82 : st.kind === 'stash' ? 1.98 : 2.2;
+    const upgradePips: THREE.Mesh[] = [];
+    for (let i = 0; i < 5; i++) {
+      const pip = new THREE.Mesh(pipGeo, beaconMat);
+      pip.position.set(-0.34 + i * 0.17, pipsY, 0.48);
+      pip.visible = i < (st.upgradeLevel ?? 1);
+      sg.add(pip);
+      upgradePips.push(pip);
+    }
+
     root.add(sg);
     baseStationRigs.set(st.id, {
       data: st,
       group: sg,
       ringMat,
       beaconMat,
+      upgradePips,
       spinMesh,
     });
   }
@@ -3497,6 +3635,10 @@ export function syncBaseStationRigs(
     const pulse = 0.5 + 0.5 * Math.sin(timeSec * (inRange ? 6.5 : 3.2));
     rig.ringMat.emissiveIntensity = inRange ? 1.55 + pulse * 0.9 : 0.7 + pulse * 0.45;
     rig.beaconMat.emissiveIntensity = inRange ? 2.2 + pulse * 1.1 : 1.15 + pulse * 0.6;
+    const upgradeLevel = Math.max(1, Math.min(5, st.upgradeLevel ?? 1));
+    for (let i = 0; i < rig.upgradePips.length; i++) {
+      rig.upgradePips[i].visible = i < upgradeLevel;
+    }
     if (rig.spinMesh) {
       if (st.kind === 'stash' || st.kind === 'infirmary') {
         rig.spinMesh.rotation.y = timeSec * (inRange ? 2.1 : 0.9);
