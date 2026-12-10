@@ -446,11 +446,11 @@
       </div>
     </section>
 
-    <section id="base-upgrade-overlay" class="overlay overlay--backpack overlay--base-modal" aria-label="Evolução da estação" hidden>
-      <div class="backpack-modal base-upgrade-shell">
+    <section id="base-upgrade-overlay" class="overlay overlay--backpack overlay--base-modal overlay--base-upgrade-sidecar" aria-label="Evolução das estações" hidden>
+      <div class="base-upgrade-drawer">
         <header class="backpack-head">
           <div class="backpack-title-wrap">
-            <span class="backpack-kicker">INFRAESTRUTURA DA BASE · NÍVEL &amp; BENEFÍCIOS</span>
+            <span class="backpack-kicker">BASE SEGURA · INFRAESTRUTURA</span>
             <h2 id="base-upgrade-title" class="backpack-title">Estação</h2>
           </div>
           <div class="backpack-head-right">
@@ -460,8 +460,11 @@
             <button id="btn-base-upgrade-close" class="btn-secondary btn-compact" type="button">Fechar [ESC]</button>
           </div>
         </header>
-        <p class="base-upgrade-intro">Cada nível mostra o benefício atual, o próximo efeito e o custo. Os indicadores na estação acompanham o nível instalado.</p>
-        <div id="base-upgrade-modules-list" class="base-modules-list base-upgrade-modules-list" role="list" aria-label="Melhorias desta estação"></div>
+        <p class="base-upgrade-intro">A Base continua visível. Selecione um local para ver seus níveis, benefícios e próximo upgrade.</p>
+        <div class="base-upgrade-workspace">
+          <nav id="base-upgrade-stations-list" class="base-upgrade-stations-list" aria-label="Estações da Base"></nav>
+          <div id="base-upgrade-modules-list" class="base-modules-list base-upgrade-modules-list" role="list" aria-label="Melhorias desta estação"></div>
+        </div>
       </div>
     </section>
 
@@ -492,13 +495,21 @@
         </header>
 
         <div class="base-deploy-workspace">
-          <div id="base-deploy-zones" class="base-deploy-zones" role="radiogroup" aria-label="Zonas de incursão"></div>
+          <section class="base-deploy-map-panel" aria-label="Mapa tático de destinos">
+            <div class="base-deploy-map-legend" aria-label="Legenda do mapa">
+              <span><i class="base-map-legend-line is-open" aria-hidden="true"></i>Rota aberta</span>
+              <span><i class="base-map-legend-line is-next" aria-hidden="true"></i>Próximo acesso</span>
+              <span><i class="base-map-legend-line is-locked" aria-hidden="true"></i>Bloqueada</span>
+            </div>
+            <div id="base-deploy-zones" class="base-deploy-map" role="group" aria-label="Destinos no mapa"></div>
+          </section>
 
           <aside class="base-deploy-briefing">
             <div class="base-deploy-briefing__head">
               <span id="base-deploy-zone-code" class="base-deploy-code">ZONA VERDE · SETOR 01</span>
               <h3 id="base-deploy-zone-name" class="base-deploy-name">Perímetro Rural · Extração</h3>
               <p id="base-deploy-zone-desc" class="base-deploy-desc"></p>
+              <p id="base-deploy-unlock" class="base-deploy-unlock" hidden></p>
             </div>
 
             <div class="base-deploy-stats">
@@ -570,10 +581,19 @@
       </div>
 
       <div class="intro-skip-wrap">
-        <span class="intro-prompt">Clique ou Espaço · Tela Cheia [F11]</span>
-        <button id="btn-skip-intro" class="intro-skip-btn" type="button">
-          Entrar no Menu ⛶
-        </button>
+        <span class="intro-prompt">Escolha como abrir</span>
+        <div class="intro-choice-actions">
+          <button id="btn-intro-window" class="intro-skip-btn intro-skip-btn--primary" type="button" autofocus>
+            Entrar em janela
+          </button>
+          <button id="btn-intro-fullscreen" class="intro-skip-btn" type="button">
+            Entrar em tela cheia
+          </button>
+          <button id="btn-intro-music-toggle" class="intro-skip-btn" type="button" aria-pressed="true">
+            Desligar música
+          </button>
+        </div>
+        <span class="intro-shortcut-hint">F11 alterna depois</span>
       </div>
     </section>
 
@@ -672,6 +692,9 @@
           <div class="menu-topbar__actions">
             <button id="btn-fullscreen-toggle" class="menu-top-btn" type="button" title="Alternar Modo Tela Cheia (F11)">
               ⛶ Tela Cheia [F11]
+            </button>
+            <button id="btn-menu-music-toggle" class="menu-top-btn" type="button" aria-pressed="true">
+              Desligar música
             </button>
             <button id="btn-menu-restart" class="menu-top-btn" type="button" hidden>
               Reiniciar setor

@@ -11,7 +11,8 @@ if (!(canvas instanceof HTMLCanvasElement)) {
 let game: KazzarGame;
 
 const ui = new GameUiController({
-  onSkipIntro: () => game.skipIntro(),
+  onSkipIntro: (fullscreen) => game.skipIntro(fullscreen),
+  onToggleMenuMusic: () => game.toggleMenuMusic(),
   onPrimaryMenuAction: () => game.startOrResume(),
   onStartTutorial: () => game.startTutorial(),
   onStartNewCampaign: () => game.startNewCampaign(),
@@ -75,5 +76,6 @@ game = new KazzarGame(
   },
 );
 
+ui.setMenuMusicEnabled(game.isMenuMusicEnabled());
 game.startLoop();
 

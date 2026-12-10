@@ -4,7 +4,7 @@ import type { WeaponId, WeaponInstance } from './weapons';
 
 export type GameModeKind = 'campaign' | 'tutorial' | 'base' | 'base_raid';
 
-export type BaseStationKind = 'stash' | 'arsenal' | 'infirmary' | 'raid_gate';
+export type BaseStationKind = 'stash' | 'arsenal' | 'infirmary' | 'raid_gate' | 'upgrade_terminal';
 
 export interface BaseStationNode {
   id: string;
@@ -22,6 +22,7 @@ export interface BaseStationNode {
 }
 
 export interface BaseStationUpgradeView {
+  id: string;
   label: string;
   moduleIds: BaseModuleId[];
   serviceModal: 'stash' | 'workshop' | 'deploy' | null;

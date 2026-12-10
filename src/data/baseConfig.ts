@@ -399,10 +399,22 @@ export function getCraftRecipeCost(
 
 export const BASE_STATIONS: BaseStationNode[] = [
   {
+    id: 'station_upgrade_terminal',
+    kind: 'upgrade_terminal',
+    label: 'Central de Melhorias',
+    prompt: '[F] Abrir Central de Melhorias',
+    upgradeModules: [],
+    serviceModal: null,
+    x: 460,
+    y: 605,
+    r: 50,
+    colliders: [{ offsetX: 0, offsetY: 0, radius: 10 }],
+  },
+  {
     id: 'station_stash',
     kind: 'stash',
     label: 'Armário & Cofre',
-    prompt: '[F] Evoluir Armazém · Abrir Cofre',
+    prompt: '[F] Abrir Cofre & Loadout',
     upgradeModules: ['stash'],
     serviceModal: 'stash',
     serviceLabel: 'Abrir Cofre & Loadout',
@@ -415,7 +427,7 @@ export const BASE_STATIONS: BaseStationNode[] = [
     id: 'station_arsenal',
     kind: 'arsenal',
     label: 'Bancada de Operações',
-    prompt: '[F] Evoluir Bancada · Reabastecer armas',
+    prompt: '[F] Oficina · Reabastecer armas',
     upgradeModules: ['tacticalRig', 'workshop'],
     serviceModal: 'workshop',
     serviceLabel: 'Oficina & Fabricação',
@@ -428,7 +440,7 @@ export const BASE_STATIONS: BaseStationNode[] = [
     id: 'station_infirmary',
     kind: 'infirmary',
     label: 'Posto Médico',
-    prompt: '[F] Curar · Evoluir Enfermaria',
+    prompt: '[F] Curar e recuperar',
     upgradeModules: ['infirmary'],
     serviceModal: null,
     x: 295,
@@ -440,7 +452,7 @@ export const BASE_STATIONS: BaseStationNode[] = [
     id: 'station_raid_gate',
     kind: 'raid_gate',
     label: 'Portão de Incursão',
-    prompt: '[F] Evoluir Gerador · Preparar incursão',
+    prompt: '[F] Selecionar incursão',
     upgradeModules: ['generator'],
     serviceModal: 'deploy',
     serviceLabel: 'Selecionar Incursão',
@@ -537,6 +549,23 @@ export const RAID_ZONES: RaidZoneDef[] = [
     unlockRunCount: 18,
     requiredModuleLevels: { generator: 3, workshop: 3, infirmary: 3, tacticalRig: 2 },
   },
+];
+
+export const RAID_MAP_POSITIONS: Record<RaidZoneId, { x: number; y: number }> = {
+  perimetro_rural: { x: 18, y: 72 },
+  complexo_industrial: { x: 45, y: 55 },
+  represa_noturna: { x: 50, y: 22 },
+  usina_hidroeletrica: { x: 82, y: 24 },
+  serra_do_canion: { x: 82, y: 74 },
+};
+
+export const RAID_ROUTE_LINKS: Array<{ from: RaidZoneId; to: RaidZoneId; bend: number }> = [
+  { from: 'perimetro_rural', to: 'complexo_industrial', bend: -8 },
+  { from: 'complexo_industrial', to: 'represa_noturna', bend: -6 },
+  { from: 'represa_noturna', to: 'usina_hidroeletrica', bend: -5 },
+  { from: 'represa_noturna', to: 'serra_do_canion', bend: 10 },
+  { from: 'complexo_industrial', to: 'serra_do_canion', bend: 10 },
+  { from: 'usina_hidroeletrica', to: 'serra_do_canion', bend: 0 },
 ];
 
 export function getRaidZoneById(zoneId: string): RaidZoneDef {
