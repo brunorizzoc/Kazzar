@@ -167,27 +167,27 @@ export function createTextureLibrary(anisotropy: number): TextureLibrary {
     const patch = fbmTile(u, v, 5, 3, 17);
     const crackWave = Math.abs(Math.sin((u * 3 + fbmTile(u, v, 6, 3, 93) * 1.4) * Math.PI * 2));
     const crack = crackWave < 0.055 ? (0.055 - crackWave) / 0.055 : 0;
-    const base = 84 + agg * 30 + patch * 22 - crack * 52;
+    const base = 104 + agg * 24 + patch * 12 - crack * 18;
     return {
       r: base + 3,
       g: base + 2,
       b: base,
-      bump: Math.max(0, 0.52 + agg * 0.34 - crack * 0.52),
-      rough: Math.max(0.32, 0.86 - patch * 0.18 + crack * 0.12),
+      bump: Math.max(0, 0.48 + agg * 0.28 - crack * 0.18),
+      rough: Math.max(0.48, 0.84 - patch * 0.08 + crack * 0.08),
     };
   });
 
   const concrete = generatePbrMaps(256, anisotropy, 2, (u, v) => {
     const n = fbmTile(u, v, 8, 4, 61);
     const fine = fbmTile(u, v, 24, 2, 77);
-    const grimeStreak = Math.max(0, fbmTile(u, v * 0.25, 8, 3, 105) - 0.52) * 1.4;
-    const base = 112 + n * 38 + fine * 14 - grimeStreak * 48;
+    const grimeStreak = Math.max(0, fbmTile(u, v * 0.25, 8, 3, 105) - 0.52) * 0.85;
+    const base = 120 + n * 26 + fine * 10 - grimeStreak * 22;
     return {
       r: base,
       g: base - 3,
       b: base - 9,
-      bump: 0.45 + fine * 0.35 + n * 0.2,
-      rough: Math.min(0.98, 0.78 + fine * 0.14 + grimeStreak * 0.12),
+      bump: 0.44 + fine * 0.24 + n * 0.16,
+      rough: Math.min(0.98, 0.82 + fine * 0.1 + grimeStreak * 0.06),
     };
   });
 

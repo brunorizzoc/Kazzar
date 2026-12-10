@@ -1,9 +1,5 @@
 import * as THREE from 'three';
 import { getItemDef, type BackpackItemId } from '../data/items';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { WEAPONS } from '../data/weapons';
 import type {
   BloodDecal,
@@ -114,8 +110,6 @@ export class IsometricRenderer {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
-  private composer: EffectComposer | null = null;
-  private bloomPass: UnrealBloomPass | null = null;
   private envRenderTarget: THREE.WebGLRenderTarget;
   private texLib: TextureLibrary;
 
@@ -128,8 +122,6 @@ export class IsometricRenderer {
   private activeAtmosphereKey: string | null = null;
 
   private playerRig: CharacterRig;
-  private extractArrow: THREE.Mesh;
-  private extractBeaconBeam: THREE.Mesh;
   private aimLaser: THREE.Mesh;
   private aimTargetRing: THREE.Mesh;
   private hurtEl: HTMLElement | null;
@@ -218,7 +210,6 @@ export class IsometricRenderer {
   private lastQuality: GameSettings['quality'] = DEFAULT_SETTINGS.quality;
   private lastScale: GameSettings['resolutionScale'] = DEFAULT_SETTINGS.resolutionScale;
   private lastShadows: boolean = DEFAULT_SETTINGS.shadows;
-  private lastBloom: boolean = DEFAULT_SETTINGS.bloom;
   private lastDynamicLights: boolean = DEFAULT_SETTINGS.dynamicLights;
   private lastFoliageDetail: boolean = DEFAULT_SETTINGS.foliageDetail;
   private debugFenceColliders = false;
@@ -385,28 +376,6 @@ export class IsometricRenderer {
       isTank: false,
     });
     this.scene.add(this.playerRig.root);
-
-    // Extraction beacon beam & floating directional arrow
-    const beamGeo = new THREE.CylinderGeometry(0.45, 0.85, 16, 12, 1, true);
-    const beamMat = new THREE.MeshBasicMaterial({
-      color: 0x7fc27a,
-      transparent: true,
-      opacity: 0.24,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    this.extractBeaconBeam = new THREE.Mesh(beamGeo, beamMat);
-    this.extractBeaconBeam.visible = false;
-    this.scene.add(this.extractBeaconBeam);
-
-    const arrowGeo = new THREE.ConeGeometry(0.28, 0.72, 4);
-    arrowGeo.rotateZ(-Math.PI / 2);
-    this.extractArrow = new THREE.Mesh(
-      arrowGeo,
-      new THREE.MeshBasicMaterial({ color: 0x8ef086, transparent: true, opacity: 0.9 }),
-    );
-    this.extractArrow.visible = false;
-    this.scene.add(this.extractArrow);
 
     // Mobile twin-stick aim laser sight & target lock ring
     const aimLaserGeo = new THREE.PlaneGeometry(1, 0.14);
@@ -635,24 +604,6 @@ export class IsometricRenderer {
     this.weatherPointsRound.visible = false;
     this.scene.add(this.weatherPointsRound);
 
-    // Post-processing composer (Desktop GPU only; Mobile & Software WebGL render directly for high FPS)
-    if (!this.isSoftwareGl && !this.isMobile) {
-      this.composer = new EffectComposer(this.renderer);
-      const renderPass = new RenderPass(this.scene, this.camera);
-      this.composer.addPass(renderPass);
-
-      this.bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(this.width, this.height),
-        0.32,
-        0.5,
-        0.88,
-      );
-      this.composer.addPass(this.bloomPass);
-
-      const outputPass = new OutputPass();
-      this.composer.addPass(outputPass);
-    }
-
     (
       window as unknown as { __kazzarSetDebugFences?: (enabled: boolean) => void }
     ).__kazzarSetDebugFences = (enabled: boolean) => {
@@ -704,7 +655,6 @@ export class IsometricRenderer {
     this.lastQuality = settings.quality;
     this.lastScale = settings.resolutionScale;
     this.lastShadows = settings.shadows;
-    this.lastBloom = settings.bloom;
     this.lastDynamicLights = settings.dynamicLights;
     this.lastFoliageDetail = settings.foliageDetail;
 
@@ -746,15 +696,6 @@ export class IsometricRenderer {
 
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
-
-    if (this.composer) {
-      this.composer.setPixelRatio(dpr);
-      this.composer.setSize(this.width, this.height);
-    }
-
-    if (this.bloomPass) {
-      this.bloomPass.enabled = settings.bloom;
-    }
 
     if (!prevShadowsEnabled && this.renderer.shadowMap.enabled && this.builtWorld) {
       this.prewarmSceneShaders(this.builtWorld);
@@ -1095,8 +1036,6 @@ export class IsometricRenderer {
     }
 
     const candidates: Array<THREE.Object3D | undefined> = [
-      this.extractBeaconBeam,
-      this.extractArrow,
       this.aimLaser,
       this.aimTargetRing,
       this.chargeTelegraphMesh,
@@ -1253,7 +1192,6 @@ export class IsometricRenderer {
       settings.quality !== this.lastQuality ||
       settings.resolutionScale !== this.lastScale ||
       settings.shadows !== this.lastShadows ||
-      settings.bloom !== this.lastBloom ||
       settings.dynamicLights !== this.lastDynamicLights ||
       settings.foliageDetail !== this.lastFoliageDetail
     ) {
@@ -1284,7 +1222,7 @@ export class IsometricRenderer {
           m.opacity = alpha;
         }
       }
-      const frontOpacity = 0.45 + 0.55 * alpha;
+      const frontOpacity = this.firstPerson ? 1 : 0.45 + 0.55 * alpha;
       for (const m of bRig.frontMaterials) {
         m.opacity = frontOpacity;
       }
@@ -1385,13 +1323,11 @@ export class IsometricRenderer {
       fp.group.rotation.x = Math.cos(timeSec * 1.6 + fp.seed) * 0.03;
     }
 
-    // 5. Extraction pad glow, beacon pillar & player direction arrow (suppressed inside Base Segura Hub)
+    // 5. Extraction pad glow (suppressed inside Base Segura Hub)
     const pul = 0.5 + 0.5 * Math.sin(timeSec * 3.4);
     const pGroundY = getGroundWorldZ(world, player.x, player.y) * WORLD_SCALE;
     if (world.config.isBaseHub) {
       built.extractionProgressRing.visible = false;
-      this.extractBeaconBeam.visible = false;
-      this.extractArrow.visible = false;
     } else if (sectorCleared) {
       built.extractionRingMat.color.setHex(0x7fc27a);
       built.extractionRingMat.emissive.setHex(0x56c252);
@@ -1401,15 +1337,6 @@ export class IsometricRenderer {
         bm.emissive.setHex(0x6ae062);
         bm.emissiveIntensity = 2.0 + pul * 1.2;
       }
-      this.extractBeaconBeam.visible = true;
-      const exGroundY =
-        getGroundWorldZ(world, world.config.extraction.x, world.config.extraction.y) * WORLD_SCALE;
-      this.extractBeaconBeam.position.set(
-        world.config.extraction.x * WORLD_SCALE,
-        exGroundY + 8,
-        world.config.extraction.y * WORLD_SCALE,
-      );
-      (this.extractBeaconBeam.material as THREE.MeshBasicMaterial).opacity = 0.18 + pul * 0.12;
 
       if (extractionTimer > 0) {
         const pct = Math.min(1, extractionTimer / world.config.extractionDuration);
@@ -1423,27 +1350,6 @@ export class IsometricRenderer {
       built.extractionRingMat.emissive.setHex(0x2a3828);
       built.extractionRingMat.emissiveIntensity = 0.45;
       built.extractionProgressRing.visible = false;
-      this.extractBeaconBeam.visible = false;
-    }
-
-    if (!world.config.isBaseHub && sectorCleared && state === 'PLAYING') {
-      const dx = world.config.extraction.x - player.x;
-      const dy = world.config.extraction.y - player.y;
-      const d = Math.hypot(dx, dy);
-      if (d > 220) {
-        const ang = Math.atan2(dy, dx);
-        this.extractArrow.visible = true;
-        this.extractArrow.position.set(
-          (player.x + Math.cos(ang) * 44) * WORLD_SCALE,
-          pGroundY + 1.35 + (player.jumpZ ?? 0) * WORLD_SCALE,
-          (player.y + Math.sin(ang) * 44) * WORLD_SCALE,
-        );
-        this.extractArrow.rotation.y = -ang;
-      } else {
-        this.extractArrow.visible = false;
-      }
-    } else {
-      this.extractArrow.visible = false;
     }
 
     // 6. Pickups, Objectives, Base Stations, Enemies, Fauna & Player Rig
@@ -1874,12 +1780,8 @@ export class IsometricRenderer {
       this.hurtEl.style.opacity = hurtTimer > 0 ? String(Math.min(0.65, hurtTimer * 1.1)) : '0';
     }
 
-    // 12. Render scene (EffectComposer only when bloom is enabled on GPU, direct render otherwise for max FPS)
-    if (this.composer && !this.isSoftwareGl && settings.bloom) {
-      this.composer.render();
-    } else {
-      this.renderer.render(this.scene, this.camera);
-    }
+    // 12. Render directly without a post-processing pass.
+    this.renderer.render(this.scene, this.camera);
   }
 
   private updateFirstPersonViewmodel(
@@ -2025,7 +1927,6 @@ export class IsometricRenderer {
     this.dynamicItemMats.clear();
     this.texLib.dispose();
     this.envRenderTarget.dispose();
-    this.composer?.dispose();
     this.renderer.dispose();
   }
 }

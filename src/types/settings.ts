@@ -12,7 +12,6 @@ export interface GameSettings {
   quality: GraphicsQuality;
   shadows: boolean;
   particles: boolean;
-  bloom: boolean;
   dynamicLights: boolean;
   foliageDetail: boolean;
   resolutionScale: ResolutionScale;
@@ -26,7 +25,6 @@ export const DEFAULT_SETTINGS: GameSettings = {
   quality: 'medium',
   shadows: true,
   particles: true,
-  bloom: false,
   dynamicLights: true,
   foliageDetail: true,
   resolutionScale: 1,

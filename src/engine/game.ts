@@ -1675,7 +1675,6 @@ export class KazzarGame {
           ...next,
           shadows: partial.shadows ?? false,
           particles: partial.particles ?? false,
-          bloom: partial.bloom ?? false,
           dynamicLights: partial.dynamicLights ?? false,
           foliageDetail: partial.foliageDetail ?? false,
         };
@@ -1684,7 +1683,6 @@ export class KazzarGame {
           ...next,
           shadows: partial.shadows ?? true,
           particles: partial.particles ?? true,
-          bloom: partial.bloom ?? false,
           dynamicLights: partial.dynamicLights ?? true,
           foliageDetail: partial.foliageDetail ?? true,
         };
@@ -1693,7 +1691,6 @@ export class KazzarGame {
           ...next,
           shadows: partial.shadows ?? true,
           particles: partial.particles ?? true,
-          bloom: partial.bloom ?? true,
           dynamicLights: partial.dynamicLights ?? true,
           foliageDetail: partial.foliageDetail ?? true,
         };
