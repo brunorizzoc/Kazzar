@@ -436,6 +436,7 @@ export function buildOrganicTerrainMaps(
   const isHydro = layout === 'hydro_plant';
   const isCanyon = layout === 'canyon_coast';
   const isHarbor = layout === 'urban_harbor';
+  const isBaseHub = Boolean(world.config.isBaseHub);
   const ww = world.config.worldSize;
   const marginMeters = (extentMeters - worldMeters) * 0.5;
   const metersPerWorldUnit = worldMeters / ww;
@@ -455,7 +456,7 @@ export function buildOrganicTerrainMaps(
       const organicDirt = Math.max(0, Math.min(1, (macro - 0.36) * 2.1));
 
       // Dirt trails & structural pads
-      let trailWeight = organicDirt * (isIndustrial ? 0.62 : 0.45);
+      let trailWeight = isBaseHub ? 0.12 : organicDirt * (isIndustrial ? 0.62 : 0.45);
       const dSpawn = Math.hypot(gx - world.config.spawn.x, wy - world.config.spawn.y);
       const dExt = Math.hypot(gx - world.config.extraction.x, wy - world.config.extraction.y);
       if (dSpawn < 220) trailWeight = Math.max(trailWeight, 1 - dSpawn / 220);
@@ -478,9 +479,12 @@ export function buildOrganicTerrainMaps(
 
       for (const b of world.buildings) {
         if (Math.abs(gx - b.x) < b.hw + 75 && Math.abs(wy - b.y) < b.hd + 75) {
-          trailWeight = Math.max(trailWeight, 0.65);
+          trailWeight = Math.max(trailWeight, isBaseHub ? 1 : 0.65);
           break;
         }
+      }
+      if (isBaseHub && Math.abs(gx - 460) < 64 && wy > 660 && wy < world.config.extraction.y + 48) {
+        trailWeight = Math.max(trailWeight, 0.92);
       }
 
       // Distinct biome terrain palettes (with elevation & cliff-slope blending on canyon_coast)
@@ -518,13 +522,13 @@ export function buildOrganicTerrainMaps(
         b = (baseB + (72 - baseB) * trailWeight * 0.55) * shade;
         rough = Math.max(0.42, rough - mudBank * 0.38);
       } else {
-        let grassR = isHydro || isSnow ? 190 : isHarbor ? 68 : isIndustrial ? 64 : isWet ? 98 : 124;
-        let grassG = isHydro || isSnow ? 204 : isHarbor ? 84 : isIndustrial ? 70 : isWet ? 116 : 144;
-        let grassB = isHydro || isSnow ? 216 : isHarbor ? 82 : isIndustrial ? 62 : isWet ? 82 : 96;
+        let grassR = isBaseHub ? 108 : isHydro || isSnow ? 190 : isHarbor ? 68 : isIndustrial ? 64 : isWet ? 98 : 124;
+        let grassG = isBaseHub ? 113 : isHydro || isSnow ? 204 : isHarbor ? 84 : isIndustrial ? 70 : isWet ? 116 : 144;
+        let grassB = isBaseHub ? 116 : isHydro || isSnow ? 216 : isHarbor ? 82 : isIndustrial ? 62 : isWet ? 82 : 96;
 
-        const dirtR = isHydro || isSnow ? 152 : isHarbor ? 60 : isIndustrial ? 72 : isWet ? 104 : 138;
-        const dirtG = isHydro || isSnow ? 162 : isHarbor ? 68 : isIndustrial ? 68 : isWet ? 92 : 120;
-        const dirtB = isHydro || isSnow ? 170 : isHarbor ? 72 : isIndustrial ? 64 : isWet ? 74 : 94;
+        const dirtR = isBaseHub ? 78 : isHydro || isSnow ? 152 : isHarbor ? 60 : isIndustrial ? 72 : isWet ? 104 : 138;
+        const dirtG = isBaseHub ? 84 : isHydro || isSnow ? 162 : isHarbor ? 68 : isIndustrial ? 68 : isWet ? 92 : 120;
+        const dirtB = isBaseHub ? 87 : isHydro || isSnow ? 170 : isHarbor ? 72 : isIndustrial ? 64 : isWet ? 74 : 94;
 
         if ((isHydro || isSnow) && macro > 0.36 && mudBank < 0.45) {
           const snowMix = Math.min(1, (macro - 0.36) * 2.5);

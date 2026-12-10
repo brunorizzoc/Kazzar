@@ -43,11 +43,15 @@ const ui = new GameUiController({
   onStoreEquippedToStash: (slot) => game.storeEquippedToStash(slot),
   onSellStashItem: (stashIndex, sellAll) => game.sellStashItem(stashIndex, sellAll),
   onDismantleStashItem: (stashIndex, dismantleAll) => game.dismantleStashItem(stashIndex, dismantleAll),
+  onSellBaseWeapon: (weaponStashIndex) => game.sellBaseWeaponFromStash(weaponStashIndex),
+  onDismantleBaseWeapon: (weaponStashIndex) => game.dismantleBaseWeaponFromStash(weaponStashIndex),
   onUpgradeBaseModule: (moduleId) => game.upgradeBaseModule(moduleId),
   onCraftBaseItem: (recipeId) => game.craftBaseItem(recipeId),
   onSelectBaseWeapon: (weaponId) => game.selectBasePrimaryWeapon(weaponId),
+  onEquipBaseWeaponFromStash: (stashIndex, loadoutIndex) =>
+    game.equipBaseWeaponFromStash(stashIndex, loadoutIndex),
+  onStoreBaseWeapon: (loadoutIndex) => game.storeBaseWeaponToStash(loadoutIndex),
   onLaunchBaseRaid: (zoneId) => game.launchBaseRaid(zoneId),
-  onHealAtBase: () => game.healAtBaseInfirmary(),
 });
 
 game = new KazzarGame(

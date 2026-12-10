@@ -51,22 +51,6 @@
     <div id="obj" hidden>Elimine todos os infectados</div>
     <div id="prompt" class="interaction-banner" hidden></div>
 
-    <!-- Base Mode Top Tactical Bar -->
-    <div id="base-hud-bar" class="base-hud-bar" hidden aria-label="Painel rápido da Base">
-      <div class="base-hud-bar__meta">
-        <span id="base-hud-mode-badge" class="base-hud-badge">ABRIGO SEGURO</span>
-        <span id="base-hud-credits" class="base-hud-stat tabular">K$ 180</span>
-        <span id="base-hud-scrap" class="base-hud-stat tabular">Sucata 3</span>
-        <span id="base-hud-stash-cap" class="base-hud-stat tabular">Cofre 0/20</span>
-      </div>
-      <div id="base-hud-actions" class="base-hud-bar__actions">
-        <button id="btn-base-hud-stash" class="base-hud-btn" type="button">Cofre &amp; Loadout</button>
-        <button id="btn-base-hud-workshop" class="base-hud-btn" type="button">Oficina &amp; Módulos</button>
-        <button id="btn-base-hud-deploy" class="base-hud-btn base-hud-btn--primary" type="button">Iniciar Run</button>
-        <button id="btn-base-hud-heal" class="base-hud-btn" type="button">Enfermaria</button>
-      </div>
-    </div>
-
     <!-- Dedicated Boss Health Bar (Top Center) -->
     <div id="boss-bar-wrap" class="boss-bar-wrap" hidden>
       <div class="boss-bar-head">
@@ -335,9 +319,17 @@
               <span id="base-stash-sub" class="backpack-col-sub tabular">Protegido contra KIA</span>
             </div>
             <div id="base-stash-empty" class="base-panel-empty" hidden>
-              Seu cofre está vazio. Saqueie caixas nas incursões e extraia vivo para guardar itens aqui.
+              Sem suprimentos guardados. Saqueie caixas nas incursões e extraia vivo para trazer itens.
             </div>
             <div id="base-stash-grid" class="base-item-grid" role="list" aria-label="Itens no Cofre da Base"></div>
+            <div class="base-stash-weapons-box">
+              <div class="base-sub-row">
+                <span class="base-sub-label">Rack Seguro de Armas</span>
+                <span id="base-weapon-stash-count" class="backpack-col-sub tabular">0 / 4 armas</span>
+              </div>
+              <div id="base-weapon-stash-empty" class="base-panel-empty" hidden>Nenhuma arma guardada no rack.</div>
+              <div id="base-weapon-stash-grid" class="base-weapon-stash-grid" role="list" aria-label="Armas guardadas em segurança"></div>
+            </div>
           </div>
 
           <!-- Column 2: Active Weapon, Equipped Gear & Run Backpack -->
@@ -348,8 +340,9 @@
             </div>
 
             <div class="base-weapon-box">
-              <span class="base-sub-label">Arma Principal [1–4]</span>
-              <div id="base-weapon-pills" class="base-weapon-pills" role="radiogroup" aria-label="Arma inicial da incursão"></div>
+              <span class="base-sub-label">Armas da Incursão · Máximo 2</span>
+              <span class="base-weapon-card__ammo">A Pistola K9 retorna após KIA; as demais armas levadas podem ser perdidas.</span>
+              <div id="base-loadout-weapons" class="base-loadout-weapons" role="list" aria-label="Armas levadas para a incursão"></div>
             </div>
 
             <div class="base-gear-box">
@@ -380,7 +373,7 @@
           <!-- Column 3: Inspector & Transfer Actions -->
           <aside id="base-inspector" class="backpack-inspector">
             <div id="base-inspector-empty" class="backpack-inspector-empty">
-              Clique em um item do Cofre para mover para a Mochila ou equipar direto, ou selecione um item do seu Loadout para guardar no Cofre.
+              Mova itens entre o Cofre e a Mochila. No Rack Seguro, escolha quais armas levar e quais proteger contra KIA.
             </div>
             <div id="base-inspector-detail" class="backpack-inspector-detail" hidden>
               <div class="backpack-detail-visual">
@@ -453,13 +446,44 @@
       </div>
     </section>
 
+    <section id="base-upgrade-overlay" class="overlay overlay--backpack overlay--base-modal" aria-label="Evolução da estação" hidden>
+      <div class="backpack-modal base-upgrade-shell">
+        <header class="backpack-head">
+          <div class="backpack-title-wrap">
+            <span class="backpack-kicker">INFRAESTRUTURA DA BASE · NÍVEL &amp; BENEFÍCIOS</span>
+            <h2 id="base-upgrade-title" class="backpack-title">Estação</h2>
+          </div>
+          <div class="backpack-head-right">
+            <span id="base-upgrade-credits" class="base-credits-pill tabular">K$ 0</span>
+            <span id="base-upgrade-scrap" class="backpack-capacity tabular">Sucata 0</span>
+            <button id="btn-base-upgrade-service" class="btn-secondary btn-compact" type="button" hidden></button>
+            <button id="btn-base-upgrade-close" class="btn-secondary btn-compact" type="button">Fechar [ESC]</button>
+          </div>
+        </header>
+        <p class="base-upgrade-intro">Cada nível mostra o benefício atual, o próximo efeito e o custo. Os indicadores na estação acompanham o nível instalado.</p>
+        <div id="base-upgrade-modules-list" class="base-modules-list base-upgrade-modules-list" role="list" aria-label="Melhorias desta estação"></div>
+      </div>
+    </section>
+
+    <section id="base-action-confirm-overlay" class="overlay base-action-confirm-overlay" hidden>
+      <div class="base-action-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="base-action-confirm-title" aria-describedby="base-action-confirm-text">
+        <span class="base-action-confirm-kicker">AÇÃO IRREVERSÍVEL</span>
+        <h2 id="base-action-confirm-title">Confirmar ação?</h2>
+        <p id="base-action-confirm-text"></p>
+        <div class="base-action-confirm-actions">
+          <button id="btn-base-action-cancel" class="btn-secondary btn-compact" type="button">Cancelar</button>
+          <button id="btn-base-action-confirm" class="btn-primary btn-compact" type="button">Confirmar</button>
+        </div>
+      </div>
+    </section>
+
     <!-- Base Mode: Raid Gate / Zone Selection Modal -->
     <section id="base-deploy-overlay" class="overlay overlay--backpack overlay--base-modal" aria-label="Portão de Incursão" hidden>
       <div class="backpack-modal base-deploy-shell">
         <header class="backpack-head">
           <div class="backpack-title-wrap">
-            <span class="backpack-kicker">PORTÃO NORTE · SAÍDA TÁTICA</span>
-            <h2 class="backpack-title">Portão de Incursão &amp; Extração</h2>
+            <span class="backpack-kicker">PORTÃO NORTE · MAPA TÁTICO</span>
+            <h2 class="backpack-title">Mapa de Incursões</h2>
           </div>
           <div class="backpack-head-right">
             <span id="base-deploy-credits" class="base-credits-pill tabular">K$ 150</span>

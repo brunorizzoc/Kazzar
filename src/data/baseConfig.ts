@@ -1,22 +1,34 @@
 import type {
   BaseCraftRecipe,
   BaseModeSaveData,
+  BaseModeMetricsSave,
   BaseModuleDef,
   BaseModuleId,
   BaseModuleLevels,
   BaseStationNode,
   RaidZoneDef,
+  RaidZoneId,
 } from '../types/baseMode';
 import { WEAPON_ORDER, WEAPONS } from './weapons';
+import type { WeaponId } from '../types/weapons';
 import type { SavedBackpackItem } from '../types/save';
 import type { BackpackItemId } from './items';
 
-export const BASE_MODE_SAVE_VERSION = 2;
+export const BASE_MODE_SAVE_VERSION = 3;
+
+export const BASE_WEAPON_ECONOMY: Record<WeaponId, { sellCredits: number; scrapYield: number }> = {
+  pistola_k9: { sellCredits: 0, scrapYield: 0 },
+  escopeta_tatica: { sellCredits: 45, scrapYield: 1 },
+  rifle_assalto: { sellCredits: 55, scrapYield: 2 },
+  sniper_tatica: { sellCredits: 55, scrapYield: 2 },
+};
 
 export const BASE_MODE_BALANCE = {
   stashDefaultSlots: 20,
   stashMaxSlots: 84,
   stashSlotsPerLevel: 16,
+  raidWeaponSlots: 2,
+  weaponStashSlots: WEAPON_ORDER.length,
   raidBackpackSlots: 8,
   raidBackpackSlotsPerLevel: 4,
   maxRaidBackpackSlots: 24,
@@ -60,6 +72,11 @@ export const BASE_MODE_BALANCE = {
     { kind: 'luvas_assalto' as const, weight: 0.7 },
     { kind: 'botas_combate' as const, weight: 0.7 },
   ],
+  raidHeatRunsPerLevel: 2,
+  raidHeatMaxLevel: 6,
+  raidHeatEnemyCountPerLevel: 2,
+  raidHeatHpPerLevel: 0.06,
+  raidHeatSpeedPerLevel: 0.02,
 };
 
 export const BASE_MODULE_ORDER: BaseModuleId[] = [
@@ -385,37 +402,55 @@ export const BASE_STATIONS: BaseStationNode[] = [
     id: 'station_stash',
     kind: 'stash',
     label: 'Armário & Cofre',
-    prompt: '[F] Abrir Cofre, Venda & Loadout',
+    prompt: '[F] Evoluir Armazém · Abrir Cofre',
+    upgradeModules: ['stash'],
+    serviceModal: 'stash',
+    serviceLabel: 'Abrir Cofre & Loadout',
     x: 290,
     y: 460,
     r: 46,
+    colliders: [{ offsetX: 0, offsetY: 0, radius: 9 }],
   },
   {
     id: 'station_arsenal',
     kind: 'arsenal',
-    label: 'Oficina & Módulos',
-    prompt: '[F] Abrir Oficina, Módulos & Craft',
+    label: 'Bancada de Operações',
+    prompt: '[F] Evoluir Bancada · Reabastecer armas',
+    upgradeModules: ['tacticalRig', 'workshop'],
+    serviceModal: 'workshop',
+    serviceLabel: 'Oficina & Fabricação',
     x: 625,
     y: 390,
     r: 46,
+    colliders: [{ offsetX: 0, offsetY: 0, radius: 11 }],
   },
   {
     id: 'station_infirmary',
     kind: 'infirmary',
     label: 'Posto Médico',
-    prompt: '[F] Estabilizar Saúde & Fôlego',
+    prompt: '[F] Curar · Evoluir Enfermaria',
+    upgradeModules: ['infirmary'],
+    serviceModal: null,
     x: 295,
     y: 285,
     r: 44,
+    colliders: [{ offsetX: 0, offsetY: 0, radius: 8 }],
   },
   {
     id: 'station_raid_gate',
     kind: 'raid_gate',
     label: 'Portão de Incursão',
-    prompt: '[F] Iniciar Run de Extração',
+    prompt: '[F] Evoluir Gerador · Preparar incursão',
+    upgradeModules: ['generator'],
+    serviceModal: 'deploy',
+    serviceLabel: 'Selecionar Incursão',
     x: 460,
     y: 785,
     r: 62,
+    colliders: [
+      { offsetX: -21, offsetY: 0, radius: 4 },
+      { offsetX: 21, offsetY: 0, radius: 4 },
+    ],
   },
 ];
 
@@ -436,33 +471,71 @@ export const RAID_ZONES: RaidZoneDef[] = [
   },
   {
     id: 'complexo_industrial',
-    levelId: 'sector_02',
-    code: 'ZONA AMARELA · CAMADA 4',
+    levelId: 'raid_industrial',
+    code: 'ZONA AMARELA · SETOR 02',
     name: 'Complexo Industrial',
     risk: 'medium',
-    riskLabel: 'Risco Médio · Em Breve',
+    riskLabel: 'Risco Médio',
     unlocked: false,
-    unlockHint: 'Disponível na Camada 4 (Zonas Multi-Risco)',
+    unlockHint: 'Bloqueada',
     description:
-      'Pátio ferroviário com atiradores armados, barris químicos e alta concentração de materiais avançados e coletes Tier 2.',
+      'Pátio ferroviário sob tempestade, com patrulhas armadas e chance maior de encontrar equipamentos Tier 2.',
     threatSummary: 'Inimigos armados + Blindados',
-    lootHighlights: ['Ligas Industriais', 'Equipamentos Tier 2', 'Munição Pesada'],
+    lootHighlights: ['Equipamentos Tier 2', 'Munição & Suprimentos', 'Sucata'],
     extractionSeconds: 5,
+    unlockRunCount: 3,
+    requiredModuleLevels: { generator: 2 },
   },
   {
     id: 'represa_noturna',
-    levelId: 'sector_05',
-    code: 'ZONA VERMELHA · CAMADA 4',
+    levelId: 'raid_night',
+    code: 'ZONA VERMELHA · SETOR 03',
     name: 'Distrito Noturno',
     risk: 'high',
-    riskLabel: 'Risco Alto · Em Breve',
+    riskLabel: 'Risco Alto',
     unlocked: false,
-    unlockHint: 'Disponível na Camada 4 (Zonas Multi-Risco)',
+    unlockHint: 'Bloqueada',
     description:
       'Incursão noturna de alta letalidade com patrulhas de elite e chefes ativos. Exige lanterna tática e bom equipamento.',
     threatSummary: 'Hordas noturnas + Chefe em patrulha',
-    lootHighlights: ['Loot Raro Garantido', 'Alta Recompensa K$'],
+    lootHighlights: ['Chance elevada de loot raro', 'Equipamentos Tier 2', 'K$ por combate'],
     extractionSeconds: 6,
+    unlockRunCount: 7,
+    requiredModuleLevels: { generator: 3, workshop: 2, infirmary: 2 },
+  },
+  {
+    id: 'usina_hidroeletrica',
+    levelId: 'raid_hydro',
+    code: 'ZONA AZUL · SETOR 04',
+    name: 'Usina Hidrelétrica',
+    risk: 'high',
+    riskLabel: 'Risco Alto · Frio Extremo',
+    unlocked: false,
+    unlockHint: 'Bloqueada',
+    description:
+      'Uma usina congelada com patrulhas blindadas. O frio exige atenção e reduz a margem para permanecer explorando.',
+    threatSummary: '26 infectados · Frio extremo · Chefe',
+    lootHighlights: ['Equipamentos Tier 2', 'Suprimentos Médicos', 'Sucata'],
+    extractionSeconds: 7,
+    unlockRunCount: 13,
+    requiredModuleLevels: { generator: 3, infirmary: 2, tacticalRig: 2 },
+  },
+  {
+    id: 'serra_do_canion',
+    levelId: 'raid_canyon',
+    code: 'ZONA VERMELHA · SETOR 05',
+    name: 'Serra do Cânion',
+    risk: 'high',
+    riskLabel: 'Risco Alto · Emboscada',
+    unlocked: false,
+    unlockHint: 'Bloqueada',
+    description:
+      'Uma rota exposta a atiradores e ao Alvo Ômega. A recompensa é melhor, mas uma baixa custa caro.',
+    threatSummary: '30 infectados · Atiradores · Chefe',
+    lootHighlights: ['Maior chance de Tier 2', 'Alta recompensa K$', 'Suprimentos raros'],
+    extractionSeconds: 8,
+    unlockRunCount: 18,
+    requiredModuleLevels: { generator: 3, workshop: 3, infirmary: 3, tacticalRig: 2 },
   },
 ];
 
@@ -470,10 +543,74 @@ export function getRaidZoneById(zoneId: string): RaidZoneDef {
   return RAID_ZONES.find((z) => z.id === zoneId) ?? RAID_ZONES[0];
 }
 
+export function getRaidHeatLevel(extractedRuns: number): number {
+  return Math.min(
+    BASE_MODE_BALANCE.raidHeatMaxLevel,
+    Math.floor(Math.max(0, extractedRuns) / BASE_MODE_BALANCE.raidHeatRunsPerLevel),
+  );
+}
+
+export function getRaidZonesForProgress(
+  metrics: BaseModeMetricsSave,
+  modules: BaseModuleLevels,
+): RaidZoneDef[] {
+  const heatLevel = getRaidHeatLevel(metrics.runsExtracted);
+  return RAID_ZONES.map((zone) => {
+    const unmetRequirements: string[] = [];
+    if (metrics.runsExtracted < (zone.unlockRunCount ?? 0)) {
+      unmetRequirements.push(`Extrações ${metrics.runsExtracted}/${zone.unlockRunCount}`);
+    }
+    for (const moduleId of BASE_MODULE_ORDER) {
+      const requiredLevel = zone.requiredModuleLevels?.[moduleId];
+      if (requiredLevel === undefined) continue;
+      const currentLevel = modules[moduleId] ?? 1;
+      if (currentLevel < requiredLevel) {
+        unmetRequirements.push(`${BASE_MODULES[moduleId].name} Nv.${requiredLevel}`);
+      }
+    }
+    const unlocked = unmetRequirements.length === 0;
+    const threatSummary =
+      zone.id === 'perimetro_rural' && heatLevel > 0
+        ? `${12 + heatLevel * BASE_MODE_BALANCE.raidHeatEnemyCountPerLevel} infectados · Calor ${heatLevel}/${BASE_MODE_BALANCE.raidHeatMaxLevel}`
+        : zone.threatSummary;
+    return {
+      ...zone,
+      unlocked,
+      unlockHint: unlocked
+        ? undefined
+        : `Requisitos: ${unmetRequirements.join(' · ')}`,
+      threatSummary,
+    };
+  });
+}
+
 export type RaidCrateLootOutcome = (typeof BASE_MODE_BALANCE.raidCrateLootWeights)[number]['kind'];
 
-export function rollRaidCrateLoot(): RaidCrateLootOutcome {
-  const pool = BASE_MODE_BALANCE.raidCrateLootWeights;
+const RAID_TIER_TWO_ITEMS = new Set<string>([
+  'capacete_pesado',
+  'colete_balistico',
+  'luvas_assalto',
+  'botas_combate',
+]);
+
+const RAID_TIER_TWO_MULTIPLIERS: Record<RaidZoneId, number> = {
+  perimetro_rural: 0,
+  complexo_industrial: 2,
+  represa_noturna: 4,
+  usina_hidroeletrica: 6,
+  serra_do_canion: 8,
+};
+
+export function rollRaidCrateLoot(
+  zoneId: RaidZoneId = 'perimetro_rural',
+): RaidCrateLootOutcome {
+  const tierTwoMultiplier = RAID_TIER_TWO_MULTIPLIERS[zoneId];
+  const pool = BASE_MODE_BALANCE.raidCrateLootWeights.map((entry) => ({
+    ...entry,
+    weight: RAID_TIER_TWO_ITEMS.has(entry.kind)
+      ? entry.weight * tierTwoMultiplier
+      : entry.weight,
+  }));
   const total = pool.reduce((acc, e) => acc + e.weight, 0);
   let r = Math.random() * total;
   for (const entry of pool) {
@@ -506,9 +643,19 @@ export function createDefaultBaseModeSave(): BaseModeSaveData {
     stashMaxSlots: getStashCapacityForLevel(modules.stash),
     modules,
     stash: BASE_MODE_BALANCE.starterStash.map((it) => ({ ...it })),
+    weaponStash: WEAPON_ORDER.filter((id) => id !== 'pistola_k9' && id !== 'escopeta_tatica').map(
+      (id) => {
+        const def = WEAPONS[id];
+        return {
+          defId: def.id,
+          ammoInMag: def.magSize,
+          reserveAmmo: def.defaultReserve,
+        };
+      },
+    ),
     loadout: {
       selectedWeapon: 'pistola_k9',
-      weapons: WEAPON_ORDER.map((id) => {
+      weapons: WEAPON_ORDER.filter((id) => id === 'pistola_k9' || id === 'escopeta_tatica').map((id) => {
         const def = WEAPONS[id];
         return {
           defId: def.id,

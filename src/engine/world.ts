@@ -419,29 +419,29 @@ function buildBaseOutpostWorld(config: LevelConfig, weather: WeatherKind): World
   const buildings: BuildingObstacle[] = [
     {
       type: 'building',
-      style: 'shelter',
-      x: 295,
-      y: 205,
-      hw: 82,
-      hd: 58,
-      h: 50,
-      doorX: 295,
-      doorHalfW: 24,
-      wallThickness: 8,
+      style: 'warehouse',
+      x: 460,
+      y: 450,
+      hw: 235,
+      hd: 195,
+      h: 72,
+      doorX: 460,
+      doorHalfW: 75,
+      wallThickness: 10,
       roofAlpha: 1,
-      wallColor: [92, 106, 114],
-      roofColor: [84, 96, 106],
+      wallColor: [128, 138, 140],
+      roofColor: [94, 105, 109],
       seed: 707,
     },
   ];
   const obstacles: WorldObstacle[] = [...buildings];
 
-  // Physical workstation & range crates (offset cleanly from station centers)
+  // Storage props are grouped inside the warehouse, away from station markers.
   const crateSpecs: Array<{ x: number; y: number; rot: number }> = [
-    { x: 235, y: 460, rot: 0.15 }, // Stash crate backup
-    { x: 682, y: 392, rot: -0.2 }, // Arsenal ammo rack
-    { x: 665, y: 272, rot: 0.05 }, // Range barrier left
-    { x: 760, y: 278, rot: -0.1 }, // Range barrier right
+    { x: 270, y: 535, rot: 0.15 },
+    { x: 650, y: 450, rot: -0.2 },
+    { x: 650, y: 485, rot: 0.05 },
+    { x: 270, y: 575, rot: -0.1 },
   ];
   crateSpecs.forEach((cs, idx) => {
     obstacles.push({
@@ -460,18 +460,12 @@ function buildBaseOutpostWorld(config: LevelConfig, weather: WeatherKind): World
     });
   });
 
-  // Perimeter trees framing the safe compound
+  // A few trees remain outside the working yard.
   const baseTrees: Array<[number, number, number]> = [
-    [88, 92, 1.05],
-    [140, 145, 0.94],
-    [830, 95, 1.12],
-    [845, 225, 0.98],
-    [95, 635, 1.06],
-    [135, 835, 1.0],
-    [825, 650, 1.08],
-    [810, 835, 0.95],
-    [515, 105, 1.04],
-    [95, 385, 0.92],
+    [82, 88, 1.05],
+    [838, 92, 1.12],
+    [88, 842, 1.06],
+    [840, 838, 0.95],
   ];
   baseTrees.forEach(([tx, ty, sc], idx) => {
     obstacles.push({
@@ -485,9 +479,8 @@ function buildBaseOutpostWorld(config: LevelConfig, weather: WeatherKind): World
     });
   });
 
-  // Tactical wooden fences flanking range and south departure gate
+  // Low barriers keep the exit lane clear without turning the yard into a maze.
   const fenceSpecs: Array<{ x: number; y: number; panels: number; rot: number }> = [
-    { x: 590, y: 235, panels: 2, rot: Math.PI / 2 },
     { x: 300, y: 718, panels: 3, rot: 0 },
     { x: 620, y: 718, panels: 3, rot: 0 },
   ];
@@ -504,11 +497,11 @@ function buildBaseOutpostWorld(config: LevelConfig, weather: WeatherKind): World
     });
   }
 
-  // Safe practice barrels (non-explosive blue steel drums at NE range)
+  // Non-explosive utility drums beside the warehouse.
   const barrels: BarrelObstacle[] = [
-    [695, 212],
-    [735, 206],
-    [775, 214],
+    [810, 350],
+    [842, 388],
+    [810, 426],
   ].map(([bx, by], idx) => {
     const b: BarrelObstacle = {
       type: 'barrel',
@@ -533,15 +526,16 @@ function buildBaseOutpostWorld(config: LevelConfig, weather: WeatherKind): World
     const y = Math.floor(i / gridCount) * tileSize + tileSize * 0.5;
     let dirtWeight = 0.08;
     const dCenter = Math.hypot(x - 460, y - 470);
+    if (Math.abs(x - 460) < 245 && Math.abs(y - 450) < 205) {
+      dirtWeight = Math.max(dirtWeight, 0.92);
+    }
     if (dCenter < 170) dirtWeight = Math.max(dirtWeight, 0.72 * (1 - dCenter / 210));
     if (Math.abs(y - roadY) < roadHalfW + 18) dirtWeight = Math.max(dirtWeight, 0.82);
     for (const st of stations) {
       const dPath = distToSegment(x, y, 460, 470, st.x, st.y);
       if (dPath < 62) dirtWeight = Math.max(dirtWeight, 0.78 * (1 - dPath / 72));
     }
-    if (Math.abs(x - 295) < 110 && Math.abs(y - 205) < 95) {
-      dirtWeight = Math.max(dirtWeight, 0.68);
-    }
+    if (Math.abs(x - 460) < 90 && y > 660 && y < roadY + 45) dirtWeight = Math.max(dirtWeight, 0.88);
     tiles.push({
       dirtWeight: Math.min(1, dirtWeight),
       shade: 0.9 + R() * 0.14,
@@ -715,29 +709,34 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
           cabin: [108, 122, 134],
           brick: [94, 108, 122],
           shelter: [84, 98, 112],
+          warehouse: [104, 113, 116],
         }
       : layout === 'urban_harbor'
         ? {
             cabin: [88, 96, 104],
             brick: [94, 104, 116],
             shelter: [74, 86, 94],
+            warehouse: [92, 102, 106],
           }
         : layout === 'industrial'
           ? {
               cabin: [112, 98, 86],
               brick: [124, 116, 108],
               shelter: [92, 98, 92],
+              warehouse: [104, 113, 116],
             }
           : layout === 'canyon_coast'
             ? {
                 cabin: [164, 114, 82],
                 brick: [148, 94, 72],
                 shelter: [122, 104, 82],
+                warehouse: [142, 110, 91],
               }
             : {
                 cabin: [138, 108, 76],
                 brick: [148, 136, 122],
                 shelter: [114, 120, 102],
+                warehouse: [104, 113, 116],
               };
 
   const roofPalettes: Record<BuildingStyle, [number, number, number]> =
@@ -746,23 +745,27 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
           cabin: [176, 188, 198],
           brick: [158, 172, 184],
           shelter: [164, 176, 186],
+          warehouse: [142, 153, 158],
         }
       : layout === 'urban_harbor'
         ? {
             cabin: [68, 76, 84],
             brick: [56, 64, 74],
             shelter: [82, 92, 96],
+            warehouse: [64, 76, 82],
           }
         : layout === 'canyon_coast'
           ? {
               cabin: [124, 68, 48],
               brick: [96, 68, 56],
               shelter: [132, 114, 88],
+              warehouse: [106, 84, 66],
             }
           : {
               cabin: [108, 66, 52],
               brick: [76, 70, 66],
               shelter: [118, 124, 122],
+              warehouse: [84, 96, 101],
             };
 
   const targetBuildings = Math.max(config.buildingCount, 4);

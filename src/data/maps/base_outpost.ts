@@ -4,10 +4,10 @@ import type { LevelConfig } from '../../types/game';
 export const LEVEL_BASE_OUTPOST: LevelConfig = {
   id: 'base_outpost',
   sectorCode: 'Base Segura',
-  name: 'Posto Avançado Kazzar',
+  name: 'Galpão da Base Segura',
   subtitle: 'Abrigo Tático, Cofre & Bancada de Operações',
   description:
-    'Área protegida livre de infectados. Gerencie seu Cofre, equipe armamentos na Bancada, cure ferimentos na Enfermaria e parta pelo Portão de Incursão.',
+    'Galpão metálico protegido e livre de infectados. Gerencie seu Cofre, equipe armamentos na Bancada, cure ferimentos na Enfermaria e parta pelo Portão de Incursão.',
   seed: 777,
   worldSize: 920,
   tileSize: 80,
@@ -16,7 +16,7 @@ export const LEVEL_BASE_OUTPOST: LevelConfig = {
   extractionRadius: 88,
   extractionDuration: 3,
   buildingCount: 1,
-  treeCount: 12,
+  treeCount: 4,
   rockCount: 0,
   enemyCount: 0,
   enemyDistribution: [{ kind: 'shambler', weight: 1 }],

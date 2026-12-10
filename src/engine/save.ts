@@ -161,10 +161,11 @@ function sanitizeCarryover(raw: unknown, validLevelIds: Set<string>): SavedCarry
   };
 }
 
-function sanitizeBaseWeapons(raw: unknown): WeaponInstance[] {
+function sanitizeBaseWeapons(raw: unknown, maxCount: number): WeaponInstance[] {
   const rawWeapons = Array.isArray(raw) ? raw : [];
-  const parsedByDef = new Map<WeaponId, WeaponInstance>();
+  const weapons: WeaponInstance[] = [];
   for (const w of rawWeapons) {
+    if (weapons.length >= maxCount) break;
     if (!w || typeof w !== 'object') continue;
     const wObj = w as Record<string, unknown>;
     if (!isValidWeaponId(wObj.defId)) continue;
@@ -178,22 +179,13 @@ function sanitizeBaseWeapons(raw: unknown): WeaponInstance[] {
       typeof wObj.reserveAmmo === 'number' && Number.isFinite(wObj.reserveAmmo)
         ? Math.max(0, Math.min(maxReserve, Math.floor(wObj.reserveAmmo)))
         : def.defaultReserve;
-    parsedByDef.set(def.id, {
+    weapons.push({
       defId: def.id,
       ammoInMag,
       reserveAmmo,
     });
   }
-  return WEAPON_ORDER.map((id) => {
-    const existing = parsedByDef.get(id);
-    if (existing) return existing;
-    const def = WEAPONS[id];
-    return {
-      defId: def.id,
-      ammoInMag: def.magSize,
-      reserveAmmo: def.defaultReserve,
-    };
-  });
+  return weapons;
 }
 
 function sanitizeBaseModeSave(
@@ -240,7 +232,7 @@ function sanitizeBaseModeSave(
           Math.min(BASE_MODE_BALANCE.stashMaxSlots, Math.floor(obj.stashMaxSlots)),
         )
       : moduleStashSlots;
-  const stashMaxSlots = Math.max(moduleStashSlots, explicitStashSlots);
+  let stashMaxSlots = Math.max(moduleStashSlots, explicitStashSlots);
   const raidBackpackSlots = getRaidBackpackSlotsForLevel(modules.tacticalRig);
 
   const credits =
@@ -257,10 +249,31 @@ function sanitizeBaseModeSave(
       ? (obj.loadout as Record<string, unknown>)
       : {};
 
-  const selectedWeapon: WeaponId = isValidWeaponId(rawLoadout.selectedWeapon)
+  let selectedWeapon: WeaponId = isValidWeaponId(rawLoadout.selectedWeapon)
     ? rawLoadout.selectedWeapon
     : defaults.loadout.selectedWeapon;
-
+  const rawWeapons = sanitizeBaseWeapons(rawLoadout.weapons, WEAPON_ORDER.length);
+  let loadoutWeapons: WeaponInstance[];
+  let weaponStash: WeaponInstance[];
+  if (Array.isArray(obj.weaponStash)) {
+    loadoutWeapons = sanitizeBaseWeapons(rawLoadout.weapons, BASE_MODE_BALANCE.raidWeaponSlots);
+    weaponStash = sanitizeBaseWeapons(obj.weaponStash, BASE_MODE_BALANCE.weaponStashSlots);
+  } else {
+    const primary =
+      rawWeapons.find((weapon) => weapon.defId === selectedWeapon) ?? rawWeapons[0];
+    const secondary = rawWeapons.find((weapon) => weapon !== primary);
+    loadoutWeapons = [primary, secondary].filter(
+      (weapon): weapon is WeaponInstance => Boolean(weapon),
+    );
+    weaponStash = rawWeapons.filter((weapon) => weapon !== primary && weapon !== secondary);
+  }
+  if (loadoutWeapons.length === 0) {
+    const def = WEAPONS.pistola_k9;
+    loadoutWeapons = [{ defId: def.id, ammoInMag: def.magSize, reserveAmmo: def.defaultReserve }];
+  }
+  if (!loadoutWeapons.some((weapon) => weapon.defId === selectedWeapon)) {
+    selectedWeapon = loadoutWeapons[0].defId;
+  }
   const grenades =
     typeof rawLoadout.grenades === 'number' && Number.isFinite(rawLoadout.grenades)
       ? Math.max(0, Math.min(9, Math.floor(rawLoadout.grenades)))
@@ -295,9 +308,10 @@ function sanitizeBaseModeSave(
     stashMaxSlots,
     modules,
     stash,
+    weaponStash,
     loadout: {
       selectedWeapon,
-      weapons: sanitizeBaseWeapons(rawLoadout.weapons),
+      weapons: loadoutWeapons,
       equipment: sanitizeEquipment(rawLoadout.equipment),
       backpackItems,
       grenades,
