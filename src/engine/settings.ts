@@ -9,7 +9,6 @@ function getPlatformDefaults(): GameSettings {
       ...DEFAULT_SETTINGS,
       fpsCap: 60,
       quality: 'medium',
-      bloom: false,
       dynamicLights: true,
       foliageDetail: true,
       resolutionScale: 0.75,
@@ -31,7 +30,6 @@ export function sanitizeSettings(raw: unknown): GameSettings {
         : defaults.quality,
     shadows: typeof parsed.shadows === 'boolean' ? parsed.shadows : defaults.shadows,
     particles: typeof parsed.particles === 'boolean' ? parsed.particles : defaults.particles,
-    bloom: typeof parsed.bloom === 'boolean' ? parsed.bloom : defaults.bloom,
     dynamicLights: typeof parsed.dynamicLights === 'boolean' ? parsed.dynamicLights : defaults.dynamicLights,
     foliageDetail: typeof parsed.foliageDetail === 'boolean' ? parsed.foliageDetail : defaults.foliageDetail,
     resolutionScale:

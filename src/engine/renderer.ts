@@ -1,9 +1,5 @@
 import * as THREE from 'three';
 import { getItemDef, type BackpackItemId } from '../data/items';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { WEAPONS } from '../data/weapons';
 import type {
   BloodDecal,
@@ -114,8 +110,6 @@ export class IsometricRenderer {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
-  private composer: EffectComposer | null = null;
-  private bloomPass: UnrealBloomPass | null = null;
   private envRenderTarget: THREE.WebGLRenderTarget;
   private texLib: TextureLibrary;
 
@@ -218,7 +212,6 @@ export class IsometricRenderer {
   private lastQuality: GameSettings['quality'] = DEFAULT_SETTINGS.quality;
   private lastScale: GameSettings['resolutionScale'] = DEFAULT_SETTINGS.resolutionScale;
   private lastShadows: boolean = DEFAULT_SETTINGS.shadows;
-  private lastBloom: boolean = DEFAULT_SETTINGS.bloom;
   private lastDynamicLights: boolean = DEFAULT_SETTINGS.dynamicLights;
   private lastFoliageDetail: boolean = DEFAULT_SETTINGS.foliageDetail;
   private debugFenceColliders = false;
@@ -635,24 +628,6 @@ export class IsometricRenderer {
     this.weatherPointsRound.visible = false;
     this.scene.add(this.weatherPointsRound);
 
-    // Post-processing composer (Desktop GPU only; Mobile & Software WebGL render directly for high FPS)
-    if (!this.isSoftwareGl && !this.isMobile) {
-      this.composer = new EffectComposer(this.renderer);
-      const renderPass = new RenderPass(this.scene, this.camera);
-      this.composer.addPass(renderPass);
-
-      this.bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(this.width, this.height),
-        0.32,
-        0.5,
-        0.88,
-      );
-      this.composer.addPass(this.bloomPass);
-
-      const outputPass = new OutputPass();
-      this.composer.addPass(outputPass);
-    }
-
     (
       window as unknown as { __kazzarSetDebugFences?: (enabled: boolean) => void }
     ).__kazzarSetDebugFences = (enabled: boolean) => {
@@ -704,7 +679,6 @@ export class IsometricRenderer {
     this.lastQuality = settings.quality;
     this.lastScale = settings.resolutionScale;
     this.lastShadows = settings.shadows;
-    this.lastBloom = settings.bloom;
     this.lastDynamicLights = settings.dynamicLights;
     this.lastFoliageDetail = settings.foliageDetail;
 
@@ -746,15 +720,6 @@ export class IsometricRenderer {
 
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
-
-    if (this.composer) {
-      this.composer.setPixelRatio(dpr);
-      this.composer.setSize(this.width, this.height);
-    }
-
-    if (this.bloomPass) {
-      this.bloomPass.enabled = settings.bloom;
-    }
 
     if (!prevShadowsEnabled && this.renderer.shadowMap.enabled && this.builtWorld) {
       this.prewarmSceneShaders(this.builtWorld);
@@ -1253,7 +1218,6 @@ export class IsometricRenderer {
       settings.quality !== this.lastQuality ||
       settings.resolutionScale !== this.lastScale ||
       settings.shadows !== this.lastShadows ||
-      settings.bloom !== this.lastBloom ||
       settings.dynamicLights !== this.lastDynamicLights ||
       settings.foliageDetail !== this.lastFoliageDetail
     ) {
@@ -1874,12 +1838,8 @@ export class IsometricRenderer {
       this.hurtEl.style.opacity = hurtTimer > 0 ? String(Math.min(0.65, hurtTimer * 1.1)) : '0';
     }
 
-    // 12. Render scene (EffectComposer only when bloom is enabled on GPU, direct render otherwise for max FPS)
-    if (this.composer && !this.isSoftwareGl && settings.bloom) {
-      this.composer.render();
-    } else {
-      this.renderer.render(this.scene, this.camera);
-    }
+    // 12. Render directly without a post-processing pass.
+    this.renderer.render(this.scene, this.camera);
   }
 
   private updateFirstPersonViewmodel(
@@ -2025,7 +1985,6 @@ export class IsometricRenderer {
     this.dynamicItemMats.clear();
     this.texLib.dispose();
     this.envRenderTarget.dispose();
-    this.composer?.dispose();
     this.renderer.dispose();
   }
 }

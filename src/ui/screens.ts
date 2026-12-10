@@ -1036,7 +1036,6 @@ export class GameUiController {
         } else if (
           key === 'shadows' ||
           key === 'particles' ||
-          key === 'bloom' ||
           key === 'dynamicLights' ||
           key === 'foliageDetail' ||
           key === 'showFps' ||

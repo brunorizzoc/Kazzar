@@ -9,7 +9,7 @@ Este documento documenta a tecnologia, padrões arquiteturais e funcionamento in
 A engine foi construída sobre princípios de **alto desempenho web, zero alocações por frame (garbage-free loop) e independência de assets pesados**:
 
 - **Linguagem**: TypeScript (tipagem estrita em todas as entidades, snapshots e eventos).
-- **Renderização 3D**: [Three.js](https://threejs.org/) com shaders customizados, PBR (Physically Based Rendering), `ACESFilmicToneMapping` e pipeline pós-processamento (`UnrealBloomPass`).
+- **Renderização 3D**: [Three.js](https://threejs.org/) com shaders customizados e PBR (Physically Based Rendering), renderização direta e `ACESFilmicToneMapping`.
 - **Áudio**: Web Audio API com **síntese procedural pura** (sons de tiros, passos, impactos e explosões sintetizados por osciladores, ruído branco e curvas de ganho exponenciais — sem carregar arquivos MP3/WAV pesados).
 - **Texturização**: Geração procedural em canvas de ruído simplex/perlin (mapas de terreno, canais de bump e roughness criados em tempo de execução).
 - **Interface e HUD**: DOM desacoplado com design reativo orientado a **Snapshots de Estado** unidirecionais.
