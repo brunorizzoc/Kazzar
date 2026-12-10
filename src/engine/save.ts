@@ -2,7 +2,11 @@ import { BALANCE_CONFIG } from '../data/balance';
 import {
   BASE_MODE_BALANCE,
   BASE_MODE_SAVE_VERSION,
+  clampBaseModuleLevel,
   createDefaultBaseModeSave,
+  createDefaultBaseModules,
+  getRaidBackpackSlotsForLevel,
+  getStashCapacityForLevel,
 } from '../data/baseConfig';
 import { getItemDef, isValidBackpackItemId } from '../data/items';
 import { LEVELS } from '../data/levels';
@@ -215,13 +219,29 @@ function sanitizeBaseModeSave(
   }
 
   const obj = raw as Record<string, unknown>;
-  const stashMaxSlots =
+  const rawModules =
+    obj.modules && typeof obj.modules === 'object'
+      ? (obj.modules as Record<string, unknown>)
+      : {};
+  const defaultMods = createDefaultBaseModules();
+  const modules = {
+    stash: clampBaseModuleLevel(rawModules.stash ?? defaultMods.stash),
+    tacticalRig: clampBaseModuleLevel(rawModules.tacticalRig ?? defaultMods.tacticalRig),
+    workshop: clampBaseModuleLevel(rawModules.workshop ?? defaultMods.workshop),
+    infirmary: clampBaseModuleLevel(rawModules.infirmary ?? defaultMods.infirmary),
+    generator: clampBaseModuleLevel(rawModules.generator ?? defaultMods.generator),
+  };
+
+  const moduleStashSlots = getStashCapacityForLevel(modules.stash);
+  const explicitStashSlots =
     typeof obj.stashMaxSlots === 'number' && Number.isFinite(obj.stashMaxSlots)
       ? Math.max(
           BASE_MODE_BALANCE.stashDefaultSlots,
           Math.min(BASE_MODE_BALANCE.stashMaxSlots, Math.floor(obj.stashMaxSlots)),
         )
-      : BASE_MODE_BALANCE.stashDefaultSlots;
+      : moduleStashSlots;
+  const stashMaxSlots = Math.max(moduleStashSlots, explicitStashSlots);
+  const raidBackpackSlots = getRaidBackpackSlotsForLevel(modules.tacticalRig);
 
   const credits =
     typeof obj.credits === 'number' && Number.isFinite(obj.credits)
@@ -248,11 +268,11 @@ function sanitizeBaseModeSave(
 
   const hp =
     typeof rawLoadout.hp === 'number' && Number.isFinite(rawLoadout.hp)
-      ? Math.max(1, Math.min(200, Math.round(rawLoadout.hp)))
+      ? Math.max(1, Math.min(250, Math.round(rawLoadout.hp)))
       : 100;
 
   const backpackItems = Array.isArray(rawLoadout.backpackItems)
-    ? sanitizeBackpackItems(rawLoadout.backpackItems, BASE_MODE_BALANCE.raidBackpackSlots)
+    ? sanitizeBackpackItems(rawLoadout.backpackItems, raidBackpackSlots)
     : defaults.loadout.backpackItems;
 
   const rawMetrics =
@@ -273,6 +293,7 @@ function sanitizeBaseModeSave(
     updatedAt,
     credits,
     stashMaxSlots,
+    modules,
     stash,
     loadout: {
       selectedWeapon,

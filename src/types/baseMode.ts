@@ -35,7 +35,72 @@ export interface RaidZoneDef {
   extractionSeconds: number;
 }
 
-export type BaseOverlayModal = 'none' | 'stash' | 'deploy';
+export type BaseOverlayModal = 'none' | 'stash' | 'workshop' | 'deploy';
+
+export type BaseModuleId =
+  | 'stash'
+  | 'tacticalRig'
+  | 'workshop'
+  | 'infirmary'
+  | 'generator';
+
+export type BaseModuleLevels = Record<BaseModuleId, number>;
+
+export interface BaseModuleDef {
+  id: BaseModuleId;
+  name: string;
+  tag: string;
+  description: string;
+  maxLevel: number;
+  baseCreditsCost: number;
+  baseScrapCost: number;
+  accentColor: string;
+}
+
+export interface BaseModuleUiView {
+  id: BaseModuleId;
+  name: string;
+  tag: string;
+  description: string;
+  level: number;
+  maxLevel: number;
+  isMaxLevel: boolean;
+  currentEffectLabel: string;
+  nextEffectLabel: string | null;
+  upgradeCreditsCost: number;
+  upgradeScrapCost: number;
+  canAfford: boolean;
+  accentColor: string;
+}
+
+export interface BaseCraftRecipe {
+  id: string;
+  targetItemId: BackpackItemId | 'grenade';
+  name: string;
+  categoryLabel: string;
+  description: string;
+  amount: number;
+  creditsCost: number;
+  scrapCost: number;
+  requiredWorkshopLevel: number;
+  accentColor: string;
+}
+
+export interface BaseCraftRecipeView {
+  id: string;
+  targetItemId: BackpackItemId | 'grenade';
+  name: string;
+  categoryLabel: string;
+  description: string;
+  amount: number;
+  creditsCost: number;
+  scrapCost: number;
+  requiredWorkshopLevel: number;
+  unlocked: boolean;
+  canAfford: boolean;
+  canStore: boolean;
+  accentColor: string;
+}
 
 export interface BaseModeLoadoutSave {
   selectedWeapon: WeaponId;
@@ -60,6 +125,7 @@ export interface BaseModeSaveData {
   updatedAt: string;
   credits: number;
   stashMaxSlots: number;
+  modules: BaseModuleLevels;
   stash: SavedBackpackItem[];
   loadout: BaseModeLoadoutSave;
   metrics: BaseModeMetricsSave;
@@ -79,13 +145,20 @@ export interface BaseStashItemView {
   bonusLabel?: string;
   accentColor: string;
   effectLabel?: string;
+  sellCredits: number;
+  scrapYield: number;
 }
 
 export interface BaseModeUiSnapshot {
   credits: number;
   stashMaxSlots: number;
+  raidBackpackSlots: number;
   stashItems: BaseStashItemView[];
   scrapTotal: number;
+  scrapInStash: number;
+  scrapInBag: number;
+  modules: BaseModuleUiView[];
+  workshopRecipes: BaseCraftRecipeView[];
   activeModal: BaseOverlayModal;
   metrics: BaseModeMetricsSave;
 }

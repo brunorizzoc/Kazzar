@@ -18,10 +18,14 @@ import {
   setupFullscreenShortcuts,
   toggleAppFullscreen,
 } from '../engine/fullscreen';
-import { RAID_ZONES, getRaidZoneById } from '../data/baseConfig';
+import {
+  RAID_ZONES,
+  getRaidZoneById,
+  getWorkshopDiscountRatio,
+} from '../data/baseConfig';
 import type { CampaignProgressSnapshot, HudSnapshot } from '../types/game';
 import type { EquipmentSlot } from '../types/inventory';
-import type { RaidZoneId } from '../types/baseMode';
+import type { BaseModuleId, RaidZoneId } from '../types/baseMode';
 import type { FpsCap, GameSettings, GraphicsQuality, ResolutionScale } from '../types/settings';
 import type { WeaponId } from '../types/weapons';
 
@@ -49,13 +53,17 @@ export interface UiHandlers {
   onDiscardBackpackItem: (index: number, discardAll: boolean) => void;
   onUnequipSlot: (slot: EquipmentSlot) => void;
   onEnterBaseMode: () => void;
-  onOpenBaseModal: (modal: 'stash' | 'deploy') => void;
+  onOpenBaseModal: (modal: 'stash' | 'workshop' | 'deploy') => void;
   onCloseBaseModal: () => void;
   onTransferStashToBackpack: (stashIndex: number) => void;
   onTransferBackpackToStash: (bagIndex: number, fullStack?: boolean) => void;
   onUnloadAllToStash: () => void;
   onEquipFromStash: (stashIndex: number) => void;
   onStoreEquippedToStash: (slot: EquipmentSlot) => void;
+  onSellStashItem: (stashIndex: number, sellAll?: boolean) => void;
+  onDismantleStashItem: (stashIndex: number, dismantleAll?: boolean) => void;
+  onUpgradeBaseModule: (moduleId: BaseModuleId) => void;
+  onCraftBaseItem: (recipeId: string) => void;
   onSelectBaseWeapon: (weaponId: WeaponId) => void;
   onLaunchBaseRaid: (zoneId: RaidZoneId) => void;
   onHealAtBase: () => void;
@@ -259,6 +267,7 @@ export class GameUiController {
   private baseHudBarEl: HTMLElement;
   private baseHudModeBadgeEl: HTMLElement;
   private baseHudCreditsEl: HTMLElement;
+  private baseHudScrapEl: HTMLElement;
   private baseHudStashCapEl: HTMLElement;
   private baseHudActionsEl: HTMLElement;
   private baseStashOverlayEl: HTMLElement;
@@ -282,6 +291,10 @@ export class GameUiController {
   private baseDetailDescEl: HTMLElement;
   private baseInspectorPrimaryBtn: HTMLButtonElement;
   private baseInspectorSecondaryBtn: HTMLButtonElement;
+  private baseInspectorEconRowEl: HTMLElement;
+  private baseInspectorSellBtn: HTMLButtonElement;
+  private baseInspectorSellAllBtn: HTMLButtonElement;
+  private baseInspectorDismantleBtn: HTMLButtonElement;
   private tabBaseStashBtn: HTMLButtonElement | null = null;
   private tabBaseLoadoutBtn: HTMLButtonElement | null = null;
   private baseStashMobileTab: 'stash' | 'loadout' = 'stash';
@@ -292,6 +305,17 @@ export class GameUiController {
   private lastBaseStashSig = '';
   private lastBaseLoadoutSig = '';
   private lastBaseSnap: HudSnapshot | null = null;
+
+  private baseWorkshopOverlayEl: HTMLElement;
+  private baseWorkshopCreditsEl: HTMLElement;
+  private baseWorkshopScrapEl: HTMLElement;
+  private baseModulesListEl: HTMLElement;
+  private baseCraftSubEl: HTMLElement;
+  private baseCraftListEl: HTMLElement;
+  private tabBaseModulesBtn: HTMLButtonElement | null = null;
+  private tabBaseCraftBtn: HTMLButtonElement | null = null;
+  private baseWorkshopMobileTab: 'modules' | 'craft' = 'modules';
+  private lastBaseWorkshopSig = '';
 
   private baseDeployOverlayEl: HTMLElement;
   private baseDeployCreditsEl: HTMLElement;
@@ -320,6 +344,10 @@ export class GameUiController {
   private onUnloadAllToStash: () => void;
   private onEquipFromStash: (stashIndex: number) => void;
   private onStoreEquippedToStash: (slot: EquipmentSlot) => void;
+  private onSellStashItem: (stashIndex: number, sellAll?: boolean) => void;
+  private onDismantleStashItem: (stashIndex: number, dismantleAll?: boolean) => void;
+  private onUpgradeBaseModule: (moduleId: BaseModuleId) => void;
+  private onCraftBaseItem: (recipeId: string) => void;
   private onEnterBaseMode: () => void;
   private onRestartRun: () => void;
 
@@ -589,15 +617,21 @@ export class GameUiController {
     this.onUnloadAllToStash = handlers.onUnloadAllToStash;
     this.onEquipFromStash = handlers.onEquipFromStash;
     this.onStoreEquippedToStash = handlers.onStoreEquippedToStash;
+    this.onSellStashItem = handlers.onSellStashItem;
+    this.onDismantleStashItem = handlers.onDismantleStashItem;
+    this.onUpgradeBaseModule = handlers.onUpgradeBaseModule;
+    this.onCraftBaseItem = handlers.onCraftBaseItem;
     this.onEnterBaseMode = handlers.onEnterBaseMode;
     this.onRestartRun = handlers.onRestartRun;
 
     this.baseHudBarEl = this.requireEl('base-hud-bar');
     this.baseHudModeBadgeEl = this.requireEl('base-hud-mode-badge');
     this.baseHudCreditsEl = this.requireEl('base-hud-credits');
+    this.baseHudScrapEl = this.requireEl('base-hud-scrap');
     this.baseHudStashCapEl = this.requireEl('base-hud-stash-cap');
     this.baseHudActionsEl = this.requireEl('base-hud-actions');
     this.requireEl('btn-base-hud-stash').addEventListener('click', () => handlers.onOpenBaseModal('stash'));
+    this.requireEl('btn-base-hud-workshop').addEventListener('click', () => handlers.onOpenBaseModal('workshop'));
     this.requireEl('btn-base-hud-deploy').addEventListener('click', () => handlers.onOpenBaseModal('deploy'));
     this.requireEl('btn-base-hud-heal').addEventListener('click', () => handlers.onHealAtBase());
 
@@ -634,7 +668,14 @@ export class GameUiController {
     this.baseDetailDescEl = this.requireEl('base-detail-desc');
     this.baseInspectorPrimaryBtn = this.requireEl('btn-base-inspector-primary') as HTMLButtonElement;
     this.baseInspectorSecondaryBtn = this.requireEl('btn-base-inspector-secondary') as HTMLButtonElement;
+    this.baseInspectorEconRowEl = this.requireEl('base-inspector-econ-row');
+    this.baseInspectorSellBtn = this.requireEl('btn-base-inspector-sell') as HTMLButtonElement;
+    this.baseInspectorSellAllBtn = this.requireEl('btn-base-inspector-sell-all') as HTMLButtonElement;
+    this.baseInspectorDismantleBtn = this.requireEl('btn-base-inspector-dismantle') as HTMLButtonElement;
 
+    this.requireEl('btn-base-stash-to-workshop').addEventListener('click', () =>
+      handlers.onOpenBaseModal('workshop'),
+    );
     this.requireEl('btn-base-stash-close').addEventListener('click', () => handlers.onCloseBaseModal());
     this.baseStashOverlayEl.addEventListener('click', (e) => {
       if (e.target === this.baseStashOverlayEl) {
@@ -662,6 +703,41 @@ export class GameUiController {
         this.onTransferBackpackToStash(this.baseSelection.index, true);
       }
     });
+    this.baseInspectorSellBtn.addEventListener('click', () => {
+      if (this.baseSelection.type === 'stash') {
+        this.onSellStashItem(this.baseSelection.index, false);
+      }
+    });
+    this.baseInspectorSellAllBtn.addEventListener('click', () => {
+      if (this.baseSelection.type === 'stash') {
+        this.onSellStashItem(this.baseSelection.index, true);
+      }
+    });
+    this.baseInspectorDismantleBtn.addEventListener('click', () => {
+      if (this.baseSelection.type === 'stash') {
+        this.onDismantleStashItem(this.baseSelection.index, false);
+      }
+    });
+
+    this.baseWorkshopOverlayEl = this.requireEl('base-workshop-overlay');
+    this.baseWorkshopCreditsEl = this.requireEl('base-workshop-credits');
+    this.baseWorkshopScrapEl = this.requireEl('base-workshop-scrap');
+    this.baseModulesListEl = this.requireEl('base-modules-list');
+    this.baseCraftSubEl = this.requireEl('base-craft-sub');
+    this.baseCraftListEl = this.requireEl('base-craft-list');
+    this.requireEl('btn-base-workshop-to-stash').addEventListener('click', () =>
+      handlers.onOpenBaseModal('stash'),
+    );
+    this.requireEl('btn-base-workshop-close').addEventListener('click', () => handlers.onCloseBaseModal());
+    this.baseWorkshopOverlayEl.addEventListener('click', (e) => {
+      if (e.target === this.baseWorkshopOverlayEl) {
+        handlers.onCloseBaseModal();
+      }
+    });
+    this.tabBaseModulesBtn = document.getElementById('tab-base-modules') as HTMLButtonElement | null;
+    this.tabBaseCraftBtn = document.getElementById('tab-base-craft') as HTMLButtonElement | null;
+    this.tabBaseModulesBtn?.addEventListener('click', () => this.setBaseWorkshopMobileTab('modules'));
+    this.tabBaseCraftBtn?.addEventListener('click', () => this.setBaseWorkshopMobileTab('craft'));
 
     this.baseDeployOverlayEl = this.requireEl('base-deploy-overlay');
     this.baseDeployCreditsEl = this.requireEl('base-deploy-credits');
@@ -1433,8 +1509,9 @@ export class GameUiController {
 
     const activeBaseModal = isPlaying ? (snap.baseMode?.activeModal ?? 'none') : 'none';
     const isBaseStashOpen = activeBaseModal === 'stash';
+    const isBaseWorkshopOpen = activeBaseModal === 'workshop';
     const isBaseDeployOpen = activeBaseModal === 'deploy';
-    const isBaseModalOpen = isBaseStashOpen || isBaseDeployOpen;
+    const isBaseModalOpen = isBaseStashOpen || isBaseWorkshopOpen || isBaseDeployOpen;
     const isBackpackOpen = isPlaying && Boolean(snap.backpackOpen) && !isBaseModalOpen;
     const isUiBlockingModal = isBackpackOpen || isBaseModalOpen;
     const isTouch = document.body.classList.contains('is-touch');
@@ -1448,6 +1525,7 @@ export class GameUiController {
 
     this.backpackOverlayEl.hidden = !isBackpackOpen;
     this.baseStashOverlayEl.hidden = !isBaseStashOpen;
+    this.baseWorkshopOverlayEl.hidden = !isBaseWorkshopOpen;
     this.baseDeployOverlayEl.hidden = !isBaseDeployOpen;
 
     if (isBackpackOpen && !this.wasBackpackOpen) {
@@ -1469,6 +1547,7 @@ export class GameUiController {
       this.baseHudModeBadgeEl.textContent = inBase ? 'ABRIGO SEGURO' : 'INCURSÃO DE SAQUE';
       this.baseHudModeBadgeEl.classList.toggle('is-raid', !inBase);
       this.baseHudCreditsEl.textContent = `K$ ${snap.baseMode.credits}`;
+      this.baseHudScrapEl.textContent = `Sucata ${snap.baseMode.scrapTotal}`;
       this.baseHudStashCapEl.textContent = `Cofre ${snap.baseMode.stashItems.length}/${snap.baseMode.stashMaxSlots}`;
       this.baseHudActionsEl.hidden = !inBase;
     }
@@ -1476,6 +1555,9 @@ export class GameUiController {
     if (isBaseStashOpen) {
       this.setBaseStashMobileTab(this.baseStashMobileTab);
       this.syncBaseStashModal(snap);
+    } else if (isBaseWorkshopOpen) {
+      this.setBaseWorkshopMobileTab(this.baseWorkshopMobileTab);
+      this.syncBaseWorkshopModal(snap);
     } else if (isBaseDeployOpen) {
       this.syncBaseDeployModal(snap);
     }
@@ -1722,7 +1804,7 @@ export class GameUiController {
       this.objEl.classList.toggle('is-holdout', isHoldout);
       if (snap.gameMode === 'base') {
         this.objEl.textContent =
-          'Base Segura · Use [F] no Cofre, Bancada, Enfermaria e Portão Norte';
+          'Base Segura · Use [F] no Cofre, Oficina/Módulos, Enfermaria e Portão Norte';
       } else if (snap.gameMode === 'base_raid') {
         this.objEl.textContent =
           snap.extractionProgress > 0
@@ -2350,6 +2432,7 @@ export class GameUiController {
 
     // Inspector panel
     if (this.baseSelection.type === 'equip') {
+      this.baseInspectorEconRowEl.hidden = true;
       const targetSlot = this.baseSelection.slot;
       const eq = snap.equippedGear.find((g) => g.slot === targetSlot);
       if (!eq || !eq.id) {
@@ -2378,11 +2461,12 @@ export class GameUiController {
     }
 
     if (this.baseSelection.type === 'bag') {
+      this.baseInspectorEconRowEl.hidden = true;
       const item = snap.backpackItems[this.baseSelection.index];
       if (!item) {
         this.baseInspectorEmptyEl.hidden = false;
         this.baseInspectorEmptyEl.textContent =
-          'Clique em um item do Cofre para mover para a Mochila ou equipar direto, ou selecione um item do seu Loadout para guardar no Cofre.';
+          'Clique em um item do Cofre para mover para a Mochila, equipar, vender ou desmontar — ou selecione um item da Mochila para guardar no Cofre.';
         this.baseInspectorDetailEl.hidden = true;
         return;
       }
@@ -2413,6 +2497,7 @@ export class GameUiController {
 
     const stashItem = base.stashItems[this.baseSelection.index];
     if (!stashItem) {
+      this.baseInspectorEconRowEl.hidden = true;
       this.baseInspectorEmptyEl.hidden = false;
       this.baseInspectorEmptyEl.textContent =
         'Cofre vazio. Selecione um item da sua Mochila de Saída ou saqueie novas incursões.';
@@ -2440,6 +2525,163 @@ export class GameUiController {
       this.baseInspectorSecondaryBtn.textContent = 'Equipar no Operador';
     } else {
       this.baseInspectorSecondaryBtn.hidden = true;
+    }
+
+    this.baseInspectorEconRowEl.hidden = false;
+    this.baseInspectorSellBtn.textContent =
+      stashItem.quantity > 1
+        ? `Vender 1 (+K$ ${stashItem.sellCredits})`
+        : `Vender (+K$ ${stashItem.sellCredits})`;
+    if (stashItem.quantity > 1) {
+      this.baseInspectorSellAllBtn.hidden = false;
+      this.baseInspectorSellAllBtn.textContent = `Vender Tudo (+K$ ${stashItem.sellCredits * stashItem.quantity})`;
+    } else {
+      this.baseInspectorSellAllBtn.hidden = true;
+    }
+    if (stashItem.scrapYield > 0) {
+      this.baseInspectorDismantleBtn.hidden = false;
+      this.baseInspectorDismantleBtn.textContent = `Desmontar (+${stashItem.scrapYield} Sucata)`;
+    } else {
+      this.baseInspectorDismantleBtn.hidden = true;
+    }
+  }
+
+  private setBaseWorkshopMobileTab(tab: 'modules' | 'craft'): void {
+    this.baseWorkshopMobileTab = tab;
+    this.tabBaseModulesBtn?.classList.toggle('is-active', tab === 'modules');
+    this.tabBaseCraftBtn?.classList.toggle('is-active', tab === 'craft');
+    this.baseWorkshopOverlayEl.classList.toggle('tab-base-craft', tab === 'craft');
+    this.baseWorkshopOverlayEl.classList.toggle('tab-base-modules', tab === 'modules');
+  }
+
+  private syncBaseWorkshopModal(snap: HudSnapshot): void {
+    this.lastBaseSnap = snap;
+    const base = snap.baseMode;
+    if (!base) return;
+
+    this.baseWorkshopCreditsEl.textContent = `K$ ${base.credits}`;
+    this.baseWorkshopScrapEl.textContent = `Sucata ${base.scrapTotal}`;
+    const workshopMod = base.modules.find((m) => m.id === 'workshop');
+    const workshopLvl = workshopMod?.level ?? 1;
+    const discountPct = Math.round(getWorkshopDiscountRatio(workshopLvl) * 100);
+    this.baseCraftSubEl.textContent = `Oficina Nv. ${workshopLvl} · Desconto ${discountPct}%`;
+
+    const sig = `${base.credits}|${base.scrapTotal}|${snap.grenades}|${base.stashItems.length}/${base.stashMaxSlots}|${base.modules
+      .map((m) => `${m.id}:${m.level}`)
+      .join(',')}|${base.workshopRecipes.map((r) => `${r.id}:${r.unlocked ? 1 : 0}:${r.canAfford ? 1 : 0}:${r.canStore ? 1 : 0}`).join(',')}`;
+
+    if (sig === this.lastBaseWorkshopSig) return;
+    this.lastBaseWorkshopSig = sig;
+
+    this.baseModulesListEl.innerHTML = '';
+    for (const mod of base.modules) {
+      const card = document.createElement('div');
+      card.className = `base-module-card${mod.isMaxLevel ? ' is-max' : ''}`;
+      card.setAttribute('role', 'listitem');
+      card.style.setProperty('--mod-accent', mod.accentColor);
+
+      const levelPips = Array.from({ length: mod.maxLevel }, (_, idx) => {
+        const filled = idx < mod.level;
+        return `<span class="base-mod-pip${filled ? ' is-filled' : ''}"></span>`;
+      }).join('');
+
+      const costText = mod.isMaxLevel
+        ? 'Infraestrutura no nível máximo'
+        : `Custo: K$ ${mod.upgradeCreditsCost} · ${mod.upgradeScrapCost} Sucata`;
+
+      const nextText = mod.nextEffectLabel
+        ? `${mod.currentEffectLabel} → <strong>${mod.nextEffectLabel}</strong>`
+        : `<strong>${mod.currentEffectLabel}</strong>`;
+
+      card.innerHTML = `
+        <div class="base-module-card__head">
+          <div class="base-module-card__title-group">
+            <span class="base-module-card__tag">${mod.tag}</span>
+            <strong class="base-module-card__name">${mod.name}</strong>
+          </div>
+          <div class="base-module-card__level">
+            <span class="tabular">Nv. ${mod.level}/${mod.maxLevel}</span>
+            <div class="base-mod-pips" aria-hidden="true">${levelPips}</div>
+          </div>
+        </div>
+        <p class="base-module-card__desc">${mod.description}</p>
+        <div class="base-module-card__effect">${nextText}</div>
+        <div class="base-module-card__foot">
+          <span class="base-module-card__cost tabular">${costText}</span>
+        </div>
+      `;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = mod.isMaxLevel
+        ? 'btn-secondary btn-compact'
+        : mod.canAfford
+          ? 'btn-primary btn-compact'
+          : 'btn-secondary btn-compact';
+      btn.disabled = mod.isMaxLevel || !mod.canAfford;
+      btn.textContent = mod.isMaxLevel
+        ? 'Nível Máximo'
+        : mod.canAfford
+          ? `Evoluir p/ Nv. ${mod.level + 1}`
+          : 'Faltam Recursos';
+      btn.addEventListener('click', () => this.onUpgradeBaseModule(mod.id));
+
+      const foot = card.querySelector('.base-module-card__foot');
+      foot?.appendChild(btn);
+      this.baseModulesListEl.appendChild(card);
+    }
+
+    this.baseCraftListEl.innerHTML = '';
+    for (const rec of base.workshopRecipes) {
+      const card = document.createElement('div');
+      card.className = `base-craft-card${rec.unlocked ? '' : ' is-locked'}`;
+      card.setAttribute('role', 'listitem');
+      card.style.setProperty('--craft-accent', rec.accentColor);
+
+      const costParts = [`K$ ${rec.creditsCost}`];
+      if (rec.scrapCost > 0) costParts.push(`${rec.scrapCost} Sucata`);
+      const costStr = costParts.join(' · ');
+
+      const iconWrap = document.createElement('div');
+      iconWrap.className = 'base-craft-card__media';
+      const img = document.createElement('img');
+      img.className = 'base-craft-card__img';
+      img.src = getItemImageUrl(rec.targetItemId);
+      img.alt = rec.name;
+      img.referrerPolicy = 'no-referrer';
+      iconWrap.appendChild(img);
+
+      const info = document.createElement('div');
+      info.className = 'base-craft-card__info';
+      info.innerHTML = `
+        <div class="base-craft-card__head">
+          <strong class="base-craft-card__name">${rec.name}</strong>
+          <span class="base-craft-card__cat">${rec.categoryLabel}</span>
+        </div>
+        <p class="base-craft-card__desc">${rec.description}</p>
+        <div class="base-craft-card__meta tabular">${costStr}</div>
+      `;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className =
+        rec.unlocked && rec.canAfford && rec.canStore
+          ? 'btn-primary btn-compact base-craft-card__btn'
+          : 'btn-secondary btn-compact base-craft-card__btn';
+      btn.disabled = !rec.unlocked || !rec.canAfford || !rec.canStore;
+      if (!rec.unlocked) {
+        btn.textContent = `Oficina Nv. ${rec.requiredWorkshopLevel}`;
+      } else if (!rec.canStore) {
+        btn.textContent = rec.targetItemId === 'grenade' ? 'Cinto Cheio' : 'Cofre Cheio';
+      } else if (!rec.canAfford) {
+        btn.textContent = 'Sem Recursos';
+      } else {
+        btn.textContent = 'Fabricar';
+      }
+      btn.addEventListener('click', () => this.onCraftBaseItem(rec.id));
+
+      card.append(iconWrap, info, btn);
+      this.baseCraftListEl.appendChild(card);
     }
   }
 

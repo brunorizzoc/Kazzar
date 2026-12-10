@@ -17,17 +17,33 @@ import {
   type ItemCatalogDef,
 } from '../data/items';
 import {
+  BASE_CRAFT_RECIPES,
   BASE_MODE_BALANCE,
+  BASE_MODULE_ORDER,
+  BASE_MODULES,
+  ITEM_ECONOMY,
   computeRaidCreditsReward,
   createDefaultBaseModeSave,
+  createDefaultBaseModules,
+  formatModuleEffectLabel,
+  getCraftRecipeCost,
+  getGeneratorExtractionDuration,
+  getInfirmaryMaxHpBonus,
+  getInfirmaryPostKiaHpPct,
+  getModuleUpgradeCost,
+  getRaidBackpackSlotsForLevel,
   getRaidZoneById,
+  getStashCapacityForLevel,
   rollRaidCrateLoot,
 } from '../data/baseConfig';
 import { getLevelById } from '../data/levels';
 import { WEAPON_ORDER, WEAPONS } from '../data/weapons';
 import type {
+  BaseCraftRecipeView,
   BaseModeSaveData,
   BaseModeUiSnapshot,
+  BaseModuleId,
+  BaseModuleUiView,
   BaseOverlayModal,
   BaseStashItemView,
   GameModeKind,
@@ -430,6 +446,7 @@ export class KazzarGame {
     const prev = this.getBaseModeSave();
     const cloned: BaseModeSaveData = {
       ...prev,
+      modules: { ...(prev.modules ?? createDefaultBaseModules()) },
       stash: prev.stash.map((it) => ({ ...it })),
       loadout: {
         ...prev.loadout,
@@ -541,7 +558,8 @@ export class KazzarGame {
     this.player.stamina = this.player.maxStamina;
     this.player.tired = false;
     this.player.grenades = Math.max(0, loadout.grenades ?? 1);
-    this.player.inventory.maxSlots = BASE_MODE_BALANCE.raidBackpackSlots;
+    const base = this.getBaseModeSave();
+    this.player.inventory.maxSlots = getRaidBackpackSlotsForLevel(base.modules?.tacticalRig ?? 1);
 
     const weaponsById = new Map(loadout.weapons.map((w) => [w.defId, w]));
     this.player.inventory.weapons = WEAPON_ORDER.map((id) => {
@@ -593,7 +611,7 @@ export class KazzarGame {
     this.onNotify?.('Bem-vindo à Base Segura! Use [F] nas estações ou gerencie o Cofre.');
   }
 
-  public openBaseModal(modal: 'stash' | 'deploy'): void {
+  public openBaseModal(modal: 'stash' | 'workshop' | 'deploy'): void {
     if (this.gameMode !== 'base' || this.state !== 'PLAYING') return;
     this.audio.unlock();
     this.audio.play('ui');
@@ -821,6 +839,276 @@ export class KazzarGame {
     this.emitSnapshot();
   }
 
+  private getAvailableBaseScrap(): { inStash: number; inBag: number; total: number } {
+    const base = this.getBaseModeSave();
+    const inStash = base.stash.reduce(
+      (sum, it) => (it.id === 'sucata' ? sum + Math.max(0, it.quantity) : sum),
+      0,
+    );
+    const inBag = this.player.inventory.items.reduce(
+      (sum, it) => (it.id === 'sucata' ? sum + Math.max(0, it.quantity) : sum),
+      0,
+    );
+    return { inStash, inBag, total: inStash + inBag };
+  }
+
+  private consumeBaseScrapFromPools(
+    stash: SavedBackpackItem[],
+    amount: number,
+  ): { consumedFromBag: boolean } {
+    let remaining = Math.max(0, Math.floor(amount));
+    if (remaining <= 0) return { consumedFromBag: false };
+
+    for (let i = stash.length - 1; i >= 0 && remaining > 0; i--) {
+      if (stash[i].id !== 'sucata') continue;
+      const take = Math.min(stash[i].quantity, remaining);
+      stash[i].quantity -= take;
+      remaining -= take;
+      if (stash[i].quantity <= 0) {
+        stash.splice(i, 1);
+      }
+    }
+
+    let consumedFromBag = false;
+    if (remaining > 0) {
+      for (let i = this.player.inventory.items.length - 1; i >= 0 && remaining > 0; i--) {
+        const it = this.player.inventory.items[i];
+        if (it.id !== 'sucata') continue;
+        const take = Math.min(it.quantity, remaining);
+        it.quantity -= take;
+        remaining -= take;
+        consumedFromBag = true;
+        if (it.quantity <= 0) {
+          this.player.inventory.items.splice(i, 1);
+        }
+      }
+    }
+    return { consumedFromBag };
+  }
+
+  private canFitInStashList(
+    stash: SavedBackpackItem[],
+    maxSlots: number,
+    itemId: BackpackItemId,
+    quantity: number,
+  ): boolean {
+    const clone = stash.map((it) => ({ ...it }));
+    const res = this.addItemToStashList(clone, maxSlots, itemId, quantity);
+    return res.remaining === 0 && res.added >= quantity;
+  }
+
+  public upgradeBaseModule(moduleId: BaseModuleId): void {
+    if (this.gameMode !== 'base' || this.state !== 'PLAYING') return;
+    const def = BASE_MODULES[moduleId];
+    if (!def) return;
+    const base = this.getBaseModeSave();
+    const currentLvl = base.modules?.[moduleId] ?? 1;
+    if (currentLvl >= def.maxLevel) {
+      this.audio.play('ui');
+      this.onNotify?.(`${def.name} já está no nível máximo!`);
+      return;
+    }
+
+    const { creditsCost, scrapCost } = getModuleUpgradeCost(moduleId, currentLvl);
+    const scrap = this.getAvailableBaseScrap();
+    if (base.credits < creditsCost || scrap.total < scrapCost) {
+      this.audio.play('ui');
+      this.onNotify?.(
+        `Recursos insuficientes para ${def.name}: precisa de K$ ${creditsCost} e ${scrapCost} Sucata.`,
+      );
+      return;
+    }
+
+    const prevMaxHp = this.player.maxHp;
+    const nextLvl = currentLvl + 1;
+    let bagChanged = false;
+
+    this.persistBaseMode((prev) => {
+      prev.credits = Math.max(0, prev.credits - creditsCost);
+      const { consumedFromBag } = this.consumeBaseScrapFromPools(prev.stash, scrapCost);
+      bagChanged = consumedFromBag;
+      prev.modules = {
+        ...(prev.modules ?? createDefaultBaseModules()),
+        [moduleId]: nextLvl,
+      };
+      if (moduleId === 'stash') {
+        prev.stashMaxSlots = getStashCapacityForLevel(nextLvl);
+      }
+      return prev;
+    });
+
+    if (moduleId === 'tacticalRig') {
+      this.player.inventory.maxSlots = getRaidBackpackSlotsForLevel(nextLvl);
+      bagChanged = true;
+    }
+    if (moduleId === 'infirmary') {
+      this.syncPlayerDerivedStats();
+      const gainedHp = Math.max(0, this.player.maxHp - prevMaxHp);
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + gainedHp);
+      bagChanged = true;
+    }
+    if (bagChanged) {
+      this.syncLiveLoadoutToBaseMode();
+    }
+
+    this.spawnBurst(this.player.x, this.player.y, 20, 20, def.accentColor);
+    this.audio.play('win');
+    this.onNotify?.(
+      `${def.name} evoluído para Nível ${nextLvl} (${formatModuleEffectLabel(moduleId, nextLvl)})!`,
+    );
+    this.emitSnapshot();
+  }
+
+  public craftBaseItem(recipeId: string): void {
+    if (this.gameMode !== 'base' || this.state !== 'PLAYING') return;
+    const recipe = BASE_CRAFT_RECIPES.find((r) => r.id === recipeId);
+    if (!recipe) return;
+
+    const base = this.getBaseModeSave();
+    const workshopLvl = base.modules?.workshop ?? 1;
+    if (workshopLvl < recipe.requiredWorkshopLevel) {
+      this.audio.play('ui');
+      this.onNotify?.(
+        `Requer Oficina & Armeiro Nível ${recipe.requiredWorkshopLevel} para fabricar ${recipe.name}.`,
+      );
+      return;
+    }
+
+    const { creditsCost, scrapCost } = getCraftRecipeCost(recipe, workshopLvl);
+    const scrap = this.getAvailableBaseScrap();
+    if (base.credits < creditsCost || scrap.total < scrapCost) {
+      this.audio.play('ui');
+      this.onNotify?.(
+        `Recursos insuficientes: precisa de K$ ${creditsCost}${scrapCost > 0 ? ` e ${scrapCost} Sucata` : ''}.`,
+      );
+      return;
+    }
+
+    if (recipe.targetItemId === 'grenade') {
+      if (this.player.grenades >= 9) {
+        this.audio.play('ui');
+        this.onNotify?.('Cinto de granadas cheio (9/9)!');
+        return;
+      }
+      this.persistBaseMode((prev) => {
+        prev.credits = Math.max(0, prev.credits - creditsCost);
+        this.consumeBaseScrapFromPools(prev.stash, scrapCost);
+        return prev;
+      });
+      this.player.grenades = Math.min(9, this.player.grenades + recipe.amount);
+      this.syncLiveLoadoutToBaseMode();
+      this.audio.play('pick');
+      this.onNotify?.(`Fabricado na Oficina: +${recipe.amount} Granada de Fragmentação!`);
+      this.emitSnapshot();
+      return;
+    }
+
+    const targetId = recipe.targetItemId;
+    const testStash = base.stash.map((it) => ({ ...it }));
+    // Simulate scrap removal from stash first so slot freed by scrap counts as open space
+    let simRemain = scrapCost;
+    for (let i = testStash.length - 1; i >= 0 && simRemain > 0; i--) {
+      if (testStash[i].id !== 'sucata') continue;
+      const take = Math.min(testStash[i].quantity, simRemain);
+      testStash[i].quantity -= take;
+      simRemain -= take;
+      if (testStash[i].quantity <= 0) testStash.splice(i, 1);
+    }
+
+    if (!this.canFitInStashList(testStash, base.stashMaxSlots, targetId, recipe.amount)) {
+      this.audio.play('ui');
+      this.onNotify?.('Cofre sem espaço livre para guardar o item fabricado!');
+      return;
+    }
+
+    let bagChanged = false;
+    this.persistBaseMode((prev) => {
+      prev.credits = Math.max(0, prev.credits - creditsCost);
+      const { consumedFromBag } = this.consumeBaseScrapFromPools(prev.stash, scrapCost);
+      bagChanged = consumedFromBag;
+      this.addItemToStashList(prev.stash, prev.stashMaxSlots, targetId, recipe.amount);
+      return prev;
+    });
+    if (bagChanged) {
+      this.syncLiveLoadoutToBaseMode();
+    }
+
+    this.audio.play('pick');
+    this.onNotify?.(`Fabricado e guardado no Cofre: ${recipe.name}!`);
+    this.emitSnapshot();
+  }
+
+  public sellStashItem(stashIndex: number, sellAll = false): void {
+    if (this.gameMode !== 'base' || this.state !== 'PLAYING') return;
+    const base = this.getBaseModeSave();
+    const slot = base.stash[stashIndex];
+    if (!slot || !isValidBackpackItemId(slot.id)) return;
+    const def = getItemDef(slot.id);
+    const econ = ITEM_ECONOMY[def.id];
+    const qty = sellAll ? Math.max(1, slot.quantity) : 1;
+    const creditsEarned = Math.max(1, econ.sellCredits * qty);
+
+    this.persistBaseMode((prev) => {
+      const target = prev.stash[stashIndex];
+      if (!target) return prev;
+      const actualQty = sellAll ? Math.max(1, target.quantity) : 1;
+      target.quantity -= actualQty;
+      if (target.quantity <= 0) {
+        prev.stash.splice(stashIndex, 1);
+      }
+      prev.credits += Math.max(1, econ.sellCredits * actualQty);
+      return prev;
+    });
+
+    this.audio.play('pick');
+    this.onNotify?.(`Vendido: ${qty}× ${def.name} (+K$ ${creditsEarned})`);
+    this.emitSnapshot();
+  }
+
+  public dismantleStashItem(stashIndex: number, dismantleAll = false): void {
+    if (this.gameMode !== 'base' || this.state !== 'PLAYING') return;
+    const base = this.getBaseModeSave();
+    const slot = base.stash[stashIndex];
+    if (!slot || !isValidBackpackItemId(slot.id)) return;
+    const def = getItemDef(slot.id);
+    const econ = ITEM_ECONOMY[def.id];
+    if (econ.scrapYield <= 0) {
+      this.audio.play('ui');
+      this.onNotify?.(`${def.name} não pode ser desmontado em Sucata.`);
+      return;
+    }
+
+    const qty = dismantleAll ? Math.max(1, slot.quantity) : 1;
+    const scrapYield = econ.scrapYield * qty;
+
+    // Simulate removal + scrap insertion so we never lose yield to a full stash
+    const simStash = base.stash.map((it) => ({ ...it }));
+    const simTarget = simStash[stashIndex];
+    if (!simTarget) return;
+    simTarget.quantity -= qty;
+    if (simTarget.quantity <= 0) simStash.splice(stashIndex, 1);
+    if (!this.canFitInStashList(simStash, base.stashMaxSlots, 'sucata', scrapYield)) {
+      this.audio.play('ui');
+      this.onNotify?.('Cofre sem espaço livre para armazenar a Sucata gerada!');
+      return;
+    }
+
+    this.persistBaseMode((prev) => {
+      const target = prev.stash[stashIndex];
+      if (!target) return prev;
+      target.quantity -= qty;
+      if (target.quantity <= 0) {
+        prev.stash.splice(stashIndex, 1);
+      }
+      this.addItemToStashList(prev.stash, prev.stashMaxSlots, 'sucata', scrapYield);
+      return prev;
+    });
+
+    this.audio.play('pick');
+    this.onNotify?.(`Desmontado: ${qty}× ${def.name} (+${scrapYield} Sucata no Cofre)`);
+    this.emitSnapshot();
+  }
+
   public launchBaseRaid(zoneId: RaidZoneId): void {
     const zone = getRaidZoneById(zoneId);
     if (!zone.unlocked || !zone.levelId) {
@@ -845,6 +1133,13 @@ export class KazzarGame {
     this.raidDebrief = null;
     this.gameMode = 'base_raid';
     this.launchSector(zone.levelId, false);
+    this.level = {
+      ...this.level,
+      extractionDuration: getGeneratorExtractionDuration(
+        zone.extractionSeconds,
+        base.modules?.generator ?? 1,
+      ),
+    };
     this.applyBaseLoadoutToPlayer(base.loadout, false);
     this.sectorCleared = true;
     this.emitSnapshot();
@@ -1293,10 +1588,18 @@ export class KazzarGame {
   }
 
   private getPlayerDerivedStats(): PlayerDerivedStats {
-    return computePlayerDerivedStats(this.player.inventory.equipment, {
-      staminaBoost: this.staminaBoostTimer > 0,
-      adrenaline: this.adrenalineTimer > 0,
-    });
+    const bonusMaxHp =
+      this.gameMode === 'base' || this.gameMode === 'base_raid'
+        ? getInfirmaryMaxHpBonus(this.getBaseModeSave().modules?.infirmary ?? 1)
+        : 0;
+    return computePlayerDerivedStats(
+      this.player.inventory.equipment,
+      {
+        staminaBoost: this.staminaBoostTimer > 0,
+        adrenaline: this.adrenalineTimer > 0,
+      },
+      { bonusMaxHp },
+    );
   }
 
   private syncPlayerDerivedStats(): PlayerDerivedStats {
@@ -2013,8 +2316,8 @@ export class KazzarGame {
             this.audio.cancelReload();
             this.syncLiveLoadoutToBaseMode();
             this.audio.play('pick');
-            this.onNotify?.('Munição reabastecida na Bancada! Gerencie seu arsenal.');
-            this.openBaseModal('stash');
+            this.onNotify?.('Oficina & Módulos: munição reabastecida. Evolua a Base ou fabrique itens!');
+            this.openBaseModal('workshop');
           } else if (st.kind === 'infirmary') {
             this.healAtBaseInfirmary();
           } else if (st.kind === 'raid_gate') {
@@ -4476,7 +4779,16 @@ export class KazzarGame {
           carriedBackItems.push({ id: def.id, quantity: qty });
         }
 
-        const creditsEarned = computeRaidCreditsReward(this.kills, scrapExtracted, true);
+        const genLevel = this.getBaseModeSave().modules?.generator ?? 1;
+        const rigSlots = getRaidBackpackSlotsForLevel(
+          this.getBaseModeSave().modules?.tacticalRig ?? 1,
+        );
+        const creditsEarned = computeRaidCreditsReward(
+          this.kills,
+          scrapExtracted,
+          true,
+          genLevel,
+        );
         this.persistBaseMode((prev) => {
           prev.credits += creditsEarned;
           const activeWeaponId =
@@ -4487,7 +4799,7 @@ export class KazzarGame {
             hp: Math.min(derived.maxHp, Math.max(Math.round(this.player.hp), Math.round(derived.maxHp * 0.65))),
             grenades: Math.max(1, this.player.grenades),
             equipment: this.getSanitizedEquipmentSnapshot(),
-            backpackItems: carriedBackItems.slice(0, BASE_MODE_BALANCE.raidBackpackSlots),
+            backpackItems: carriedBackItems.slice(0, rigSlots),
             weapons: this.player.inventory.weapons.map((w) => {
               const def = WEAPONS[w.defId];
               return {
@@ -4526,10 +4838,15 @@ export class KazzarGame {
         for (const slot of ['helmet', 'vest', 'gloves', 'boots'] as EquipmentSlot[]) {
           if (eq[slot]) lostCarriedCount += 1;
         }
+        const infirmaryLvl = this.getBaseModeSave().modules?.infirmary ?? 1;
+        const postKiaHpPct = getInfirmaryPostKiaHpPct(infirmaryLvl);
+        const postKiaBaseMaxHp = 100 + getInfirmaryMaxHpBonus(infirmaryLvl);
+        const returnHp = Math.max(30, Math.round(postKiaBaseMaxHp * postKiaHpPct));
+
         this.persistBaseMode((prev) => {
           prev.loadout = {
             selectedWeapon: prev.loadout.selectedWeapon ?? 'pistola_k9',
-            hp: BASE_MODE_BALANCE.postKiaReturnHp,
+            hp: returnHp,
             grenades: BASE_MODE_BALANCE.starterGrenades,
             equipment: {},
             backpackItems: [{ id: 'bandagem', quantity: 1 }],
@@ -4918,14 +5235,21 @@ export class KazzarGame {
       })(),
       baseMode: ((): BaseModeUiSnapshot => {
         const base = this.getBaseModeSave();
+        const modulesMap = base.modules ?? createDefaultBaseModules();
+        const stashMaxSlots = Math.max(
+          base.stashMaxSlots,
+          getStashCapacityForLevel(modulesMap.stash),
+        );
+        const raidBackpackSlots = getRaidBackpackSlotsForLevel(modulesMap.tacticalRig);
         const stashItems: BaseStashItemView[] = [];
-        let scrapTotal = 0;
+        let scrapInStash = 0;
         base.stash.forEach((entry, index) => {
           if (!isValidBackpackItemId(entry.id) || entry.quantity <= 0) return;
           const def = getItemDef(entry.id);
           if (def.id === 'sucata') {
-            scrapTotal += entry.quantity;
+            scrapInStash += entry.quantity;
           }
+          const econ = ITEM_ECONOMY[def.id];
           stashItems.push({
             index,
             id: def.id,
@@ -4940,13 +5264,79 @@ export class KazzarGame {
             equipSlot: def.equipSlot,
             bonusLabel: def.equipSlot ? formatEquipmentBonusLabel(def) : undefined,
             accentColor: def.accentColor,
+            sellCredits: econ.sellCredits,
+            scrapYield: econ.scrapYield,
           });
         });
+
+        const scrapInBag = this.player.inventory.items.reduce(
+          (acc, it) => (it.id === 'sucata' ? acc + Math.max(0, it.quantity) : acc),
+          0,
+        );
+        const scrapTotal = scrapInStash + scrapInBag;
+
+        const modules: BaseModuleUiView[] = BASE_MODULE_ORDER.map((id) => {
+          const def = BASE_MODULES[id];
+          const lvl = modulesMap[id] ?? 1;
+          const isMaxLevel = lvl >= def.maxLevel;
+          const { creditsCost, scrapCost } = getModuleUpgradeCost(id, lvl);
+          return {
+            id,
+            name: def.name,
+            tag: def.tag,
+            description: def.description,
+            level: lvl,
+            maxLevel: def.maxLevel,
+            isMaxLevel,
+            currentEffectLabel: formatModuleEffectLabel(id, lvl),
+            nextEffectLabel: isMaxLevel ? null : formatModuleEffectLabel(id, lvl + 1),
+            upgradeCreditsCost: creditsCost,
+            upgradeScrapCost: scrapCost,
+            canAfford: !isMaxLevel && base.credits >= creditsCost && scrapTotal >= scrapCost,
+            accentColor: def.accentColor,
+          };
+        });
+
+        const workshopLevel = modulesMap.workshop ?? 1;
+        const workshopRecipes: BaseCraftRecipeView[] = BASE_CRAFT_RECIPES.map((r) => {
+          const { creditsCost, scrapCost } = getCraftRecipeCost(r, workshopLevel);
+          const unlocked = workshopLevel >= r.requiredWorkshopLevel;
+          const canAfford = base.credits >= creditsCost && scrapTotal >= scrapCost;
+          let canStore = true;
+          if (r.targetItemId === 'grenade') {
+            canStore = this.player.grenades < 9;
+          } else {
+            const simStash = base.stash.map((it) => ({ ...it }));
+            let rem = scrapCost;
+            for (let i = simStash.length - 1; i >= 0 && rem > 0; i--) {
+              if (simStash[i].id !== 'sucata') continue;
+              const tk = Math.min(simStash[i].quantity, rem);
+              simStash[i].quantity -= tk;
+              rem -= tk;
+              if (simStash[i].quantity <= 0) simStash.splice(i, 1);
+            }
+            canStore = this.canFitInStashList(simStash, stashMaxSlots, r.targetItemId, r.amount);
+          }
+          return {
+            ...r,
+            creditsCost,
+            scrapCost,
+            unlocked,
+            canAfford,
+            canStore,
+          };
+        });
+
         return {
           credits: base.credits,
-          stashMaxSlots: base.stashMaxSlots,
+          stashMaxSlots,
+          raidBackpackSlots,
           stashItems,
           scrapTotal,
+          scrapInStash,
+          scrapInBag,
+          modules,
+          workshopRecipes,
           activeModal: this.baseModal,
           metrics: { ...base.metrics },
         };

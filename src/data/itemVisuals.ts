@@ -111,6 +111,16 @@ const SVG_ITEM_ICONS: Partial<Record<BackpackItemId, string>> = {
   `),
 };
 
-export function getItemImageUrl(id: BackpackItemId): string {
+const GRENADE_ICON_SVG = encodeSvg(`
+  <rect width="96" height="96" rx="10" fill="#161b12"/>
+  <rect x="42" y="18" width="12" height="10" rx="2" fill="#8b949e"/>
+  <path d="M54 21l11 5 4 14" stroke="#b6bec7" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="37" cy="24" r="5" stroke="#e0bb4e" stroke-width="2.6"/>
+  <ellipse cx="48" cy="54" rx="20" ry="24" fill="#3f4d32" stroke="#9eb37c" stroke-width="2.6"/>
+  <path d="M30 46h36M30 58h36M41 31v46M55 31v46" stroke="#252e1d" stroke-width="2.2"/>
+`);
+
+export function getItemImageUrl(id: BackpackItemId | 'grenade'): string {
+  if (id === 'grenade') return GRENADE_ICON_SVG;
   return GENERATED_ITEM_IMAGES[id] ?? SVG_ITEM_ICONS[id] ?? medkitImg;
 }

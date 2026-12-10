@@ -153,9 +153,10 @@ const EQUIPMENT_SLOTS_ORDER: EquipmentSlot[] = ['helmet', 'vest', 'gloves', 'boo
 export function computePlayerDerivedStats(
   equipment: EquipmentState | undefined,
   buffs: { staminaBoost: boolean; adrenaline: boolean },
+  baseBonuses?: { bonusMaxHp?: number },
 ): PlayerDerivedStats {
   let damageReduction = 0;
-  let maxHpBonus = 0;
+  let maxHpBonus = baseBonuses?.bonusMaxHp ?? 0;
   let moveSpeedBonus = 0;
   let maxStaminaBonus = 0;
   let staminaRegenBonus = 0;

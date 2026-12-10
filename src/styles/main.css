@@ -5373,6 +5373,267 @@ body.is-first-person #btn-touch-rot-right {
   }
 }
 
+/* Base Economy Actions inside Stash Inspector */
+.base-econ-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(232, 226, 204, 0.14);
+}
+
+.base-econ-btn {
+  font-size: 10.5px;
+  padding: 7px 8px;
+}
+
+.base-econ-btn--scrap {
+  grid-column: 1 / -1;
+  border-color: rgba(224, 187, 78, 0.36);
+  color: #f0d788;
+}
+
+/* Workshop, Base Modules & Crafting Modal */
+.base-workshop-workspace {
+  display: grid;
+  grid-template-columns: minmax(320px, 1.08fr) minmax(320px, 1fr);
+  gap: 12px;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.base-workshop-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: rgba(11, 14, 9, 0.72);
+  border: 1px solid rgba(232, 226, 204, 0.14);
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.base-modules-list,
+.base-craft-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.base-module-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: rgba(16, 20, 14, 0.88);
+  border: 1px solid rgba(232, 226, 204, 0.16);
+  border-top: 2px solid var(--mod-accent, var(--am));
+}
+
+.base-module-card.is-max {
+  border-color: rgba(111, 189, 77, 0.38);
+}
+
+.base-module-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.base-module-card__title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.base-module-card__tag {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--mod-accent, var(--am));
+}
+
+.base-module-card__name {
+  font-family: var(--font-display);
+  font-size: 16px;
+  letter-spacing: 0.03em;
+  color: var(--ink);
+}
+
+.base-module-card__level {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.base-mod-pips {
+  display: flex;
+  gap: 3px;
+}
+
+.base-mod-pip {
+  width: 10px;
+  height: 4px;
+  background: rgba(232, 226, 204, 0.16);
+}
+
+.base-mod-pip.is-filled {
+  background: var(--mod-accent, var(--am));
+}
+
+.base-module-card__desc {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.42;
+  color: var(--dim);
+}
+
+.base-module-card__effect {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #cdd8bf;
+}
+
+.base-module-card__effect strong {
+  color: #a9e580;
+}
+
+.base-module-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(232, 226, 204, 0.1);
+}
+
+.base-module-card__cost {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: #eedb9f;
+}
+
+.base-craft-card {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  background: rgba(16, 20, 14, 0.88);
+  border: 1px solid rgba(232, 226, 204, 0.16);
+}
+
+.base-craft-card.is-locked {
+  opacity: 0.62;
+}
+
+.base-craft-card__media {
+  width: 52px;
+  height: 52px;
+  border: 1px solid rgba(232, 226, 204, 0.18);
+  background: #141911;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.base-craft-card__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.base-craft-card__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.base-craft-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.base-craft-card__name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.base-craft-card__cat {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--craft-accent, var(--am));
+  text-transform: uppercase;
+}
+
+.base-craft-card__desc {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--dim);
+}
+
+.base-craft-card__meta {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: #eedb9f;
+}
+
+.base-craft-card__btn {
+  white-space: nowrap;
+}
+
+@media (max-width: 960px), (max-height: 540px) {
+  .base-workshop-workspace {
+    display: flex;
+    flex-direction: column;
+    overflow: visible;
+  }
+
+  .overlay--base-workshop:not(.tab-base-craft) #base-craft-panel,
+  .overlay--base-workshop.tab-base-modules #base-craft-panel {
+    display: none !important;
+  }
+
+  .overlay--base-workshop.tab-base-craft #base-modules-panel {
+    display: none !important;
+  }
+}
+
+@media (max-width: 540px) {
+  .base-craft-card {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+
+  .base-craft-card__media {
+    width: 44px;
+    height: 44px;
+  }
+
+  .base-craft-card__btn {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .base-module-card__foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
 @media (max-height: 540px) and (min-width: 580px) {
   .base-hud-bar {
     top: calc(6px + env(safe-area-inset-top, 0px));

@@ -55,11 +55,13 @@
     <div id="base-hud-bar" class="base-hud-bar" hidden aria-label="Painel rápido da Base">
       <div class="base-hud-bar__meta">
         <span id="base-hud-mode-badge" class="base-hud-badge">ABRIGO SEGURO</span>
-        <span id="base-hud-credits" class="base-hud-stat tabular">K$ 150</span>
+        <span id="base-hud-credits" class="base-hud-stat tabular">K$ 180</span>
+        <span id="base-hud-scrap" class="base-hud-stat tabular">Sucata 3</span>
         <span id="base-hud-stash-cap" class="base-hud-stat tabular">Cofre 0/20</span>
       </div>
       <div id="base-hud-actions" class="base-hud-bar__actions">
         <button id="btn-base-hud-stash" class="base-hud-btn" type="button">Cofre &amp; Loadout</button>
+        <button id="btn-base-hud-workshop" class="base-hud-btn" type="button">Oficina &amp; Módulos</button>
         <button id="btn-base-hud-deploy" class="base-hud-btn base-hud-btn--primary" type="button">Iniciar Run</button>
         <button id="btn-base-hud-heal" class="base-hud-btn" type="button">Enfermaria</button>
       </div>
@@ -313,8 +315,9 @@
             <h2 class="backpack-title">Cofre Persistente &amp; Loadout</h2>
           </div>
           <div class="backpack-head-right">
-            <span id="base-stash-credits" class="base-credits-pill tabular">K$ 150</span>
+            <span id="base-stash-credits" class="base-credits-pill tabular">K$ 180</span>
             <span id="base-stash-capacity" class="backpack-capacity tabular">0 / 20 SLOTS</span>
+            <button id="btn-base-stash-to-workshop" class="btn-secondary btn-compact" type="button">Oficina &amp; Módulos</button>
             <button id="btn-base-stash-close" class="btn-secondary btn-compact" type="button">Fechar [ESC]</button>
           </div>
         </header>
@@ -395,9 +398,57 @@
               <div class="backpack-detail-actions">
                 <button id="btn-base-inspector-primary" class="btn-primary" type="button">Mover para Mochila</button>
                 <button id="btn-base-inspector-secondary" class="btn-secondary btn-compact" type="button" hidden>Equipar no Operador</button>
+                <div id="base-inspector-econ-row" class="base-econ-actions" hidden>
+                  <button id="btn-base-inspector-sell" class="btn-secondary btn-compact base-econ-btn" type="button">Vender (+K$ 0)</button>
+                  <button id="btn-base-inspector-sell-all" class="btn-secondary btn-compact base-econ-btn" type="button" hidden>Vender Pilha</button>
+                  <button id="btn-base-inspector-dismantle" class="btn-secondary btn-compact base-econ-btn base-econ-btn--scrap" type="button" hidden>Desmontar (+0 Sucata)</button>
+                </div>
               </div>
             </div>
           </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- Base Mode: Workshop, Base Modules & Crafting Modal -->
+    <section id="base-workshop-overlay" class="overlay overlay--backpack overlay--base-modal overlay--base-workshop" aria-label="Oficina e Módulos da Base" hidden>
+      <div class="backpack-modal base-modal-shell">
+        <header class="backpack-head">
+          <div class="backpack-title-wrap">
+            <span class="backpack-kicker">BASE SEGURA · ENGENHARIA &amp; ECONOMIA</span>
+            <h2 class="backpack-title">Oficina, Módulos &amp; Fabricação</h2>
+          </div>
+          <div class="backpack-head-right">
+            <span id="base-workshop-credits" class="base-credits-pill tabular">K$ 180</span>
+            <span id="base-workshop-scrap" class="backpack-capacity tabular">Sucata 3</span>
+            <button id="btn-base-workshop-to-stash" class="btn-secondary btn-compact" type="button">Cofre &amp; Loadout</button>
+            <button id="btn-base-workshop-close" class="btn-secondary btn-compact" type="button">Fechar [ESC]</button>
+          </div>
+        </header>
+
+        <nav class="backpack-mobile-tabs" id="base-workshop-mobile-tabs" aria-label="Abas da Oficina">
+          <button id="tab-base-modules" class="bp-tab-btn is-active" type="button">Módulos da Base</button>
+          <button id="tab-base-craft" class="bp-tab-btn" type="button">Oficina &amp; Craft</button>
+        </nav>
+
+        <div class="base-workshop-workspace">
+          <!-- Column 1: Base Modules Upgrade List -->
+          <div id="base-modules-panel" class="base-workshop-col">
+            <div class="backpack-col-head">
+              <span class="backpack-col-title">Infraestrutura da Base</span>
+              <span class="backpack-col-sub">Melhorias Permanentes (Nv. 1–5)</span>
+            </div>
+            <div id="base-modules-list" class="base-modules-list" role="list" aria-label="Módulos da Base"></div>
+          </div>
+
+          <!-- Column 2: Crafting Recipes -->
+          <div id="base-craft-panel" class="base-workshop-col">
+            <div class="backpack-col-head">
+              <span class="backpack-col-title">Bancada de Fabricação</span>
+              <span id="base-craft-sub" class="backpack-col-sub tabular">Oficina Nv. 1 · Desconto 0%</span>
+            </div>
+            <div id="base-craft-list" class="base-craft-list" role="list" aria-label="Receitas de fabricação"></div>
+          </div>
         </div>
       </div>
     </section>
