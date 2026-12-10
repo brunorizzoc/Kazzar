@@ -16,8 +16,24 @@ import {
   type BackpackItemId,
   type ItemCatalogDef,
 } from '../data/items';
+import {
+  BASE_MODE_BALANCE,
+  computeRaidCreditsReward,
+  createDefaultBaseModeSave,
+  getRaidZoneById,
+  rollRaidCrateLoot,
+} from '../data/baseConfig';
 import { getLevelById } from '../data/levels';
 import { WEAPON_ORDER, WEAPONS } from '../data/weapons';
+import type {
+  BaseModeSaveData,
+  BaseModeUiSnapshot,
+  BaseOverlayModal,
+  BaseStashItemView,
+  GameModeKind,
+  RaidDebriefSummary,
+  RaidZoneId,
+} from '../types/baseMode';
 import type {
   BloodDecal,
   Bullet,
@@ -143,6 +159,10 @@ export class KazzarGame {
   private tutorialClearTimer = 0;
   private lastHazardToastTime = 0;
   private lastSnapshot: HudSnapshot | null = null;
+  private gameMode: GameModeKind = 'campaign';
+  private baseModal: BaseOverlayModal = 'none';
+  private activeRaidZoneId: RaidZoneId = 'perimetro_rural';
+  private raidDebrief: RaidDebriefSummary | null = null;
   private onShowLore?: (
     loreId: string,
     onAdvance: () => void,
@@ -264,9 +284,10 @@ export class KazzarGame {
   }
 
   private syncInputPerspective(): void {
-    this.input.setBackpackOpen(this.backpackOpen);
+    const uiPaused = this.backpackOpen || this.baseModal !== 'none';
+    this.input.setBackpackOpen(uiPaused);
     this.input.setFirstPersonMode(
-      this.state === 'PLAYING' && this.renderer.firstPerson && !this.backpackOpen,
+      this.state === 'PLAYING' && this.renderer.firstPerson && !uiPaused,
     );
   }
 
@@ -282,6 +303,8 @@ export class KazzarGame {
     this.sectorTransitioning = false;
     this.suppressEndScreen = false;
     this.backpackOpen = false;
+    this.baseModal = 'none';
+    this.raidDebrief = null;
     this.staminaBoostTimer = 0;
     this.adrenalineTimer = 0;
     this.state = 'MENU';
@@ -331,6 +354,10 @@ export class KazzarGame {
   }
 
   public startNewRun(): void {
+    if (this.gameMode === 'base_raid') {
+      this.enterBaseMode();
+      return;
+    }
     if (
       this.level.isTutorial &&
       (this.state === 'PAUSED' || this.state === 'GAMEOVER' || this.state === 'VICTORY')
@@ -391,6 +418,439 @@ export class KazzarGame {
     }
     this.emitSnapshot();
     this.onNotify?.('Progresso da campanha zerado.');
+  }
+
+  private getBaseModeSave(): BaseModeSaveData {
+    return this.campaignSave.baseMode ?? createDefaultBaseModeSave();
+  }
+
+  private persistBaseMode(
+    mutator: (prev: BaseModeSaveData) => BaseModeSaveData,
+  ): BaseModeSaveData {
+    const prev = this.getBaseModeSave();
+    const cloned: BaseModeSaveData = {
+      ...prev,
+      stash: prev.stash.map((it) => ({ ...it })),
+      loadout: {
+        ...prev.loadout,
+        equipment: { ...(prev.loadout.equipment ?? {}) },
+        backpackItems: prev.loadout.backpackItems.map((it) => ({ ...it })),
+        weapons: prev.loadout.weapons.map((w) => ({ ...w })),
+      },
+      metrics: { ...prev.metrics },
+    };
+    const next = mutator(cloned);
+    this.campaignSave = saveCampaignSave({
+      ...this.campaignSave,
+      baseMode: {
+        ...next,
+        updatedAt: new Date().toISOString(),
+      },
+    });
+    return this.campaignSave.baseMode!;
+  }
+
+  private addItemToStashList(
+    stash: SavedBackpackItem[],
+    maxSlots: number,
+    itemId: BackpackItemId,
+    quantity: number,
+  ): { added: number; remaining: number } {
+    if (!isValidBackpackItemId(itemId) || quantity <= 0) {
+      return { added: 0, remaining: Math.max(0, quantity) };
+    }
+    const def = getItemDef(itemId);
+    let remaining = Math.floor(quantity);
+    let added = 0;
+
+    if (def.maxStack > 1) {
+      for (const slot of stash) {
+        if (slot.id !== def.id) continue;
+        if (slot.quantity < def.maxStack) {
+          const delta = Math.min(def.maxStack - slot.quantity, remaining);
+          slot.quantity += delta;
+          added += delta;
+          remaining -= delta;
+          if (remaining <= 0) break;
+        }
+      }
+    }
+
+    while (remaining > 0 && stash.length < maxSlots) {
+      const delta = Math.min(def.maxStack, remaining);
+      stash.push({ id: def.id, quantity: delta });
+      added += delta;
+      remaining -= delta;
+    }
+
+    return { added, remaining };
+  }
+
+  private syncLiveLoadoutToBaseMode(): void {
+    if (this.gameMode !== 'base') return;
+    const derived = this.getPlayerDerivedStats();
+    const items: SavedBackpackItem[] = [];
+    for (const it of this.player.inventory.items) {
+      if (!isValidBackpackItemId(it.id) || it.quantity <= 0) continue;
+      const def = getItemDef(it.id);
+      items.push({
+        id: def.id,
+        quantity: Math.max(1, Math.min(def.maxStack, Math.floor(it.quantity))),
+      });
+    }
+    const weapons = this.player.inventory.weapons.map((w) => ({
+      defId: w.defId,
+      ammoInMag: w.ammoInMag,
+      reserveAmmo: w.reserveAmmo,
+    }));
+    const activeWeapon =
+      this.player.inventory.weapons[this.player.inventory.activeWeaponIndex]?.defId ??
+      this.settings.selectedWeapon;
+    this.persistBaseMode((prev) => ({
+      ...prev,
+      loadout: {
+        ...prev.loadout,
+        selectedWeapon: activeWeapon,
+        hp: Math.max(1, Math.min(derived.maxHp, Math.round(this.player.hp))),
+        grenades: Math.max(0, this.player.grenades),
+        equipment: this.getSanitizedEquipmentSnapshot(),
+        backpackItems: items,
+        weapons,
+      },
+    }));
+  }
+
+  private applyBaseLoadoutToPlayer(
+    loadout: BaseModeSaveData['loadout'],
+    refillReserveInSafeBase: boolean,
+  ): void {
+    const equipment: EquipmentState = {};
+    const slots: EquipmentSlot[] = ['helmet', 'vest', 'gloves', 'boots'];
+    for (const slot of slots) {
+      const id = loadout.equipment?.[slot];
+      if (!isValidBackpackItemId(id)) continue;
+      const def = getItemDef(id);
+      if (def.equipSlot === slot) {
+        equipment[slot] = def.id;
+      }
+    }
+    this.player.inventory.equipment = equipment;
+    this.syncPlayerDerivedStats();
+
+    this.player.hp = Math.max(1, Math.min(this.player.maxHp, loadout.hp || this.player.maxHp));
+    this.player.stamina = this.player.maxStamina;
+    this.player.tired = false;
+    this.player.grenades = Math.max(0, loadout.grenades ?? 1);
+    this.player.inventory.maxSlots = BASE_MODE_BALANCE.raidBackpackSlots;
+
+    const weaponsById = new Map(loadout.weapons.map((w) => [w.defId, w]));
+    this.player.inventory.weapons = WEAPON_ORDER.map((id) => {
+      const def = WEAPONS[id];
+      const saved = weaponsById.get(id);
+      const ammoInMag = saved ? Math.min(def.magSize, Math.max(0, saved.ammoInMag)) : def.magSize;
+      const baseReserve = saved ? Math.max(0, saved.reserveAmmo) : def.defaultReserve;
+      return {
+        defId: def.id,
+        ammoInMag: refillReserveInSafeBase ? def.magSize : ammoInMag,
+        reserveAmmo: refillReserveInSafeBase ? Math.max(baseReserve, def.defaultReserve) : baseReserve,
+      };
+    });
+    const selectedIdx = Math.max(
+      0,
+      this.player.inventory.weapons.findIndex((w) => w.defId === loadout.selectedWeapon),
+    );
+    this.player.inventory.activeWeaponIndex = Math.max(
+      0,
+      Math.min(this.player.inventory.weapons.length - 1, selectedIdx),
+    );
+
+    this.player.inventory.items = (loadout.backpackItems ?? [])
+      .slice(0, this.player.inventory.maxSlots)
+      .filter((it) => isValidBackpackItemId(it.id) && it.quantity > 0)
+      .map((it) => {
+        const def = getItemDef(it.id);
+        return {
+          id: def.id,
+          kind: def.kind,
+          name: def.name,
+          quantity: Math.max(1, Math.min(def.maxStack, Math.floor(it.quantity))),
+          maxStack: def.maxStack,
+        };
+      });
+  }
+
+  public enterBaseMode(): void {
+    this.audio.unlock();
+    this.audio.play('ui');
+    this.raidDebrief = null;
+    this.baseModal = 'none';
+    this.gameMode = 'base';
+    this.launchSector('base_outpost', false);
+    const base = this.getBaseModeSave();
+    this.applyBaseLoadoutToPlayer(base.loadout, true);
+    this.syncLiveLoadoutToBaseMode();
+    this.emitSnapshot();
+    this.onNotify?.('Bem-vindo à Base Segura! Use [F] nas estações ou gerencie o Cofre.');
+  }
+
+  public openBaseModal(modal: 'stash' | 'deploy'): void {
+    if (this.gameMode !== 'base' || this.state !== 'PLAYING') return;
+    this.audio.unlock();
+    this.audio.play('ui');
+    this.backpackOpen = false;
+    this.sniperScoped = false;
+    this.baseModal = modal;
+    this.input.clearInputs();
+    this.syncInputPerspective();
+    this.emitSnapshot();
+  }
+
+  public closeBaseModal(): void {
+    if (this.baseModal === 'none') return;
+    this.baseModal = 'none';
+    this.input.clearInputs();
+    this.syncInputPerspective();
+    this.audio.play('ui');
+    this.emitSnapshot();
+  }
+
+  public transferStashToBackpack(stashIndex: number): void {
+    if (this.gameMode !== 'base' || this.state !== 'PLAYING') return;
+    const base = this.getBaseModeSave();
+    const slot = base.stash[stashIndex];
+    if (!slot || !isValidBackpackItemId(slot.id)) return;
+    const def = getItemDef(slot.id);
+
+    const { added } = this.addItemToBackpack(def.id, 1, true);
+    if (added <= 0) {
+      this.audio.play('ui');
+      this.onNotify?.('Mochila de incursão cheia ou equipamento duplicado!');
+      return;
+    }
+
+    this.persistBaseMode((prev) => {
+      const target = prev.stash[stashIndex];
+      if (target) {
+        target.quantity -= 1;
+        if (target.quantity <= 0) {
+          prev.stash.splice(stashIndex, 1);
+        }
+      }
+      return prev;
+    });
+    this.syncLiveLoadoutToBaseMode();
+    this.audio.play('pick');
+    this.onNotify?.(`Movido para mochila: ${def.name}`);
+    this.emitSnapshot();
+  }
+
+  public transferBackpackToStash(bagIndex: number, fullStack = false): void {
+    if (this.gameMode !== 'base' || this.state !== 'PLAYING') return;
+    const item = this.player.inventory.items[bagIndex];
+    if (!item || !isValidBackpackItemId(item.id)) return;
+    const def = getItemDef(item.id);
+    const base = this.getBaseModeSave();
+    const moveQty = fullStack ? Math.max(1, item.quantity) : 1;
+
+    let addedCount = 0;
+    this.persistBaseMode((prev) => {
+      const res = this.addItemToStashList(prev.stash, prev.stashMaxSlots, def.id, moveQty);
+      addedCount = res.added;
+      return prev;
+    });
+
+    if (addedCount <= 0) {
+      this.audio.play('ui');
+      this.onNotify?.(`Cofre lotado (${base.stash.length}/${base.stashMaxSlots} slots)!`);
+      return;
+    }
+
+    item.quantity -= addedCount;
+    if (item.quantity <= 0) {
+      this.player.inventory.items.splice(bagIndex, 1);
+    }
+    this.syncLiveLoadoutToBaseMode();
+    this.audio.play('pick');
+    this.onNotify?.(
+      addedCount > 1
+        ? `Guardado no Cofre: ${addedCount}× ${def.name}`
+        : `Guardado no Cofre: ${def.name}`,
+    );
+    this.emitSnapshot();
+  }
+
+  public transferAllBackpackToStash(): void {
+    if (this.gameMode !== 'base' || this.state !== 'PLAYING') return;
+    if (this.player.inventory.items.length === 0) return;
+
+    let movedTotal = 0;
+    let remainingTotal = 0;
+    const nextBag: typeof this.player.inventory.items = [];
+
+    this.persistBaseMode((prev) => {
+      for (const item of this.player.inventory.items) {
+        if (!isValidBackpackItemId(item.id) || item.quantity <= 0) continue;
+        const def = getItemDef(item.id);
+        const res = this.addItemToStashList(prev.stash, prev.stashMaxSlots, def.id, item.quantity);
+        movedTotal += res.added;
+        if (res.remaining > 0) {
+          remainingTotal += res.remaining;
+          nextBag.push({
+            ...item,
+            quantity: res.remaining,
+          });
+        }
+      }
+      return prev;
+    });
+
+    if (movedTotal <= 0) {
+      this.audio.play('ui');
+      this.onNotify?.('Cofre lotado! Libere espaço ou guarde itens específicos.');
+      return;
+    }
+
+    this.player.inventory.items = nextBag;
+    this.syncLiveLoadoutToBaseMode();
+    this.audio.play('pick');
+    this.onNotify?.(
+      remainingTotal > 0
+        ? `Descarregados ${movedTotal} item(ns) no Cofre (${remainingTotal} sem espaço na mochila).`
+        : `Mochila descarregada: ${movedTotal} item(ns) guardados no Cofre!`,
+    );
+    this.emitSnapshot();
+  }
+
+  public equipFromStash(stashIndex: number): void {
+    if (this.gameMode !== 'base' || this.state !== 'PLAYING') return;
+    const base = this.getBaseModeSave();
+    const slot = base.stash[stashIndex];
+    if (!slot || !isValidBackpackItemId(slot.id)) return;
+    const def = getItemDef(slot.id);
+    if (!def.equipSlot) {
+      this.transferStashToBackpack(stashIndex);
+      return;
+    }
+
+    const eqSlot = def.equipSlot;
+    const prevEquippedId = this.player.inventory.equipment[eqSlot];
+
+    this.persistBaseMode((prev) => {
+      const entry = prev.stash[stashIndex];
+      if (!entry) return prev;
+      entry.quantity -= 1;
+      if (entry.quantity <= 0) {
+        prev.stash.splice(stashIndex, 1);
+      }
+      if (prevEquippedId && isValidBackpackItemId(prevEquippedId)) {
+        this.addItemToStashList(prev.stash, prev.stashMaxSlots, prevEquippedId, 1);
+      }
+      return prev;
+    });
+
+    this.player.inventory.equipment[eqSlot] = def.id;
+    this.syncPlayerDerivedStats();
+    this.syncLiveLoadoutToBaseMode();
+    this.audio.play('pick');
+    this.onNotify?.(`Equipado direto do Cofre: ${def.name}`);
+    this.emitSnapshot();
+  }
+
+  public storeEquippedToStash(slot: EquipmentSlot): void {
+    if (this.gameMode !== 'base' || this.state !== 'PLAYING') return;
+    const equippedId = this.player.inventory.equipment[slot];
+    if (!equippedId || !isValidBackpackItemId(equippedId)) return;
+    const def = getItemDef(equippedId);
+    const base = this.getBaseModeSave();
+
+    let addedCount = 0;
+    this.persistBaseMode((prev) => {
+      const res = this.addItemToStashList(prev.stash, prev.stashMaxSlots, def.id, 1);
+      addedCount = res.added;
+      return prev;
+    });
+
+    if (addedCount <= 0) {
+      this.audio.play('ui');
+      this.onNotify?.(`Cofre lotado (${base.stash.length}/${base.stashMaxSlots})!`);
+      return;
+    }
+
+    delete this.player.inventory.equipment[slot];
+    this.syncPlayerDerivedStats();
+    this.syncLiveLoadoutToBaseMode();
+    this.audio.play('ui');
+    this.onNotify?.(`Guardado no Cofre: ${def.name}`);
+    this.emitSnapshot();
+  }
+
+  public selectBasePrimaryWeapon(weaponId: WeaponId): void {
+    this.audio.unlock();
+    this.audio.play('ui');
+    const targetIdx = Math.max(0, WEAPON_ORDER.indexOf(weaponId));
+    this.settings = { ...this.settings, selectedWeapon: weaponId };
+    saveSettings(this.settings);
+    this.campaignSave = saveCampaignSave({
+      ...this.campaignSave,
+      settings: this.settings,
+    });
+    if (this.gameMode === 'base') {
+      this.player.inventory.activeWeaponIndex = targetIdx;
+      this.player.reloadTimer = 0;
+      if (weaponId !== 'sniper_tatica') {
+        this.sniperScoped = false;
+      }
+      this.audio.cancelReload();
+      this.syncLiveLoadoutToBaseMode();
+      this.onNotify?.(`Arma principal definida: ${WEAPONS[weaponId].name}`);
+      this.emitSnapshot();
+    }
+  }
+
+  public healAtBaseInfirmary(): void {
+    if (this.gameMode !== 'base' || this.state !== 'PLAYING') return;
+    this.syncPlayerDerivedStats();
+    this.player.hp = this.player.maxHp;
+    this.player.stamina = this.player.maxStamina;
+    this.player.tired = false;
+    this.inLowHpState = false;
+    this.syncLiveLoadoutToBaseMode();
+    this.spawnBurst(this.player.x, this.player.y, 18, 16, '#4ade80');
+    this.audio.play('pick_med');
+    this.onNotify?.('Enfermaria: Vida e fôlego restaurados para a próxima incursão!');
+    this.emitSnapshot();
+  }
+
+  public launchBaseRaid(zoneId: RaidZoneId): void {
+    const zone = getRaidZoneById(zoneId);
+    if (!zone.unlocked || !zone.levelId) {
+      this.audio.play('ui');
+      this.onNotify?.(`${zone.name} será liberada em camadas futuras.`);
+      return;
+    }
+    this.audio.unlock();
+    this.audio.play('ui');
+    if (this.gameMode === 'base') {
+      this.syncLiveLoadoutToBaseMode();
+    }
+    const base = this.persistBaseMode((prev) => ({
+      ...prev,
+      metrics: {
+        ...prev.metrics,
+        runsStarted: prev.metrics.runsStarted + 1,
+      },
+    }));
+    this.activeRaidZoneId = zone.id;
+    this.baseModal = 'none';
+    this.raidDebrief = null;
+    this.gameMode = 'base_raid';
+    this.launchSector(zone.levelId, false);
+    this.applyBaseLoadoutToPlayer(base.loadout, false);
+    this.sectorCleared = true;
+    this.emitSnapshot();
+    this.onNotify?.(
+      `Incursão em ${zone.name}: colete sucatas/itens e extraia com vida no ponto verde!`,
+    );
   }
 
   public exportCampaignSave(): string {
@@ -600,7 +1060,21 @@ export class KazzarGame {
       this.player.grenades = 6;
     }
 
-    if (!this.level.isTutorial) {
+    if (this.level.isBaseHub) {
+      this.gameMode = 'base';
+    } else if (this.level.isExtractionRaid) {
+      this.gameMode = 'base_raid';
+    } else if (this.level.isTutorial) {
+      this.gameMode = 'tutorial';
+    } else {
+      this.gameMode = 'campaign';
+    }
+
+    if (
+      !this.level.isTutorial &&
+      !this.level.isBaseHub &&
+      !this.level.isExtractionRaid
+    ) {
       const unlocked = new Set(this.campaignSave.unlockedLevelIds);
       unlocked.add(this.level.id);
       this.campaignSave = saveCampaignSave({
@@ -792,6 +1266,8 @@ export class KazzarGame {
     this.audio.unlock();
     if (this.state === 'INTRO') {
       this.skipIntro();
+    } else if (this.state === 'PLAYING' && this.baseModal !== 'none') {
+      this.closeBaseModal();
     } else if (this.state === 'PLAYING' && this.backpackOpen) {
       this.backpackOpen = false;
       this.input.clearInputs();
@@ -802,6 +1278,7 @@ export class KazzarGame {
       this.state = 'PAUSED';
       this.sniperScoped = false;
       this.backpackOpen = false;
+      this.baseModal = 'none';
       this.input.clearInputs();
       this.syncInputPerspective();
       this.audio.play('ui');
@@ -952,6 +1429,10 @@ export class KazzarGame {
 
   public toggleBackpack(): void {
     if (this.state !== 'PLAYING') return;
+    if (this.baseModal !== 'none') {
+      this.closeBaseModal();
+      return;
+    }
     this.audio.unlock();
     this.backpackOpen = !this.backpackOpen;
     if (this.backpackOpen) {
@@ -989,6 +1470,7 @@ export class KazzarGame {
 
     inv.equipment[slot] = def.id;
     this.syncPlayerDerivedStats();
+    this.syncLiveLoadoutToBaseMode();
     this.audio.play('pick');
     this.onNotify?.(`Equipado: ${def.name} (${formatEquipmentBonusLabel(def)})`);
     this.emitSnapshot();
@@ -1015,6 +1497,7 @@ export class KazzarGame {
       maxStack: def.maxStack,
     });
     this.syncPlayerDerivedStats();
+    this.syncLiveLoadoutToBaseMode();
     this.audio.play('ui');
     this.onNotify?.(`Desequipado: ${def.name}`);
     this.emitSnapshot();
@@ -1103,6 +1586,7 @@ export class KazzarGame {
       inv.items.splice(index, 1);
     }
 
+    this.syncLiveLoadoutToBaseMode();
     this.audio.play(eff.hp && eff.hp >= 25 ? 'pick_med' : 'pick');
     this.onNotify?.(`Usou ${def.name} (${this.getItemEffectLabel(def)})`);
     this.emitSnapshot();
@@ -1119,6 +1603,7 @@ export class KazzarGame {
     if (item.quantity <= 0) {
       inv.items.splice(index, 1);
     }
+    this.syncLiveLoadoutToBaseMode();
     this.audio.play('ui');
     this.onNotify?.(`Descartou ${removedQty}× ${name}`);
     this.emitSnapshot();
@@ -1496,7 +1981,7 @@ export class KazzarGame {
   }
 
   private handleInteract(): void {
-    if (this.state !== 'PLAYING' || this.backpackOpen) return;
+    if (this.state !== 'PLAYING' || this.backpackOpen || this.baseModal !== 'none') return;
     const p = this.player;
     const { instance: weaponInst, def: weaponDef } = this.getActiveWeapon();
 
@@ -1511,6 +1996,34 @@ export class KazzarGame {
       return true;
     });
     if (collected) return;
+
+    // 1a. Base Segura interactive workstations (Cofre, Arsenal, Enfermaria, Portão de Incursão)
+    if (this.level.isBaseHub && this.world.baseStations?.length) {
+      for (const st of this.world.baseStations) {
+        if (Math.hypot(p.x - st.x, p.y - st.y) < st.r) {
+          if (st.kind === 'stash') {
+            this.openBaseModal('stash');
+          } else if (st.kind === 'arsenal') {
+            for (const w of this.player.inventory.weapons) {
+              const d = WEAPONS[w.defId];
+              w.ammoInMag = d.magSize;
+              w.reserveAmmo = Math.max(w.reserveAmmo, d.defaultReserve);
+            }
+            this.player.reloadTimer = 0;
+            this.audio.cancelReload();
+            this.syncLiveLoadoutToBaseMode();
+            this.audio.play('pick');
+            this.onNotify?.('Munição reabastecida na Bancada! Gerencie seu arsenal.');
+            this.openBaseModal('stash');
+          } else if (st.kind === 'infirmary') {
+            this.healAtBaseInfirmary();
+          } else if (st.kind === 'raid_gate') {
+            this.openBaseModal('deploy');
+          }
+          return;
+        }
+      }
+    }
 
     // 1b. Activate interactive mission objective (radio, turbine, relay, floodgate)
     for (const obj of this.world.objectives) {
@@ -1562,7 +2075,7 @@ export class KazzarGame {
       if (Math.hypot(p.x - o.x, p.y - o.y) < Math.max(o.hw, o.hd) + 34) {
         this.searchedCrates.add(key);
         this.stats.cratesSearched++;
-        const outcome = rollCrateLoot();
+        const outcome = this.level.isExtractionRaid ? rollRaidCrateLoot() : rollCrateLoot();
         if (outcome === 'grenade') {
           p.grenades++;
           this.onNotify?.('+1 Granada encontrada');
@@ -1599,6 +2112,7 @@ export class KazzarGame {
 
     // 4. Boost extraction if cleared and standing inside extraction pad
     if (
+      !this.level.isBaseHub &&
       this.sectorCleared &&
       Math.hypot(p.x - this.level.extraction.x, p.y - this.level.extraction.y) <
         this.level.extractionRadius
@@ -1673,7 +2187,7 @@ export class KazzarGame {
       this.cameraX = this.level.spawn.x + 160 + Math.sin(timeSec * 0.12) * 150 + shiftOffX;
       this.cameraY = this.level.spawn.y + 130 + Math.cos(timeSec * 0.1) * 120 + shiftOffY;
     } else if (this.state === 'PLAYING') {
-      if (!this.backpackOpen) {
+      if (!this.backpackOpen && this.baseModal === 'none') {
         this.updatePlaying(dt);
       }
       this.cameraX = this.player.x + shiftOffX + (this.renderer.firstPerson ? 0 : this.cameraLeadX);
@@ -1715,9 +2229,10 @@ export class KazzarGame {
         if (dm < unseenEnemyMeters) unseenEnemyMeters = dm;
       }
     }
+    const uiPaused = this.state !== 'PLAYING' || this.backpackOpen || this.baseModal !== 'none';
     this.audio.updateAmbience({
       weather: this.world.weather,
-      paused: this.state !== 'PLAYING' || this.backpackOpen,
+      paused: uiPaused,
       silent: this.state === 'TRANSITION' || (this.state === 'VICTORY' && this.suppressEndScreen),
       nearFireMeters,
       unseenEnemyMeters,
@@ -1748,7 +2263,7 @@ export class KazzarGame {
       flashlightOn: this.flashlightOn,
     });
 
-    if (this.state === 'PLAYING' && !this.backpackOpen) {
+    if (this.state === 'PLAYING' && !this.backpackOpen && this.baseModal === 'none') {
       this.emitSnapshot();
     } else if (this.settings.showFps && timestamp - this.lastUiFpsEmit >= 250) {
       this.lastUiFpsEmit = timestamp;
@@ -2685,7 +3200,7 @@ export class KazzarGame {
         this.audio.play('tink', { spatial: { x: bx, y: by, family: 'impact' } });
         if (br.hp <= 0) {
           br.destroyed = true;
-          this.navField.rebuildWalkability(this.world);
+          this.navField.refreshArea(this.world, br.x, br.y, br.r + 28);
           if (br.explosive) {
             this.triggerExplosion(br.x, br.y, 145, 95);
           } else {
@@ -2822,15 +3337,22 @@ export class KazzarGame {
     );
   }
 
-  private triggerExplosion(x: number, y: number, radius: number, damage: number): void {
+  private triggerExplosion(
+    x: number,
+    y: number,
+    radius: number,
+    damage: number,
+    isChain = false,
+  ): void {
     this.stats.explosionsTriggered++;
     this.audio.play('explosion', {
       spatial: { x, y, family: 'explosion' },
     });
     this.shake = Math.max(this.shake, 13);
-    this.spawnBurst(x, y, 16, 26, '#ff9830');
-    this.spawnBurst(x, y, 22, 16, '#df4b24');
-    this.spawnBurst(x, y, 26, 14, '#44423f');
+    const [b1, b2, b3] = isChain ? [14, 10, 7] : [22, 16, 12];
+    this.spawnBurst(x, y, 16, b1, '#ff9830');
+    this.spawnBurst(x, y, 22, b2, '#df4b24');
+    this.spawnBurst(x, y, 26, b3, '#44423f');
 
     for (const obj of this.world.objectives) {
       if (obj.kind !== 'nest' || obj.completed) continue;
@@ -2877,7 +3399,9 @@ export class KazzarGame {
         }
       }
     }
-    this.world.fauna = this.world.fauna.filter((f) => f.hp > 0);
+    if (!isChain) {
+      this.world.fauna = this.world.fauna.filter((f) => f.hp > 0);
+    }
 
     const dp = Math.hypot(this.player.x - x, this.player.y - y);
     if (dp < radius * 0.85) {
@@ -2885,24 +3409,19 @@ export class KazzarGame {
       if (pDmg > 0) this.damagePlayer(pDmg, 11, 0.38);
     }
 
-    // Chain-detonate nearby explosive barrels & vehicles
-    let destructiblesChanged = false;
+    // Chain-detonate nearby explosive barrels & vehicles (incremental nav refresh per destroyed barrel)
     for (const br of this.world.barrels) {
       if (!br.destroyed && br.explosive && Math.hypot(br.x - x, br.y - y) < radius * 0.78) {
         br.destroyed = true;
-        destructiblesChanged = true;
-        this.triggerExplosion(br.x, br.y, 140, 85);
+        this.navField.refreshArea(this.world, br.x, br.y, br.r + 28);
+        this.triggerExplosion(br.x, br.y, 140, 85, true);
       }
     }
     for (const v of this.world.vehicles) {
       if (!v.destroyed && Math.hypot(v.x - x, v.y - y) < radius * 0.78) {
         v.destroyed = true;
-        destructiblesChanged = true;
-        this.triggerExplosion(v.x, v.y, 165, 95);
+        this.triggerExplosion(v.x, v.y, 165, 95, true);
       }
-    }
-    if (destructiblesChanged) {
-      this.navField.rebuildWalkability(this.world);
     }
   }
 
@@ -3205,7 +3724,10 @@ export class KazzarGame {
             }
           }
         }
-        if (navDirty) this.navField.rebuildWalkability(this.world);
+        if (navDirty) {
+          this.lastObstacleCount = this.world.obstacles.length;
+          this.navField.refreshArea(this.world, e.x, e.y, e.r + 95);
+        }
         if (dist < p.r + e.r + 8 && e.attackCooldown <= 0) {
           e.attackCooldown = 0.65;
           this.damagePlayer(26, 11, 0.38);
@@ -3613,6 +4135,7 @@ export class KazzarGame {
   }
 
   private damagePlayer(amount: number, shakeForce: number, hurtFlash: number, isFire = false): void {
+    if (this.level.isBaseHub) return;
     const p = this.player;
     const derived = this.getPlayerDerivedStats();
     const effectiveAmount = Math.max(1, Math.round(amount * (1 - derived.damageReduction)));
@@ -3638,7 +4161,9 @@ export class KazzarGame {
   }
 
   private updateParticles(dt: number): void {
-    for (const pt of this.particles) {
+    let write = 0;
+    for (let i = 0; i < this.particles.length; i++) {
+      const pt = this.particles[i];
       pt.x += pt.vx * dt;
       pt.y += pt.vy * dt;
       pt.z += pt.vz * dt;
@@ -3651,8 +4176,11 @@ export class KazzarGame {
         pt.vy *= 0.5;
       }
       pt.life -= dt;
+      if (pt.life > 0) {
+        this.particles[write++] = pt;
+      }
     }
-    this.particles = this.particles.filter((pt) => pt.life > 0);
+    this.particles.length = write;
   }
 
   private updatePickups(): void {
@@ -3712,8 +4240,17 @@ export class KazzarGame {
         }
       }
     }
+    if (!prompt && this.level.isBaseHub && this.world.baseStations?.length) {
+      for (const st of this.world.baseStations) {
+        if (Math.hypot(p.x - st.x, p.y - st.y) < st.r) {
+          prompt = st.prompt;
+          break;
+        }
+      }
+    }
     if (
       !prompt &&
+      !this.level.isBaseHub &&
       this.sectorCleared &&
       !this.level.extractionHoldoutSeconds &&
       Math.hypot(p.x - this.level.extraction.x, p.y - this.level.extraction.y) <
@@ -3740,6 +4277,7 @@ export class KazzarGame {
   }
 
   private updateExtraction(dt: number): void {
+    if (this.level.isBaseHub) return;
     const objectivesDone = this.areAllObjectivesCompleted();
     if (!this.sectorCleared && this.world.enemies.length === 0 && objectivesDone) {
       this.sectorCleared = true;
@@ -3912,13 +4450,115 @@ export class KazzarGame {
     }
 
     const isTutorial = Boolean(this.level.isTutorial);
-    const isFinalCampaignClear = !isTutorial && victory && !this.level.nextLevelId;
+    const isBaseRaid = this.gameMode === 'base_raid' || Boolean(this.level.isExtractionRaid);
+    const isFinalCampaignClear = !isTutorial && !isBaseRaid && victory && !this.level.nextLevelId;
     if (isFinalCampaignClear) {
       this.sectorTransitioning = true;
     }
     this.extractionTimer = 0;
 
-    if (!isTutorial) {
+    if (isBaseRaid) {
+      const zone = getRaidZoneById(this.activeRaidZoneId);
+      const derived = this.getPlayerDerivedStats();
+      if (victory) {
+        let extractedItemCount = 0;
+        let scrapExtracted = 0;
+        const carriedBackItems: SavedBackpackItem[] = [];
+
+        for (const it of this.player.inventory.items) {
+          if (!isValidBackpackItemId(it.id) || it.quantity <= 0) continue;
+          const def = getItemDef(it.id);
+          const qty = Math.max(1, Math.min(def.maxStack, Math.floor(it.quantity)));
+          extractedItemCount += qty;
+          if (def.id === 'sucata') {
+            scrapExtracted += qty;
+          }
+          carriedBackItems.push({ id: def.id, quantity: qty });
+        }
+
+        const creditsEarned = computeRaidCreditsReward(this.kills, scrapExtracted, true);
+        this.persistBaseMode((prev) => {
+          prev.credits += creditsEarned;
+          const activeWeaponId =
+            this.player.inventory.weapons[this.player.inventory.activeWeaponIndex]?.defId ??
+            prev.loadout.selectedWeapon;
+          prev.loadout = {
+            selectedWeapon: activeWeaponId,
+            hp: Math.min(derived.maxHp, Math.max(Math.round(this.player.hp), Math.round(derived.maxHp * 0.65))),
+            grenades: Math.max(1, this.player.grenades),
+            equipment: this.getSanitizedEquipmentSnapshot(),
+            backpackItems: carriedBackItems.slice(0, BASE_MODE_BALANCE.raidBackpackSlots),
+            weapons: this.player.inventory.weapons.map((w) => {
+              const def = WEAPONS[w.defId];
+              return {
+                defId: w.defId,
+                ammoInMag: def.magSize,
+                reserveAmmo: Math.max(w.reserveAmmo, def.defaultReserve),
+              };
+            }),
+          };
+          prev.metrics = {
+            ...prev.metrics,
+            runsExtracted: prev.metrics.runsExtracted + 1,
+            totalKillsInRaids: prev.metrics.totalKillsInRaids + this.kills,
+            totalItemsExtracted: prev.metrics.totalItemsExtracted + extractedItemCount,
+            totalScrapExtracted: prev.metrics.totalScrapExtracted + scrapExtracted,
+          };
+          return prev;
+        });
+
+        this.raidDebrief = {
+          extracted: true,
+          zoneId: zone.id,
+          zoneName: zone.name,
+          itemsSecuredCount: extractedItemCount,
+          scrapGained: scrapExtracted,
+          creditsEarned,
+          itemsLostCount: 0,
+          kills: this.kills,
+        };
+      } else {
+        let lostCarriedCount = 0;
+        for (const it of this.player.inventory.items) {
+          lostCarriedCount += Math.max(0, it.quantity);
+        }
+        const eq = this.player.inventory.equipment;
+        for (const slot of ['helmet', 'vest', 'gloves', 'boots'] as EquipmentSlot[]) {
+          if (eq[slot]) lostCarriedCount += 1;
+        }
+        this.persistBaseMode((prev) => {
+          prev.loadout = {
+            selectedWeapon: prev.loadout.selectedWeapon ?? 'pistola_k9',
+            hp: BASE_MODE_BALANCE.postKiaReturnHp,
+            grenades: BASE_MODE_BALANCE.starterGrenades,
+            equipment: {},
+            backpackItems: [{ id: 'bandagem', quantity: 1 }],
+            weapons: WEAPON_ORDER.map((id) => ({
+              defId: id,
+              ammoInMag: WEAPONS[id].magSize,
+              reserveAmmo: WEAPONS[id].defaultReserve,
+            })),
+          };
+          prev.metrics = {
+            ...prev.metrics,
+            runsFailed: prev.metrics.runsFailed + 1,
+            totalKillsInRaids: prev.metrics.totalKillsInRaids + this.kills,
+          };
+          return prev;
+        });
+
+        this.raidDebrief = {
+          extracted: false,
+          zoneId: zone.id,
+          zoneName: zone.name,
+          itemsSecuredCount: 0,
+          scrapGained: 0,
+          creditsEarned: 0,
+          itemsLostCount: lostCarriedCount,
+          kills: this.kills,
+        };
+      }
+    } else if (!isTutorial) {
       if (victory) {
         const completed = new Set(this.campaignSave.completedLevelIds);
         completed.add(this.level.id);
@@ -3967,6 +4607,7 @@ export class KazzarGame {
     this.state = victory ? 'VICTORY' : 'GAMEOVER';
     this.hasActiveRun = false;
     this.backpackOpen = false;
+    this.baseModal = 'none';
     this.sniperScoped = false;
     this.audio.cancelReload();
     this.input.clearInputs();
@@ -4048,6 +4689,12 @@ export class KazzarGame {
     color: string,
     isWorldZ = false,
   ): void {
+    if (!this.settings.particles || count <= 0) return;
+    const MAX_SIM_PARTICLES = 500;
+    const overflow = this.particles.length + count - MAX_SIM_PARTICLES;
+    if (overflow > 0) {
+      this.particles.splice(0, Math.min(this.particles.length, overflow));
+    }
     const worldZ = isWorldZ ? z : getTerrainHeight(this.world, x, y) + z;
     for (let i = 0; i < count; i++) {
       const ang = rnd(0, Math.PI * 2);
@@ -4106,6 +4753,7 @@ export class KazzarGame {
     const snap: HudSnapshot = {
       state: this.state,
       hasActiveRun: this.hasActiveRun,
+      gameMode: this.gameMode,
       isTutorial: Boolean(this.level.isTutorial),
       tutorialStep: this.level.isTutorial ? this.tutorialStep : undefined,
       levelName: this.level.name,
@@ -4237,6 +4885,21 @@ export class KazzarGame {
         }),
       campaign: (() => {
         const savedLevel = getLevelById(this.campaignSave.currentLevelId);
+        const base = this.getBaseModeSave();
+        const stashList = base.stash ?? [];
+        const stashItemsCount = stashList.reduce((acc, it) => acc + it.quantity, 0);
+        const liveScrap = this.player.inventory.items.reduce(
+          (acc, it) => (it.id === 'sucata' ? acc + it.quantity : acc),
+          0,
+        );
+        const stashScrap = stashList.reduce(
+          (acc, it) => (it.id === 'sucata' ? acc + it.quantity : acc),
+          0,
+        );
+        const carryoverScrap = (this.campaignSave.carryover?.items ?? []).reduce(
+          (acc, it) => (it.id === 'sucata' ? acc + it.quantity : acc),
+          0,
+        );
         return {
           currentLevelId: savedLevel.id,
           currentStageIndex: savedLevel.stageIndex,
@@ -4246,9 +4909,49 @@ export class KazzarGame {
           completedLevelIds: [...this.campaignSave.completedLevelIds],
           hasSavedProgress: savedLevel.id !== 'sector_01',
           tutorialCompleted: Boolean(this.campaignSave.tutorialCompleted),
+          stashItemsCount,
+          scrapCount: stashScrap + Math.max(liveScrap, carryoverScrap),
+          baseCredits: base.credits,
+          baseRunsExtracted: base.metrics.runsExtracted,
           updatedAt: this.campaignSave.updatedAt,
         };
       })(),
+      baseMode: ((): BaseModeUiSnapshot => {
+        const base = this.getBaseModeSave();
+        const stashItems: BaseStashItemView[] = [];
+        let scrapTotal = 0;
+        base.stash.forEach((entry, index) => {
+          if (!isValidBackpackItemId(entry.id) || entry.quantity <= 0) return;
+          const def = getItemDef(entry.id);
+          if (def.id === 'sucata') {
+            scrapTotal += entry.quantity;
+          }
+          stashItems.push({
+            index,
+            id: def.id,
+            name: def.name,
+            shortLabel: def.shortLabel,
+            categoryLabel: def.categoryLabel,
+            description: def.description,
+            effectLabel: this.getItemEffectLabel(def),
+            quantity: entry.quantity,
+            maxStack: def.maxStack,
+            consumable: def.consumable,
+            equipSlot: def.equipSlot,
+            bonusLabel: def.equipSlot ? formatEquipmentBonusLabel(def) : undefined,
+            accentColor: def.accentColor,
+          });
+        });
+        return {
+          credits: base.credits,
+          stashMaxSlots: base.stashMaxSlots,
+          stashItems,
+          scrapTotal,
+          activeModal: this.baseModal,
+          metrics: { ...base.metrics },
+        };
+      })(),
+      raidDebrief: this.raidDebrief,
     };
     this.lastSnapshot = snap;
     this.onSnapshot(snap);

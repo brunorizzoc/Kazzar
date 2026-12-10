@@ -1,3 +1,9 @@
+import type {
+  BaseModeUiSnapshot,
+  BaseStationNode,
+  GameModeKind,
+  RaidDebriefSummary,
+} from './baseMode';
 import type { EnemyInstance, EnemyKind } from './enemies';
 import type { EquipmentSlot, InventoryState, LoadoutPreset } from './inventory';
 import type { GameSettings } from './settings';
@@ -401,12 +407,15 @@ export interface LevelConfig {
   enemyScaleMult?: number;
   weather?: WeatherKind;
   loadout: LoadoutPreset;
-  layoutType?: 'perimeter' | 'industrial' | 'hydro_plant' | 'canyon_coast' | 'urban_harbor' | 'tutorial' | string;
+  layoutType?: 'perimeter' | 'industrial' | 'hydro_plant' | 'canyon_coast' | 'urban_harbor' | 'tutorial' | 'base_outpost' | string;
   stageIndex: number;
   nextLevelId?: string;
   interludeLoreId?: string;
   epilogueLoreId?: string;
   isTutorial?: boolean;
+  isBaseHub?: boolean;
+  isExtractionRaid?: boolean;
+  baseStations?: BaseStationNode[];
   hasBoss?: boolean;
   bossSpawnKillCount?: number;
   bossConfig?: BossConfig;
@@ -490,6 +499,7 @@ export interface WorldData {
   enemies: EnemyInstance[];
   fauna: FaunaInstance[];
   objectives: MissionObjectiveNode[];
+  baseStations?: BaseStationNode[];
   dust: DustMote[];
   weatherDrops: WeatherDrop[];
 }
@@ -503,11 +513,16 @@ export interface CampaignProgressSnapshot {
   completedLevelIds: string[];
   tutorialCompleted: boolean;
   hasSavedProgress: boolean;
+  stashItemsCount?: number;
+  scrapCount?: number;
+  baseCredits?: number;
+  baseRunsExtracted?: number;
   updatedAt: string;
 }
 
 export interface HudSnapshot {
   state: GameState;
+  gameMode: GameModeKind;
   hasActiveRun: boolean;
   levelName: string;
   sectorCode: string;
@@ -599,6 +614,8 @@ export interface HudSnapshot {
   suppressEndScreen?: boolean;
   isTutorial?: boolean;
   tutorialStep?: number;
+  baseMode?: BaseModeUiSnapshot;
+  raidDebrief?: RaidDebriefSummary | null;
   campaign: CampaignProgressSnapshot;
 }
 

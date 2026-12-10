@@ -214,84 +214,98 @@ export class NavField {
     this.refreshTimer = 0;
   }
 
+  private computeCellWalkable(world: WorldData, wx: number, wy: number): number {
+    // Creek water (bridges stay open)
+    if (world.streamHalfW > 0 && Math.abs(wy - world.streamY) < world.streamHalfW + 8) {
+      let onBridgeDeck = false;
+      for (const br of world.bridges) {
+        if (Math.abs(wx - br.x) <= br.hw - 4 && Math.abs(wy - br.y) <= br.hd + 10) {
+          onBridgeDeck = true;
+          break;
+        }
+      }
+      if (!onBridgeDeck) return 0;
+    }
+
+    for (const o of world.obstacles) {
+      if (o.type === 'building') {
+        if (Math.abs(wx - o.x) >= o.hw + 9 || Math.abs(wy - o.y) >= o.hd + 9) {
+          continue;
+        }
+        // Preserve doorway passage explicitly so doors never seal on grid boundaries
+        if (
+          Math.abs(wx - o.doorX) <= o.doorHalfW &&
+          Math.abs(wy - (o.y + o.hd)) <= 22
+        ) {
+          continue;
+        }
+        for (const w of getBuildingWalls(o)) {
+          if (Math.abs(wx - w.x) < w.hw + 9 && Math.abs(wy - w.y) < w.hd + 9) {
+            return 0;
+          }
+        }
+      } else if (o.type === 'fence') {
+        if (isInsideOrientedRect(wx, wy, o.x, o.y, o.hw, o.hd, o.rot, 9)) {
+          return 0;
+        }
+      } else if (o.type === 'crate' || o.type === 'vehicle') {
+        if (o.type === 'crate' && o.rot && Math.abs(o.rot) > 0.0001) {
+          if (isInsideOrientedRect(wx, wy, o.x, o.y, o.hw, o.hd, o.rot, 9)) {
+            return 0;
+          }
+        } else if (Math.abs(wx - o.x) < o.hw + 9 && Math.abs(wy - o.y) < o.hd + 9) {
+          return 0;
+        }
+      } else if (o.type === 'barrel') {
+        if (!o.destroyed && Math.hypot(wx - o.x, wy - o.y) < o.r + 9) {
+          return 0;
+        }
+      } else {
+        if (Math.hypot(wx - o.x, wy - o.y) < o.r + 8) {
+          return 0;
+        }
+      }
+    }
+
+    for (const f of world.fires) {
+      if (Math.hypot(wx - f.x, wy - f.y) < f.radius + 8) {
+        return 0;
+      }
+    }
+
+    return 1;
+  }
+
   public rebuildWalkability(world: WorldData): void {
     const n = this.cols;
     const cs = this.cellSize;
-    this.walkable.fill(1);
 
     for (let gy = 0; gy < n; gy++) {
       const wy = (gy + 0.5) * cs;
+      const rowOffset = gy * n;
       for (let gx = 0; gx < n; gx++) {
         const wx = (gx + 0.5) * cs;
-        const idx = gy * n + gx;
+        this.walkable[rowOffset + gx] = this.computeCellWalkable(world, wx, wy);
+      }
+    }
 
-        // Creek water (bridges stay open)
-        if (world.streamHalfW > 0 && Math.abs(wy - world.streamY) < world.streamHalfW + 8) {
-          let onBridgeDeck = false;
-          for (const br of world.bridges) {
-            if (Math.abs(wx - br.x) <= br.hw - 4 && Math.abs(wy - br.y) <= br.hd + 10) {
-              onBridgeDeck = true;
-              break;
-            }
-          }
-          if (!onBridgeDeck) {
-            this.walkable[idx] = 0;
-            continue;
-          }
-        }
+    this.invalidate();
+  }
 
-        let blocked = false;
-        for (const o of world.obstacles) {
-          if (o.type === 'building') {
-            // Preserve doorway passage explicitly so doors never seal on grid boundaries
-            if (
-              Math.abs(wx - o.doorX) <= o.doorHalfW &&
-              Math.abs(wy - (o.y + o.hd)) <= 22
-            ) {
-              continue;
-            }
-            for (const w of getBuildingWalls(o)) {
-              if (Math.abs(wx - w.x) < w.hw + 9 && Math.abs(wy - w.y) < w.hd + 9) {
-                blocked = true;
-                break;
-              }
-            }
-          } else if (o.type === 'fence') {
-            if (isInsideOrientedRect(wx, wy, o.x, o.y, o.hw, o.hd, o.rot, 9)) {
-              blocked = true;
-            }
-          } else if (o.type === 'crate' || o.type === 'vehicle') {
-            if (o.type === 'crate' && o.rot && Math.abs(o.rot) > 0.0001) {
-              if (isInsideOrientedRect(wx, wy, o.x, o.y, o.hw, o.hd, o.rot, 9)) {
-                blocked = true;
-              }
-            } else if (Math.abs(wx - o.x) < o.hw + 9 && Math.abs(wy - o.y) < o.hd + 9) {
-              blocked = true;
-            }
-          } else if (o.type === 'barrel') {
-            if (!o.destroyed && Math.hypot(wx - o.x, wy - o.y) < o.r + 9) {
-              blocked = true;
-            }
-          } else {
-            if (Math.hypot(wx - o.x, wy - o.y) < o.r + 8) {
-              blocked = true;
-            }
-          }
-          if (blocked) break;
-        }
+  public refreshArea(world: WorldData, cx: number, cy: number, radius: number): void {
+    const n = this.cols;
+    const cs = this.cellSize;
+    const minGx = Math.max(0, Math.floor((cx - radius) / cs) - 1);
+    const maxGx = Math.min(n - 1, Math.floor((cx + radius) / cs) + 1);
+    const minGy = Math.max(0, Math.floor((cy - radius) / cs) - 1);
+    const maxGy = Math.min(n - 1, Math.floor((cy + radius) / cs) + 1);
 
-        if (!blocked) {
-          for (const f of world.fires) {
-            if (Math.hypot(wx - f.x, wy - f.y) < f.radius + 8) {
-              blocked = true;
-              break;
-            }
-          }
-        }
-
-        if (blocked) {
-          this.walkable[idx] = 0;
-        }
+    for (let gy = minGy; gy <= maxGy; gy++) {
+      const wy = (gy + 0.5) * cs;
+      const rowOffset = gy * n;
+      for (let gx = minGx; gx <= maxGx; gx++) {
+        const wx = (gx + 0.5) * cs;
+        this.walkable[rowOffset + gx] = this.computeCellWalkable(world, wx, wy);
       }
     }
 

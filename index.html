@@ -51,6 +51,20 @@
     <div id="obj" hidden>Elimine todos os infectados</div>
     <div id="prompt" class="interaction-banner" hidden></div>
 
+    <!-- Base Mode Top Tactical Bar -->
+    <div id="base-hud-bar" class="base-hud-bar" hidden aria-label="Painel rápido da Base">
+      <div class="base-hud-bar__meta">
+        <span id="base-hud-mode-badge" class="base-hud-badge">ABRIGO SEGURO</span>
+        <span id="base-hud-credits" class="base-hud-stat tabular">K$ 150</span>
+        <span id="base-hud-stash-cap" class="base-hud-stat tabular">Cofre 0/20</span>
+      </div>
+      <div id="base-hud-actions" class="base-hud-bar__actions">
+        <button id="btn-base-hud-stash" class="base-hud-btn" type="button">Cofre &amp; Loadout</button>
+        <button id="btn-base-hud-deploy" class="base-hud-btn base-hud-btn--primary" type="button">Iniciar Run</button>
+        <button id="btn-base-hud-heal" class="base-hud-btn" type="button">Enfermaria</button>
+      </div>
+    </div>
+
     <!-- Dedicated Boss Health Bar (Top Center) -->
     <div id="boss-bar-wrap" class="boss-bar-wrap" hidden>
       <div class="boss-bar-head">
@@ -112,37 +126,44 @@
 
       <div id="mobile-look-zone" class="mobile-controls__look" aria-label="Olhar e mirar"></div>
 
+      <!-- Top-Right Mobile Camera Bar (Directly below Som / Menu) -->
+      <div class="touch-cam-bar" aria-label="Controles de câmera">
+        <button id="btn-touch-scope" class="touch-btn touch-btn--cam" type="button" hidden aria-label="Alternar mira telescópica da Sniper">Mira +</button>
+        <button id="btn-touch-perspective" class="touch-btn touch-btn--cam" type="button" aria-label="Alternar Câmera 1ª/3ª pessoa">Câm 0</button>
+        <button id="btn-touch-rot-left" class="touch-btn touch-btn--sm" type="button" aria-label="Girar câmera esquerda">↶</button>
+        <button id="btn-touch-rot-right" class="touch-btn touch-btn--sm" type="button" aria-label="Girar câmera direita">↷</button>
+      </div>
+
       <div id="mobile-controls-right" class="mobile-controls__right">
-        <div class="touch-right-top">
-          <div class="touch-actions-grid">
-            <div class="touch-actions-row">
-              <button id="btn-touch-perspective" class="touch-btn touch-btn--sm" type="button" aria-label="Alternar Câmera 1ª/3ª pessoa">Câm 0</button>
-              <button id="btn-touch-scope" class="touch-btn" type="button" hidden aria-label="Alternar mira telescópica da Sniper">Mira +</button>
-              <button id="btn-touch-rot-left" class="touch-btn touch-btn--sm" type="button" aria-label="Girar câmera para esquerda">↶</button>
-              <button id="btn-touch-rot-right" class="touch-btn touch-btn--sm" type="button" aria-label="Girar câmera para direita">↷</button>
-              <button id="btn-touch-weapon" class="touch-btn" type="button">Arma</button>
-              <button id="btn-touch-reload" class="touch-btn" type="button">Recarr.</button>
-            </div>
-            <div class="touch-actions-row">
-              <button id="btn-touch-backpack" class="touch-btn tabular" type="button">Mochila</button>
-              <button id="btn-touch-crouch" class="touch-btn" type="button">Agachar</button>
-              <button id="btn-touch-jump" class="touch-btn" type="button">Pular</button>
-              <button id="btn-touch-grenade" class="touch-btn tabular" type="button">Gran. 3</button>
-              <button id="btn-touch-interact" class="touch-btn" type="button">Usar</button>
-            </div>
-          </div>
+        <!-- Floating Quick Tactical Bar -->
+        <div class="touch-tactical-bar">
+          <button id="btn-touch-backpack" class="touch-btn touch-btn--backpack tabular" type="button" aria-label="Mochila e Equipamentos">
+            <span class="touch-btn__icon" aria-hidden="true">🎒</span>
+            <span id="btn-touch-backpack-label">Mochila 0/8</span>
+          </button>
+          <button id="btn-touch-weapon" class="touch-btn" type="button">Arma</button>
+          <button id="btn-touch-grenade" class="touch-btn tabular" type="button">Gran. 3</button>
         </div>
 
-        <div class="touch-combat-pair">
-          <button id="btn-touch-fire" class="touch-fire-btn" type="button" aria-label="Atirar">
-            <span class="touch-fire-btn__ring" aria-hidden="true"></span>
-            <span class="touch-fire-btn__label">ATIRAR</span>
-          </button>
+        <!-- Combat Actions (Directly Above Fire/Aim) -->
+        <div class="touch-actions-row">
+          <button id="btn-touch-interact" class="touch-btn touch-btn--interact" type="button">Usar</button>
+          <button id="btn-touch-reload" class="touch-btn" type="button">Recarr.</button>
+          <button id="btn-touch-jump" class="touch-btn" type="button">Pular</button>
+          <button id="btn-touch-crouch" class="touch-btn" type="button">Agachar</button>
+        </div>
 
+        <!-- Combat Pad: Fire Button + Aim Pad -->
+        <div class="touch-combat-pair">
           <div id="touch-aim-pad" class="touch-aim-pad" role="slider" aria-label="Joystick de mira">
             <div class="touch-aim-crosshair" aria-hidden="true"></div>
             <div id="touch-aim-knob" class="touch-aim-knob">MIRAR</div>
           </div>
+
+          <button id="btn-touch-fire" class="touch-fire-btn" type="button" aria-label="Atirar">
+            <span class="touch-fire-btn__ring" aria-hidden="true"></span>
+            <span class="touch-fire-btn__label">ATIRAR</span>
+          </button>
         </div>
       </div>
     </div>
@@ -180,9 +201,15 @@
           </div>
         </div>
 
+        <!-- Mobile Tabs to switch cleanly between Backpack Items and Operator Paperdoll -->
+        <nav class="backpack-mobile-tabs" id="backpack-mobile-tabs" aria-label="Abas da Mochila">
+          <button id="tab-bp-items" class="bp-tab-btn is-active" type="button">🎒 Mochila &amp; Itens</button>
+          <button id="tab-bp-operator" class="bp-tab-btn" type="button">👤 Operador &amp; Equip.</button>
+        </nav>
+
         <div class="backpack-workspace">
           <!-- Left Column: Character Paperdoll & Derived Tactical Stats -->
-          <aside class="backpack-paperdoll" aria-label="Equipamento do Operador">
+          <aside id="backpack-paperdoll-panel" class="backpack-paperdoll" aria-label="Equipamento do Operador">
             <div class="backpack-col-head">
               <span class="backpack-col-title">Operador</span>
               <span class="backpack-col-sub">4 Slots Táticos</span>
@@ -233,7 +260,7 @@
           </aside>
 
           <!-- Center Column: Backpack Grid -->
-          <div class="backpack-bag-col">
+          <div id="backpack-bag-panel" class="backpack-bag-col">
             <div class="backpack-col-head">
               <span class="backpack-col-title">Mochila</span>
               <span id="backpack-bag-sub" class="backpack-col-sub tabular">0 ocupados</span>
@@ -271,6 +298,162 @@
                   <button id="btn-backpack-discard-all" class="btn-secondary btn-compact btn-danger-ghost" type="button">Descartar Tudo</button>
                 </div>
               </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- Base Mode: Cofre Persistente, Arsenal & Loadout Modal -->
+    <section id="base-stash-overlay" class="overlay overlay--backpack overlay--base-modal" aria-label="Cofre da Base e Loadout" hidden>
+      <div class="backpack-modal base-modal-shell">
+        <header class="backpack-head">
+          <div class="backpack-title-wrap">
+            <span class="backpack-kicker">BASE SEGURA · COFRE &amp; BANCADA</span>
+            <h2 class="backpack-title">Cofre Persistente &amp; Loadout</h2>
+          </div>
+          <div class="backpack-head-right">
+            <span id="base-stash-credits" class="base-credits-pill tabular">K$ 150</span>
+            <span id="base-stash-capacity" class="backpack-capacity tabular">0 / 20 SLOTS</span>
+            <button id="btn-base-stash-close" class="btn-secondary btn-compact" type="button">Fechar [ESC]</button>
+          </div>
+        </header>
+
+        <nav class="backpack-mobile-tabs" id="base-stash-mobile-tabs" aria-label="Abas do Cofre">
+          <button id="tab-base-stash" class="bp-tab-btn is-active" type="button">📦 Cofre da Base</button>
+          <button id="tab-base-loadout" class="bp-tab-btn" type="button">🎒 Loadout &amp; Arma</button>
+        </nav>
+
+        <div class="base-stash-workspace">
+          <!-- Column 1: Persistent Stash -->
+          <div id="base-stash-panel" class="base-stash-col">
+            <div class="backpack-col-head">
+              <span class="backpack-col-title">Cofre Seguro</span>
+              <span id="base-stash-sub" class="backpack-col-sub tabular">Protegido contra KIA</span>
+            </div>
+            <div id="base-stash-empty" class="base-panel-empty" hidden>
+              Seu cofre está vazio. Saqueie caixas nas incursões e extraia vivo para guardar itens aqui.
+            </div>
+            <div id="base-stash-grid" class="base-item-grid" role="list" aria-label="Itens no Cofre da Base"></div>
+          </div>
+
+          <!-- Column 2: Active Weapon, Equipped Gear & Run Backpack -->
+          <div id="base-loadout-panel" class="base-loadout-col">
+            <div class="backpack-col-head">
+              <span class="backpack-col-title">Loadout de Saída</span>
+              <span class="backpack-col-sub">Levado para a Run</span>
+            </div>
+
+            <div class="base-weapon-box">
+              <span class="base-sub-label">Arma Principal [1–4]</span>
+              <div id="base-weapon-pills" class="base-weapon-pills" role="radiogroup" aria-label="Arma inicial da incursão"></div>
+            </div>
+
+            <div class="base-gear-box">
+              <div class="base-sub-row">
+                <span class="base-sub-label">Equipamento Tático</span>
+                <span id="base-derived-summary" class="base-derived-summary tabular">HP 100 · Res 0% · Vel 100%</span>
+              </div>
+              <div id="base-equip-slots" class="paperdoll-slots" role="list" aria-label="Slots equipados para a run">
+                <button type="button" class="equip-slot equip-slot--helmet" data-base-equip-slot="helmet" role="listitem"></button>
+                <button type="button" class="equip-slot equip-slot--vest" data-base-equip-slot="vest" role="listitem"></button>
+                <button type="button" class="equip-slot equip-slot--gloves" data-base-equip-slot="gloves" role="listitem"></button>
+                <button type="button" class="equip-slot equip-slot--boots" data-base-equip-slot="boots" role="listitem"></button>
+              </div>
+            </div>
+
+            <div class="base-bag-box">
+              <div class="base-sub-row">
+                <span class="base-sub-label">Mochila de Incursão</span>
+                <div class="base-bag-head-right">
+                  <span id="base-bag-capacity" class="backpack-col-sub tabular">0 / 8 SLOTS</span>
+                  <button id="btn-base-unload-all" class="btn-secondary btn-compact base-unload-btn" type="button">Descarregar Tudo</button>
+                </div>
+              </div>
+              <div id="base-bag-grid" class="base-bag-grid" role="list" aria-label="Mochila de incursão"></div>
+            </div>
+          </div>
+
+          <!-- Column 3: Inspector & Transfer Actions -->
+          <aside id="base-inspector" class="backpack-inspector">
+            <div id="base-inspector-empty" class="backpack-inspector-empty">
+              Clique em um item do Cofre para mover para a Mochila ou equipar direto, ou selecione um item do seu Loadout para guardar no Cofre.
+            </div>
+            <div id="base-inspector-detail" class="backpack-inspector-detail" hidden>
+              <div class="backpack-detail-visual">
+                <img id="base-detail-img" class="backpack-detail-img" alt="" referrerpolicy="no-referrer" />
+                <div class="backpack-detail-meta">
+                  <div class="backpack-detail-head">
+                    <span id="base-detail-cat" class="backpack-detail-cat">Categoria</span>
+                    <span id="base-detail-qty" class="backpack-detail-qty tabular">1 / 3</span>
+                  </div>
+                  <h3 id="base-detail-name" class="backpack-detail-name">Item</h3>
+                </div>
+              </div>
+              <div id="base-detail-effect" class="backpack-detail-effect">Efeito</div>
+              <p id="base-detail-desc" class="backpack-detail-desc"></p>
+              <div class="backpack-detail-actions">
+                <button id="btn-base-inspector-primary" class="btn-primary" type="button">Mover para Mochila</button>
+                <button id="btn-base-inspector-secondary" class="btn-secondary btn-compact" type="button" hidden>Equipar no Operador</button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- Base Mode: Raid Gate / Zone Selection Modal -->
+    <section id="base-deploy-overlay" class="overlay overlay--backpack overlay--base-modal" aria-label="Portão de Incursão" hidden>
+      <div class="backpack-modal base-deploy-shell">
+        <header class="backpack-head">
+          <div class="backpack-title-wrap">
+            <span class="backpack-kicker">PORTÃO NORTE · SAÍDA TÁTICA</span>
+            <h2 class="backpack-title">Portão de Incursão &amp; Extração</h2>
+          </div>
+          <div class="backpack-head-right">
+            <span id="base-deploy-credits" class="base-credits-pill tabular">K$ 150</span>
+            <button id="btn-base-deploy-close" class="btn-secondary btn-compact" type="button">Voltar [ESC]</button>
+          </div>
+        </header>
+
+        <div class="base-deploy-workspace">
+          <div id="base-deploy-zones" class="base-deploy-zones" role="radiogroup" aria-label="Zonas de incursão"></div>
+
+          <aside class="base-deploy-briefing">
+            <div class="base-deploy-briefing__head">
+              <span id="base-deploy-zone-code" class="base-deploy-code">ZONA VERDE · SETOR 01</span>
+              <h3 id="base-deploy-zone-name" class="base-deploy-name">Perímetro Rural · Extração</h3>
+              <p id="base-deploy-zone-desc" class="base-deploy-desc"></p>
+            </div>
+
+            <div class="base-deploy-stats">
+              <div class="derived-stat-row">
+                <span>Ameaça</span>
+                <strong id="base-deploy-threat">12 infectados</strong>
+              </div>
+              <div class="derived-stat-row">
+                <span>Arma Ativa</span>
+                <strong id="base-deploy-weapon">Pistola K-9</strong>
+              </div>
+              <div class="derived-stat-row">
+                <span>Equipamento</span>
+                <strong id="base-deploy-gear" class="tabular">0 / 4 peças</strong>
+              </div>
+              <div class="derived-stat-row">
+                <span>Mochila</span>
+                <strong id="base-deploy-bag" class="tabular">1 / 8 slots</strong>
+              </div>
+            </div>
+
+            <div id="base-deploy-loot-tags" class="base-deploy-loot-tags"></div>
+
+            <div class="base-deploy-risk-note">
+              Extrair vivo traz seu saque na mochila de volta à Base para descarregar no Cofre e rende Créditos K$. Cair em combate perde a mochila e o equipamento levado — seu Cofre permanece 100% protegido.
+            </div>
+
+            <div class="base-deploy-actions">
+              <button id="btn-base-deploy-launch" class="btn-primary" type="button">Iniciar Incursão &rsaquo;</button>
+              <button id="btn-base-deploy-stash" class="btn-secondary" type="button">Ajustar Cofre &amp; Loadout</button>
             </div>
           </aside>
         </div>
@@ -418,15 +601,6 @@
             <button id="btn-menu-restart" class="menu-top-btn" type="button" hidden>
               Reiniciar setor
             </button>
-            <button
-              id="btn-menu-newmode"
-              class="menu-top-btn menu-top-btn--muted"
-              type="button"
-              aria-disabled="true"
-              title="Modo em desenvolvimento — Em breve"
-            >
-              Novo Modo · Em Breve
-            </button>
             <button id="btn-menu-header-back" class="menu-top-btn menu-top-btn--back" type="button" hidden>
               VOLTAR &rsaquo;
             </button>
@@ -438,6 +612,32 @@
           <p id="menu-desc" class="menu-lead-line">
             Elimine todos os infectados do setor e alcance o ponto de extração.
           </p>
+
+          <!-- Featured Flagship Mode: Modo Base / Extração -->
+          <button id="btn-menu-base" class="menu-hero-card" type="button">
+            <img
+              id="menu-card-img-base"
+              class="menu-hero-card__img"
+              alt="Base de Operações · Modo Extração"
+              referrerpolicy="no-referrer"
+            />
+            <div class="menu-hero-card__scrim" aria-hidden="true"></div>
+            <div class="menu-hero-card__content">
+              <div class="menu-hero-card__left">
+                <div class="menu-hero-card__eyebrow-row">
+                  <span class="menu-hero-card__eyebrow">MODO PRINCIPAL · EXTRAÇÃO &amp; BASE</span>
+                  <span class="menu-hero-card__tag">CAMADA 1 · BASE JOGÁVEL</span>
+                </div>
+                <h2 class="menu-hero-card__title">BASE DE OPERAÇÕES</h2>
+                <p class="menu-hero-card__desc">
+                  Explore seu abrigo seguro em 3D, organize o Cofre persistente, equipe armas e parta para Runs de saque com extração.
+                </p>
+              </div>
+              <div class="menu-hero-card__right">
+                <span class="menu-hero-card__cta">ENTRAR NA BASE &rsaquo;</span>
+              </div>
+            </div>
+          </button>
 
           <nav class="menu-cards-row" aria-label="Navegação principal">
             <button id="btn-menu-primary" class="menu-card menu-card--primary" type="button">
@@ -567,6 +767,122 @@
             <button id="btn-campaign-start" class="btn-primary" type="button">Iniciar Campanha</button>
             <button id="btn-menu-new-campaign" class="btn-secondary" type="button" hidden>Nova Campanha (Setor 01)</button>
             <button id="btn-campaign-back" class="btn-secondary" type="button">Voltar</button>
+          </div>
+        </div>
+
+        <!-- Base Mode / Extraction Hub View -->
+        <div id="menu-view-base" class="menu-view" hidden>
+          <div class="subview-head">
+            <h2 class="subview-title">Base de Operações · Extração</h2>
+            <span class="menu-meta">Camada 1 · Base Segura &amp; 1ª Run Ativa</span>
+          </div>
+
+          <div class="base-hub-layout">
+            <div class="base-hub-overview">
+              <div class="base-preview-banner">
+                <img
+                  id="base-preview-img"
+                  class="base-preview-banner__img"
+                  alt="Interior da Base Segura"
+                  referrerpolicy="no-referrer"
+                />
+                <div class="base-preview-banner__scrim" aria-hidden="true"></div>
+                <div class="base-preview-banner__caption">
+                  <span class="base-preview-banner__kicker">ABRIGO SEGURO · SHOOT &amp; LOOT</span>
+                  <strong class="base-preview-banner__title">Ciclo Ativo: Base &rarr; Run &rarr; Extração &rarr; Cofre</strong>
+                </div>
+              </div>
+
+              <div class="base-loop-steps" aria-label="Ciclo principal do Modo Base">
+                <div class="base-loop-step">
+                  <span class="base-loop-step__num">01</span>
+                  <strong class="base-loop-step__name">Base Segura 3D</strong>
+                  <span class="base-loop-step__desc">Caminhe pelo abrigo e use Cofre, Bancada e Enfermaria.</span>
+                </div>
+                <div class="base-loop-step">
+                  <span class="base-loop-step__num">02</span>
+                  <strong class="base-loop-step__name">Run &amp; Saque</strong>
+                  <span class="base-loop-step__desc">Entre no Perímetro Rural, abata infectados e abra caixas.</span>
+                </div>
+                <div class="base-loop-step">
+                  <span class="base-loop-step__num">03</span>
+                  <strong class="base-loop-step__name">Extrair Vivo</strong>
+                  <span class="base-loop-step__desc">Vá ao ponto verde para extrair com o saque na mochila e guarde no Cofre.</span>
+                </div>
+                <div class="base-loop-step">
+                  <span class="base-loop-step__num">04</span>
+                  <strong class="base-loop-step__name">Proteger &amp; Progredir</strong>
+                  <span class="base-loop-step__desc">Cofre e Créditos K$ ficam protegidos mesmo em caso de KIA.</span>
+                </div>
+              </div>
+
+              <div class="base-readiness-grid" aria-label="Prontidão do seu perfil atual">
+                <div class="base-readiness-card">
+                  <span class="base-readiness-card__label">Créditos Base</span>
+                  <strong id="base-readiness-scrap" class="base-readiness-card__val tabular">K$ 150</strong>
+                </div>
+                <div class="base-readiness-card">
+                  <span class="base-readiness-card__label">Extrações Vivas</span>
+                  <strong id="base-readiness-sectors" class="base-readiness-card__val tabular">0</strong>
+                </div>
+                <div class="base-readiness-card">
+                  <span class="base-readiness-card__label">Arma Padrão</span>
+                  <strong id="base-readiness-arsenal" class="base-readiness-card__val">Pistola K-9</strong>
+                </div>
+              </div>
+            </div>
+
+            <div class="base-hub-roadmap">
+              <div class="subview-head subview-head--compact">
+                <h3 class="controls-guide-title">Camadas de Evolução</h3>
+                <span class="menu-meta">Desenvolvimento Incremental</span>
+              </div>
+
+              <div class="base-roadmap-list">
+                <div class="base-roadmap-item is-active">
+                  <div class="base-roadmap-item__head">
+                    <span class="base-roadmap-item__phase">CAMADA 0</span>
+                    <span class="base-roadmap-item__status">CONCLUÍDA</span>
+                  </div>
+                  <strong class="base-roadmap-item__title">Planejamento Técnico &amp; Destaque no Menu</strong>
+                  <p class="base-roadmap-item__desc">Arquitetura documentada em novomodo.md, save JSON compatível e portal de acesso no menu.</p>
+                </div>
+
+                <div class="base-roadmap-item is-active">
+                  <div class="base-roadmap-item__head">
+                    <span class="base-roadmap-item__phase">CAMADA 1 · ATIVA</span>
+                    <span class="base-roadmap-item__status">JOGÁVEL</span>
+                  </div>
+                  <strong class="base-roadmap-item__title">Base Segura 3D + 1ª Run de Extração</strong>
+                  <p class="base-roadmap-item__desc">Abrigo jogável com Cofre persistente [F], Bancada, Enfermaria, Portão e Run no Perímetro Rural.</p>
+                </div>
+
+                <div class="base-roadmap-item is-next">
+                  <div class="base-roadmap-item__head">
+                    <span class="base-roadmap-item__phase">CAMADA 2 · PRÓXIMA</span>
+                    <span class="base-roadmap-item__status">NA FILA</span>
+                  </div>
+                  <strong class="base-roadmap-item__title">5 Módulos da Base &amp; Economia</strong>
+                  <p class="base-roadmap-item__desc">Armazém, Oficina, Enfermaria, Gerador/Rádio e Bancada de Mochila com Créditos e Sucata.</p>
+                </div>
+
+                <div class="base-roadmap-item">
+                  <div class="base-roadmap-item__head">
+                    <span class="base-roadmap-item__phase">CAMADA 3 · 4</span>
+                    <span class="base-roadmap-item__status">PLANEJADA</span>
+                  </div>
+                  <strong class="base-roadmap-item__title">Arsenal Modular, Zonas Multi-Risco &amp; Seguro</strong>
+                  <p class="base-roadmap-item__desc">Upgrades de armas, estande de tiro, compartimento seguro e incursões Verde / Amarela / Vermelha.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="subview-actions">
+            <button id="btn-base-enter" class="btn-primary" type="button">Entrar na Base Segura</button>
+            <button id="btn-base-arsenal" class="btn-secondary" type="button">Ver Arsenal 3D</button>
+            <button id="btn-base-campaign" class="btn-secondary" type="button">Campanha</button>
+            <button id="btn-base-back" class="btn-secondary" type="button">Voltar</button>
           </div>
         </div>
 
@@ -776,6 +1092,25 @@
           <div class="debrief-rank-box" aria-label="Classificação da missão">
             <span class="debrief-rank-label">RANK</span>
             <span id="end-rank" class="debrief-rank">B</span>
+          </div>
+        </div>
+
+        <div id="end-raid-summary" class="end-raid-summary" hidden>
+          <div class="end-raid-summary__item">
+            <span>Créditos K$</span>
+            <strong id="end-raid-credits" class="tabular">+K$ 0</strong>
+          </div>
+          <div class="end-raid-summary__item">
+            <span>Saque na Mochila</span>
+            <strong id="end-raid-loot" class="tabular">0 itens</strong>
+          </div>
+          <div class="end-raid-summary__item">
+            <span>Sucata Extraída</span>
+            <strong id="end-raid-scrap" class="tabular">0</strong>
+          </div>
+          <div class="end-raid-summary__item">
+            <span>Status da Base</span>
+            <strong id="end-raid-safety">Cofre Protegido</strong>
           </div>
         </div>
 

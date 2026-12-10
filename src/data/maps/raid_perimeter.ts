@@ -1,0 +1,41 @@
+import type { LevelConfig } from '../../types/game';
+
+export const LEVEL_RAID_PERIMETER: LevelConfig = {
+  id: 'raid_perimeter',
+  sectorCode: 'Incursão 01',
+  name: 'Perímetro Rural',
+  subtitle: 'Zona de Saque & Extração Fronteiriça',
+  description:
+    'Vasculhe caixotes táticos e construções abandonadas, garanta sucatas e equipamentos para o Cofre e alcance a zona de extração com vida.',
+  seed: 104,
+  worldSize: 2080,
+  tileSize: 80,
+  spawn: { x: 240, y: 280 },
+  extraction: { x: 1820, y: 1800 },
+  extractionRadius: 115,
+  extractionDuration: 4,
+  buildingCount: 4,
+  treeCount: 68,
+  rockCount: 18,
+  enemyCount: 12,
+  enemyDistribution: [
+    { kind: 'shambler', weight: 4 },
+    { kind: 'runner', weight: 2 },
+    { kind: 'shooter', weight: 1 },
+    { kind: 'tank', weight: 1 },
+  ],
+  enemyHpMult: 0.95,
+  enemySpeedMult: 0.98,
+  enemyScaleMult: 1.0,
+  weather: 'normal',
+  cornStealth: true,
+  objectives: [],
+  loadout: {
+    startingWeapons: [{ id: 'pistola_k9', reserveAmmo: 90 }],
+    startingMedkits: 1,
+  },
+  layoutType: 'perimeter',
+  stageIndex: 1,
+  hasBoss: false,
+  isExtractionRaid: true,
+};

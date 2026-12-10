@@ -111,6 +111,7 @@ export class AudioEngine {
   private shotsSinceCasing = 0;
   private lastHurtVocalAt = -10;
   private lastTinkAt = -10;
+  private lastExplosionAt = -10;
   private activeReloadVoices: VoiceHandle[] = [];
   private boundVisibilityHandler: (() => void) | null = null;
   private boundGestureResume: (() => void) | null = null;
@@ -570,6 +571,8 @@ export class AudioEngine {
         playBuf(this.bank.tink.next(), 'sfx', 0.44, 28, false, 'tink');
         break;
       case 'explosion':
+        if (now - this.lastExplosionAt < 0.045) return;
+        this.lastExplosionAt = now;
         playBuf(this.bank.explosion.next(), 'sfx', 0.95, 85, true, 'explosion');
         // Lead-preserving concussion duck: let the blast transient hit first (0.12s lead)
         this.chain.duck('ambience', 8.0, 0.35, { leadSeconds: 0.12 });

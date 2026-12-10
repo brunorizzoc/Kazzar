@@ -290,6 +290,8 @@ export class InputManager {
       const handler = (e: Event) => {
         e.preventDefault();
         e.stopPropagation();
+        this.lastInputWasTouch = true;
+        this.lastTouchTs = performance.now();
         this.callbacks.onPointerActivate?.();
         action();
       };
@@ -304,7 +306,6 @@ export class InputManager {
     wireBtn('btn-touch-reload', () => this.callbacks.onReload());
     wireBtn('btn-touch-weapon', () => this.callbacks.onWeaponCycle?.());
     wireBtn('btn-touch-perspective', () => this.callbacks.onTogglePerspective?.());
-    wireBtn('btn-touch-backpack', () => this.callbacks.onToggleBackpack?.());
     wireBtn('btn-touch-scope', () => this.callbacks.onToggleScope?.());
     wireBtn('btn-touch-rot-left', () => this.callbacks.onRotateMap?.(-1));
     wireBtn('btn-touch-rot-right', () => this.callbacks.onRotateMap?.(1));
@@ -362,10 +363,10 @@ export class InputManager {
     this.movePointerId = e.pointerId;
     captureEl.setPointerCapture?.(e.pointerId);
 
-    const half = 62;
+    const half = (this.moveZoneEl.offsetWidth || 108) * 0.5;
     const minX = half + 8;
-    const maxX = Math.max(minX, window.innerWidth * 0.46 - half);
-    const minY = Math.min(window.innerHeight - half - 8, 56 + half);
+    const maxX = Math.max(minX, Math.min(window.innerWidth * 0.38, 175) - half);
+    const minY = Math.min(window.innerHeight - half - 8, Math.max(150, window.innerHeight * 0.52) + half);
     const maxY = Math.max(minY, window.innerHeight - half - 8);
     const cx = Math.max(minX, Math.min(maxX, e.clientX));
     const cy = Math.max(minY, Math.min(maxY, e.clientY));

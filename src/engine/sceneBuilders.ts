@@ -4,6 +4,7 @@ import { WEAPONS } from '../data/weapons';
 import type { EnemyInstance, EnemyKind } from '../types/enemies';
 import type { WeaponId } from '../types/weapons';
 import type { EquipmentState } from '../types/inventory';
+import type { BaseStationNode } from '../types/baseMode';
 import type {
   BarrelObstacle,
   BuildingObstacle,
@@ -134,6 +135,14 @@ export interface ObjectiveRig {
   baseSacEmissives?: THREE.Color[];
 }
 
+export interface BaseStationRig {
+  data: BaseStationNode;
+  group: THREE.Group;
+  ringMat: THREE.MeshStandardMaterial;
+  beaconMat: THREE.MeshStandardMaterial;
+  spinMesh?: THREE.Object3D;
+}
+
 export interface BuiltWorldScene {
   root: THREE.Group;
   buildings: BuildingRig[];
@@ -147,6 +156,7 @@ export interface BuiltWorldScene {
   enemyRigs: Map<number, CharacterRig>;
   faunaRigs: Map<number, FaunaRig>;
   objectiveRigs: Map<string, ObjectiveRig>;
+  baseStationRigs: Map<string, BaseStationRig>;
   extractionBeacons: THREE.MeshStandardMaterial[];
   extractionRingMat: THREE.MeshStandardMaterial;
   extractionProgressRing: THREE.Mesh;
@@ -781,22 +791,16 @@ export function buildCharacterRig(
     }
   }
 
-  // World-space HP bar for damaged enemies
+  // World-space HP bar for damaged enemies (shared primitives across enemies)
   let hpBarBg: THREE.Mesh | undefined;
   let hpBarFill: THREE.Mesh | undefined;
   if (!opts.isPlayer) {
-    hpBarBg = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.15, 0.14),
-      new THREE.MeshBasicMaterial({ color: 0x0b0c0a, transparent: true, opacity: 0.78 }),
-    );
+    hpBarBg = new THREE.Mesh(SHARED_ENEMY_HP_BG_GEO, SHARED_HP_BG_MAT);
     hpBarBg.position.set(0, 2.05 * s, 0);
     hpBarBg.visible = false;
     root.add(hpBarBg);
 
-    hpBarFill = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.08, 0.09),
-      new THREE.MeshBasicMaterial({ color: 0xcf5a3e }),
-    );
+    hpBarFill = new THREE.Mesh(SHARED_ENEMY_HP_FILL_GEO, SHARED_HOSTILE_HP_FILL_MAT);
     hpBarFill.position.set(0, 2.05 * s, 0.01);
     hpBarFill.visible = false;
     root.add(hpBarFill);
@@ -1748,6 +1752,54 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
   );
   const yellowRimMat = track(new THREE.MeshStandardMaterial({ color: 0xc29e3c, roughness: 0.7 }));
 
+  // Shared destructible barrel & wreck materials/geometries per world
+  const barrelRedMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x9b3128,
+      map: libs.rustMetal.map,
+      bumpMap: libs.rustMetal.bumpMap,
+      bumpScale: 0.06,
+      roughnessMap: libs.rustMetal.roughnessMap,
+      roughness: 0.64,
+      metalness: 0.52,
+    }),
+  );
+  const barrelBlueMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x45677a,
+      map: libs.rustMetal.map,
+      bumpMap: libs.rustMetal.bumpMap,
+      bumpScale: 0.06,
+      roughnessMap: libs.rustMetal.roughnessMap,
+      roughness: 0.64,
+      metalness: 0.52,
+    }),
+  );
+  const barrelWreckMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0x0c0a08,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    }),
+  );
+  const barrelWreckGeo = track(new THREE.CircleGeometry(1.1, 14));
+  const barrelDrumGeoCache = new Map<string, THREE.CylinderGeometry>();
+  const barrelRimGeoCache = new Map<number, THREE.TorusGeometry>();
+  const vehicleScorchMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0x0d0a08,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    }),
+  );
+  const vehicleEmberGeo = track(new THREE.SphereGeometry(0.22, 8, 6));
+
   let siloIdx = 0;
   for (const o of world.obstacles) {
     if (o.type === 'crate') {
@@ -1784,7 +1836,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
         g.add(box);
         const brace = new THREE.Mesh(
           track(new THREE.BoxGeometry(c.hw * 2 * S + 0.04, 0.14, c.hd * 2 * S + 0.04)),
-          steelMat,
+          c.isLootCrate ? yellowRimMat : steelMat,
         );
         brace.position.y = c.h * S - 0.1;
         g.add(brace);
@@ -1951,23 +2003,14 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
 
       const scorch = new THREE.Mesh(
         track(new THREE.CircleGeometry(Math.max(vhw, vhd) * 1.35, 16)),
-        track(
-          new THREE.MeshBasicMaterial({
-            color: 0x0d0a08,
-            transparent: true,
-            opacity: 0.72,
-            depthWrite: false,
-            polygonOffset: true,
-            polygonOffsetFactor: -1,
-          }),
-        ),
+        vehicleScorchMat,
       );
       scorch.rotation.x = -Math.PI / 2;
       scorch.position.y = 0.03;
       wreckGroup.add(scorch);
 
       const emberMesh = new THREE.Mesh(
-        track(new THREE.SphereGeometry(0.22, 8, 6)),
+        vehicleEmberGeo,
         track(
           new THREE.MeshStandardMaterial({
             color: 0xff6b24,
@@ -1991,24 +2034,25 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       const intactGroup = new THREE.Group();
       const bRad = br.r * S;
       const bH = br.h * S;
-      const bMat = track(
-        new THREE.MeshStandardMaterial({
-          color: br.explosive ? 0x9b3128 : 0x45677a,
-          map: libs.rustMetal.map,
-          bumpMap: libs.rustMetal.bumpMap,
-          bumpScale: 0.06,
-          roughnessMap: libs.rustMetal.roughnessMap,
-          roughness: 0.64,
-          metalness: 0.52,
-        }),
-      );
-      const drum = new THREE.Mesh(track(new THREE.CylinderGeometry(bRad, bRad, bH, 12)), bMat);
+      const bMat = br.explosive ? barrelRedMat : barrelBlueMat;
+      const drumKey = `${bRad.toFixed(3)}_${bH.toFixed(3)}`;
+      let drumGeo = barrelDrumGeoCache.get(drumKey);
+      if (!drumGeo) {
+        drumGeo = track(new THREE.CylinderGeometry(bRad, bRad, bH, 12));
+        barrelDrumGeoCache.set(drumKey, drumGeo);
+      }
+      const drum = new THREE.Mesh(drumGeo, bMat);
       drum.position.y = bH * 0.5;
       drum.castShadow = true;
       drum.receiveShadow = true;
       intactGroup.add(drum);
 
-      const rimGeo = track(new THREE.TorusGeometry(bRad + 0.02, 0.03, 6, 12));
+      const rimKey = Math.round(bRad * 1000);
+      let rimGeo = barrelRimGeoCache.get(rimKey);
+      if (!rimGeo) {
+        rimGeo = track(new THREE.TorusGeometry(bRad + 0.02, 0.03, 6, 12));
+        barrelRimGeoCache.set(rimKey, rimGeo);
+      }
       for (const ry of [0.12, bH * 0.5, bH - 0.05]) {
         const rim = new THREE.Mesh(rimGeo, br.explosive && Math.abs(ry - bH * 0.5) < 0.1 ? yellowRimMat : charredMat);
         rim.rotation.x = Math.PI / 2;
@@ -2016,19 +2060,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
         intactGroup.add(rim);
       }
 
-      const wreckGroup = new THREE.Mesh(
-        track(new THREE.CircleGeometry(1.1, 14)),
-        track(
-          new THREE.MeshBasicMaterial({
-            color: 0x0c0a08,
-            transparent: true,
-            opacity: 0.72,
-            depthWrite: false,
-            polygonOffset: true,
-            polygonOffsetFactor: -1,
-          }),
-        ),
-      );
+      const wreckGroup = new THREE.Mesh(barrelWreckGeo, barrelWreckMat);
       wreckGroup.rotation.x = -Math.PI / 2;
       wreckGroup.position.y = 0.03;
       wreckGroup.visible = false;
@@ -2691,6 +2723,24 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
         });
       }
     }
+  } else if (layout === 'base_outpost') {
+    // Base Segura Outpost — tactical safe shelter compound props (chests, benches, military jeep, signs, crates)
+    const baseProps: Array<{ kind: string; x: number; y: number; rot: number; margin: number; seed?: number }> = [
+      { kind: 'bau', x: 255, y: 455, rot: Math.PI / 2, margin: 14, seed: 0 },
+      { kind: 'bau', x: 255, y: 485, rot: Math.PI / 2, margin: 14, seed: 1 },
+      { kind: 'banco', x: 405, y: 420, rot: 0.4, margin: 16, seed: 0 },
+      { kind: 'banco', x: 515, y: 420, rot: -0.4, margin: 16, seed: 1 },
+      { kind: 'jeep', x: 645, y: 760, rot: Math.PI * 0.85, margin: 28 },
+      { kind: 'placaatencao', x: 525, y: 745, rot: 0, margin: 14 },
+      { kind: 'placapare', x: 395, y: 745, rot: 0, margin: 14 },
+      { kind: 'tomateiro', x: 175, y: 205, rot: 0.3, margin: 16 },
+      { kind: 'tomateiro', x: 175, y: 255, rot: 1.1, margin: 16 },
+    ];
+    for (const bp of baseProps) {
+      if (isPropSpotClear(bp.x, bp.y, bp.margin)) {
+        spawnAsset(root, world.obstacles, bp.kind, { x: bp.x, y: bp.y }, { rot: bp.rot, seed: bp.seed });
+      }
+    }
   }
 
   // Roadside & center-map weathered wooden fences (InstancedMesh built directly from FenceObstacle colliders for 1:1 parity)
@@ -2827,7 +2877,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
   tufts.computeBoundingSphere();
   root.add(tufts);
 
-  // 12. Extraction Zone Pad + Beacons
+  // 12. Extraction Zone Pad + Beacons (omitted visually inside Safe Base Hub)
   const ex = world.config.extraction.x * S;
   const ez = world.config.extraction.y * S;
   const extBaseY = groundY(world.config.extraction.x, world.config.extraction.y);
@@ -2846,6 +2896,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
   );
   padRing.rotation.x = -Math.PI / 2;
   padRing.position.set(ex, extBaseY + 0.04, ez);
+  padRing.visible = !world.config.isBaseHub;
   root.add(padRing);
 
   const extractionProgressRing = new THREE.Mesh(
@@ -2865,21 +2916,23 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
   root.add(extractionProgressRing);
 
   const extractionBeacons: THREE.MeshStandardMaterial[] = [];
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-    const bMat = track(
-      new THREE.MeshStandardMaterial({
-        color: 0xc29e3c,
-        emissive: 0x705820,
-        emissiveIntensity: 1.4,
-        roughness: 0.4,
-      }),
-    );
-    extractionBeacons.push(bMat);
-    const beacon = new THREE.Mesh(track(new THREE.CylinderGeometry(0.14, 0.18, 0.35, 8)), bMat);
-    beacon.position.set(ex + Math.cos(a) * er, extBaseY + 0.18, ez + Math.sin(a) * er);
-    beacon.castShadow = true;
-    root.add(beacon);
+  if (!world.config.isBaseHub) {
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+      const bMat = track(
+        new THREE.MeshStandardMaterial({
+          color: 0xc29e3c,
+          emissive: 0x705820,
+          emissiveIntensity: 1.4,
+          roughness: 0.4,
+        }),
+      );
+      extractionBeacons.push(bMat);
+      const beacon = new THREE.Mesh(track(new THREE.CylinderGeometry(0.14, 0.18, 0.35, 8)), bMat);
+      beacon.position.set(ex + Math.cos(a) * er, extBaseY + 0.18, ez + Math.sin(a) * er);
+      beacon.castShadow = true;
+      root.add(beacon);
+    }
   }
 
   // 13. Pickups & Enemies
@@ -3287,6 +3340,120 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     });
   }
 
+  // 16. Interactive Base Segura Stations (Stash Vault, Gunsmith Bench, Infirmary, Raid Gate)
+  const baseStationRigs = new Map<string, BaseStationRig>();
+  for (const st of world.baseStations ?? []) {
+    const sg = new THREE.Group();
+    const sx = st.x * S;
+    const sz = st.y * S;
+    const sy = groundY(st.x, st.y);
+    sg.position.set(sx, sy, sz);
+
+    const ringColor =
+      st.kind === 'stash'
+        ? 0xd69f3a
+        : st.kind === 'arsenal'
+          ? 0xf57c2c
+          : st.kind === 'infirmary'
+            ? 0x38d86b
+            : 0x52e09b;
+    const ringGeo = track(new THREE.RingGeometry(Math.max(0.85, st.r * S * 0.72), st.r * S, 32));
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = track(
+      new THREE.MeshStandardMaterial({
+        color: ringColor,
+        emissive: ringColor,
+        emissiveIntensity: 0.95,
+        roughness: 0.38,
+        side: THREE.DoubleSide,
+      }),
+    );
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.position.y = 0.045;
+    sg.add(ring);
+
+    const beaconMat = track(
+      new THREE.MeshStandardMaterial({
+        color: ringColor,
+        emissive: ringColor,
+        emissiveIntensity: 1.65,
+        roughness: 0.25,
+      }),
+    );
+    let spinMesh: THREE.Object3D | undefined;
+
+    if (st.kind === 'stash') {
+      const vaultBody = new THREE.Mesh(track(new THREE.BoxGeometry(1.45, 1.05, 0.95)), objDarkSteelMat);
+      vaultBody.position.y = 0.52;
+      vaultBody.castShadow = true;
+      vaultBody.receiveShadow = true;
+      sg.add(vaultBody);
+      const clasp = new THREE.Mesh(track(new THREE.BoxGeometry(0.45, 0.22, 0.14)), beaconMat);
+      clasp.position.set(0, 0.72, 0.48);
+      sg.add(clasp);
+      const core = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.24, 0)), beaconMat);
+      core.position.y = 1.68;
+      sg.add(core);
+      spinMesh = core;
+    } else if (st.kind === 'arsenal') {
+      const table = new THREE.Mesh(track(new THREE.BoxGeometry(1.7, 0.88, 0.85)), objCabinetMat);
+      table.position.y = 0.44;
+      table.castShadow = true;
+      table.receiveShadow = true;
+      sg.add(table);
+      const rack = new THREE.Mesh(track(new THREE.BoxGeometry(1.45, 0.95, 0.16)), objDarkSteelMat);
+      rack.position.set(0, 1.32, -0.28);
+      rack.castShadow = true;
+      sg.add(rack);
+      const lamp = new THREE.Mesh(track(new THREE.SphereGeometry(0.18, 10, 8)), beaconMat);
+      lamp.position.set(0, 1.92, -0.22);
+      sg.add(lamp);
+      spinMesh = lamp;
+    } else if (st.kind === 'infirmary') {
+      const cabinet = new THREE.Mesh(
+        track(new THREE.BoxGeometry(1.1, 1.1, 0.72)),
+        track(new THREE.MeshStandardMaterial({ color: 0xd8dee2, roughness: 0.55 })),
+      );
+      cabinet.position.y = 0.55;
+      cabinet.castShadow = true;
+      cabinet.receiveShadow = true;
+      sg.add(cabinet);
+      const crossH = new THREE.Mesh(track(new THREE.BoxGeometry(0.55, 0.18, 0.12)), beaconMat);
+      crossH.position.set(0, 1.48, 0);
+      const crossV = new THREE.Mesh(track(new THREE.BoxGeometry(0.18, 0.55, 0.12)), beaconMat);
+      crossV.position.set(0, 1.48, 0);
+      const crossGroup = new THREE.Group();
+      crossGroup.add(crossH, crossV);
+      sg.add(crossGroup);
+      spinMesh = crossGroup;
+    } else {
+      // 'raid_gate'
+      const pylonGeo = track(new THREE.BoxGeometry(0.45, 2.9, 0.45));
+      const leftP = new THREE.Mesh(pylonGeo, objDarkSteelMat);
+      leftP.position.set(-2.1, 1.45, 0);
+      leftP.castShadow = true;
+      const rightP = new THREE.Mesh(pylonGeo, objDarkSteelMat);
+      rightP.position.set(2.1, 1.45, 0);
+      rightP.castShadow = true;
+      const arch = new THREE.Mesh(track(new THREE.BoxGeometry(4.7, 0.42, 0.55)), objDarkSteelMat);
+      arch.position.set(0, 2.95, 0);
+      arch.castShadow = true;
+      const beacon = new THREE.Mesh(track(new THREE.BoxGeometry(1.4, 0.2, 0.62)), beaconMat);
+      beacon.position.set(0, 2.95, 0);
+      sg.add(leftP, rightP, arch, beacon);
+      spinMesh = beacon;
+    }
+
+    root.add(sg);
+    baseStationRigs.set(st.id, {
+      data: st,
+      group: sg,
+      ringMat,
+      beaconMat,
+      spinMesh,
+    });
+  }
+
   return {
     root,
     buildings,
@@ -3300,6 +3467,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
     enemyRigs,
     faunaRigs,
     objectiveRigs,
+    baseStationRigs,
     extractionBeacons,
     extractionRingMat,
     extractionProgressRing,
@@ -3312,6 +3480,31 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       for (const d of disposables) d.dispose();
     },
   };
+}
+
+export function syncBaseStationRigs(
+  built: BuiltWorldScene,
+  stations: BaseStationNode[],
+  playerX: number,
+  playerY: number,
+  timeSec: number,
+): void {
+  for (const st of stations) {
+    const rig = built.baseStationRigs.get(st.id);
+    if (!rig) continue;
+    const dist = Math.hypot(playerX - st.x, playerY - st.y);
+    const inRange = dist < st.r + 12;
+    const pulse = 0.5 + 0.5 * Math.sin(timeSec * (inRange ? 6.5 : 3.2));
+    rig.ringMat.emissiveIntensity = inRange ? 1.55 + pulse * 0.9 : 0.7 + pulse * 0.45;
+    rig.beaconMat.emissiveIntensity = inRange ? 2.2 + pulse * 1.1 : 1.15 + pulse * 0.6;
+    if (rig.spinMesh) {
+      if (st.kind === 'stash' || st.kind === 'infirmary') {
+        rig.spinMesh.rotation.y = timeSec * (inRange ? 2.1 : 0.9);
+      } else if (st.kind === 'arsenal') {
+        rig.spinMesh.position.y = 1.92 + Math.sin(timeSec * 3.4) * 0.06;
+      }
+    }
+  }
 }
 
 export function syncObjectiveRigs(
@@ -3375,6 +3568,8 @@ export function syncObjectiveRigs(
   }
 }
 
+const activeEnemyIds = new Set<number>();
+
 export function syncEnemyRigs(
   built: BuiltWorldScene,
   enemies: EnemyInstance[],
@@ -3382,9 +3577,9 @@ export function syncEnemyRigs(
   timeSec: number,
   world?: WorldData,
 ): void {
-  const activeIds = new Set<number>();
+  activeEnemyIds.clear();
   for (const e of enemies) {
-    activeIds.add(e.id);
+    activeEnemyIds.add(e.id);
     let rig = built.enemyRigs.get(e.id);
     const baseY = getGroundWorldZ(world, e.x, e.y) * WORLD_SCALE;
 
@@ -3454,7 +3649,7 @@ export function syncEnemyRigs(
   }
 
   for (const [id, rig] of built.enemyRigs.entries()) {
-    if (!activeIds.has(id)) {
+    if (!activeEnemyIds.has(id)) {
       built.root.remove(rig.root);
       built.enemyRigs.delete(id);
     }
@@ -3462,6 +3657,22 @@ export function syncEnemyRigs(
 }
 
 const faunaTmpQuat = new THREE.Quaternion();
+const activeFaunaIds = new Set<number>();
+const SHARED_HP_BG_MAT = new THREE.MeshBasicMaterial({ color: 0x0b0c0a, transparent: true, opacity: 0.78 });
+const SHARED_HOSTILE_HP_FILL_MAT = new THREE.MeshBasicMaterial({ color: 0xcf5a3e });
+const SHARED_PASSIVE_HP_FILL_MAT = new THREE.MeshBasicMaterial({ color: 0xe0bb4e });
+const SHARED_ENEMY_HP_BG_GEO = new THREE.PlaneGeometry(1.15, 0.14);
+const SHARED_ENEMY_HP_FILL_GEO = new THREE.PlaneGeometry(1.08, 0.09);
+const SHARED_FAUNA_HP_BG_GEO = new THREE.PlaneGeometry(1.05, 0.12);
+const SHARED_FAUNA_HP_FILL_GEO = new THREE.PlaneGeometry(0.98, 0.08);
+const SHARED_FAUNA_SHADOW_MAT = new THREE.MeshBasicMaterial({
+  color: 0x050704,
+  transparent: true,
+  opacity: 0.38,
+  depthWrite: false,
+  polygonOffset: true,
+  polygonOffsetFactor: -1,
+});
 
 function createFaunaRig(
   f: FaunaInstance,
@@ -3478,32 +3689,20 @@ function createFaunaRig(
 
   const shadowDecal = new THREE.Mesh(
     track(new THREE.CircleGeometry(f.r * S * 0.9, 14)),
-    track(
-      new THREE.MeshBasicMaterial({
-        color: 0x050704,
-        transparent: true,
-        opacity: 0.38,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-      }),
-    ),
+    SHARED_FAUNA_SHADOW_MAT,
   );
   shadowDecal.rotation.x = -Math.PI / 2;
   shadowDecal.position.y = 0.02;
   fRoot.add(shadowDecal);
 
-  const hpBarBg = new THREE.Mesh(
-    track(new THREE.PlaneGeometry(1.05, 0.12)),
-    track(new THREE.MeshBasicMaterial({ color: 0x0b0c0a, transparent: true, opacity: 0.78 })),
-  );
+  const hpBarBg = new THREE.Mesh(SHARED_FAUNA_HP_BG_GEO, SHARED_HP_BG_MAT);
   hpBarBg.position.set(0, 1.85, 0);
   hpBarBg.visible = false;
   fRoot.add(hpBarBg);
 
   const hpBarFill = new THREE.Mesh(
-    track(new THREE.PlaneGeometry(0.98, 0.08)),
-    track(new THREE.MeshBasicMaterial({ color: f.hostile ? 0xcf5a3e : 0xe0bb4e })),
+    SHARED_FAUNA_HP_FILL_GEO,
+    f.hostile ? SHARED_HOSTILE_HP_FILL_MAT : SHARED_PASSIVE_HP_FILL_MAT,
   );
   hpBarFill.position.set(0, 1.85, 0.01);
   hpBarFill.visible = false;
@@ -3648,10 +3847,10 @@ export function syncFaunaRigs(
   timeSec: number,
   world?: WorldData,
 ): void {
-  const activeIds = new Set<number>();
+  activeFaunaIds.clear();
   for (const f of fauna) {
     if (f.hp <= 0) continue;
-    activeIds.add(f.id);
+    activeFaunaIds.add(f.id);
     const rig =
       built.faunaRigs.get(f.id) ??
       createFaunaRig(f, world, built.root, built.faunaRigs, built.registerDisposable);
@@ -3751,7 +3950,7 @@ export function syncFaunaRigs(
   }
 
   for (const [id, rig] of built.faunaRigs.entries()) {
-    if (!activeIds.has(id)) {
+    if (!activeFaunaIds.has(id)) {
       rig.mixer?.stopAllAction();
       built.root.remove(rig.root);
       built.faunaRigs.delete(id);

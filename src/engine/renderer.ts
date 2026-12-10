@@ -24,6 +24,7 @@ import {
   buildCharacterRig,
   buildWeaponMesh,
   buildWorldScene,
+  syncBaseStationRigs,
   syncEnemyRigs,
   syncFaunaRigs,
   syncObjectiveRigs,
@@ -193,6 +194,7 @@ export class IsometricRenderer {
   private aimHit = new THREE.Vector3();
   private headRaySphere = new THREE.Sphere();
   private headRayHit = new THREE.Vector3();
+  private activePickupIds = new Set<number>();
   private camGroundY = 0;
   private lastAnimSec = 0;
   private currentEyeOffset = 1.62;
@@ -457,7 +459,7 @@ export class IsometricRenderer {
     });
     this.grenadePool = new THREE.InstancedMesh(grenGeo, grenMat, MAX_GRENADES);
     this.grenadePool.count = 0;
-    this.grenadePool.castShadow = true;
+    this.grenadePool.castShadow = false;
     this.grenadePool.frustumCulled = false;
     this.scene.add(this.grenadePool);
 
@@ -722,6 +724,7 @@ export class IsometricRenderer {
     this.width = Math.max(1, window.innerWidth);
     this.height = Math.max(1, window.innerHeight);
 
+    const prevShadowsEnabled = this.renderer.shadowMap.enabled;
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(this.width, this.height, false);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && settings.shadows;
@@ -751,6 +754,10 @@ export class IsometricRenderer {
 
     if (this.bloomPass) {
       this.bloomPass.enabled = settings.bloom;
+    }
+
+    if (!prevShadowsEnabled && this.renderer.shadowMap.enabled && this.builtWorld) {
+      this.prewarmSceneShaders(this.builtWorld);
     }
   }
 
@@ -1065,6 +1072,75 @@ export class IsometricRenderer {
     this.weatherRoundMat.needsUpdate = true;
   }
 
+  private prewarmSceneShaders(built: BuiltWorldScene): void {
+    if (this.isSoftwareGl) return;
+
+    const restores: Array<() => void> = [];
+    this.dummy.position.set(0, -999, 0);
+    this.dummy.rotation.set(0, 0, 0);
+    this.dummy.scale.set(0.0001, 0.0001, 0.0001);
+    this.dummy.updateMatrix();
+
+    const pools = [this.bulletPool, this.grenadePool, this.particlePool, this.bloodPool];
+    for (const pool of pools) {
+      if (pool.count === 0) {
+        const prevCount = pool.count;
+        pool.setMatrixAt(0, this.dummy.matrix);
+        pool.count = 1;
+        pool.instanceMatrix.needsUpdate = true;
+        restores.push(() => {
+          pool.count = prevCount;
+        });
+      }
+    }
+
+    const candidates: Array<THREE.Object3D | undefined> = [
+      this.extractBeaconBeam,
+      this.extractArrow,
+      this.aimLaser,
+      this.aimTargetRing,
+      this.chargeTelegraphMesh,
+      this.sniperLaserPool[0],
+      this.hazardPool[0]?.group,
+      this.hazardPool[0]?.pillarMesh,
+      this.playerRig.muzzleFlash,
+      this.fpWeaponRoot,
+      this.fpMuzzleFlash,
+      built.extractionProgressRing,
+      built.barrels[0]?.wreckGroup,
+      built.vehicles[0]?.wreckGroup,
+    ];
+    const firstEnemyRig = built.enemyRigs.values().next().value;
+    if (firstEnemyRig?.hpBarBg) candidates.push(firstEnemyRig.hpBarBg);
+    if (firstEnemyRig?.hpBarFill) candidates.push(firstEnemyRig.hpBarFill);
+
+    for (const obj of candidates) {
+      if (obj && !obj.visible) {
+        obj.visible = true;
+        restores.push(() => {
+          obj.visible = false;
+        });
+      }
+    }
+
+    for (const bRig of built.buildings) {
+      if (!bRig.roofGroup.visible) {
+        bRig.roofGroup.visible = true;
+        restores.push(() => {
+          bRig.roofGroup.visible = false;
+        });
+      }
+    }
+
+    try {
+      this.renderer.compile(this.scene, this.camera);
+    } finally {
+      for (let i = restores.length - 1; i >= 0; i--) {
+        restores[i]();
+      }
+    }
+  }
+
   private ensureWorldBuilt(world: WorldData): BuiltWorldScene {
     if (this.builtWorld && this.activeWorld === world) {
       return this.builtWorld;
@@ -1085,6 +1161,7 @@ export class IsometricRenderer {
     this.activeWorld = world;
     this.camGroundY = getGroundWorldZ(world, world.config.spawn.x, world.config.spawn.y) * WORLD_SCALE;
     this.applyAtmosphere(world.weather, world.config.layoutType, Boolean(world.config.isNight));
+    this.prewarmSceneShaders(built);
     return built;
   }
 
@@ -1106,9 +1183,9 @@ export class IsometricRenderer {
   }
 
   private syncPickups(built: BuiltWorldScene, pickups: Pickup[], timeSec: number, world: WorldData): void {
-    const activeIds = new Set<number>();
+    this.activePickupIds.clear();
     for (const k of pickups) {
-      activeIds.add(k.id);
+      this.activePickupIds.add(k.id);
       const baseY = getGroundWorldZ(world, k.x, k.y) * WORLD_SCALE;
       let mesh = built.pickupMeshes.get(k.id);
       if (!mesh) {
@@ -1141,7 +1218,7 @@ export class IsometricRenderer {
     }
 
     for (const [id, mesh] of built.pickupMeshes.entries()) {
-      if (!activeIds.has(id)) {
+      if (!this.activePickupIds.has(id)) {
         built.root.remove(mesh);
         built.pickupMeshes.delete(id);
       }
@@ -1308,9 +1385,14 @@ export class IsometricRenderer {
       fp.group.rotation.x = Math.cos(timeSec * 1.6 + fp.seed) * 0.03;
     }
 
-    // 5. Extraction pad glow, beacon pillar & player direction arrow
+    // 5. Extraction pad glow, beacon pillar & player direction arrow (suppressed inside Base Segura Hub)
     const pul = 0.5 + 0.5 * Math.sin(timeSec * 3.4);
-    if (sectorCleared) {
+    const pGroundY = getGroundWorldZ(world, player.x, player.y) * WORLD_SCALE;
+    if (world.config.isBaseHub) {
+      built.extractionProgressRing.visible = false;
+      this.extractBeaconBeam.visible = false;
+      this.extractArrow.visible = false;
+    } else if (sectorCleared) {
       built.extractionRingMat.color.setHex(0x7fc27a);
       built.extractionRingMat.emissive.setHex(0x56c252);
       built.extractionRingMat.emissiveIntensity = 1.2 + pul * 0.9;
@@ -1344,8 +1426,7 @@ export class IsometricRenderer {
       this.extractBeaconBeam.visible = false;
     }
 
-    const pGroundY = getGroundWorldZ(world, player.x, player.y) * WORLD_SCALE;
-    if (sectorCleared && state === 'PLAYING') {
+    if (!world.config.isBaseHub && sectorCleared && state === 'PLAYING') {
       const dx = world.config.extraction.x - player.x;
       const dy = world.config.extraction.y - player.y;
       const d = Math.hypot(dx, dy);
@@ -1365,9 +1446,12 @@ export class IsometricRenderer {
       this.extractArrow.visible = false;
     }
 
-    // 6. Pickups, Objectives, Enemies, Fauna & Player Rig
+    // 6. Pickups, Objectives, Base Stations, Enemies, Fauna & Player Rig
     this.syncPickups(built, world.pickups, timeSec, world);
     syncObjectiveRigs(built, world.objectives, timeSec);
+    if (world.baseStations?.length) {
+      syncBaseStationRigs(built, world.baseStations, player.x, player.y, timeSec);
+    }
     syncEnemyRigs(built, world.enemies, this.camera.quaternion, timeSec, world);
     syncFaunaRigs(built, world.fauna, this.camera.quaternion, timeSec, world);
 

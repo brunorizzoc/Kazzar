@@ -33,6 +33,17 @@ const ui = new GameUiController({
   onUseBackpackItem: (index) => game.useBackpackItem(index),
   onDiscardBackpackItem: (index, all) => game.discardBackpackItem(index, all),
   onUnequipSlot: (slot) => game.unequipSlot(slot),
+  onEnterBaseMode: () => game.enterBaseMode(),
+  onOpenBaseModal: (modal) => game.openBaseModal(modal),
+  onCloseBaseModal: () => game.closeBaseModal(),
+  onTransferStashToBackpack: (stashIndex) => game.transferStashToBackpack(stashIndex),
+  onTransferBackpackToStash: (bagIndex, fullStack) => game.transferBackpackToStash(bagIndex, fullStack),
+  onUnloadAllToStash: () => game.transferAllBackpackToStash(),
+  onEquipFromStash: (stashIndex) => game.equipFromStash(stashIndex),
+  onStoreEquippedToStash: (slot) => game.storeEquippedToStash(slot),
+  onSelectBaseWeapon: (weaponId) => game.selectBasePrimaryWeapon(weaponId),
+  onLaunchBaseRaid: (zoneId) => game.launchBaseRaid(zoneId),
+  onHealAtBase: () => game.healAtBaseInfirmary(),
 });
 
 game = new KazzarGame(

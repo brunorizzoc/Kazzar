@@ -407,11 +407,208 @@ function buildTutorialWorld(config: LevelConfig, weather: WeatherKind): WorldDat
   return worldData;
 }
 
+function buildBaseOutpostWorld(config: LevelConfig, weather: WeatherKind): WorldData {
+  const R = createRng(config.seed);
+  const ww = config.worldSize;
+  const tileSize = config.tileSize;
+  const gridCount = Math.floor(ww / tileSize);
+  const roadY = 785;
+  const roadHalfW = 52;
+  const stations = config.baseStations ?? [];
+
+  const buildings: BuildingObstacle[] = [
+    {
+      type: 'building',
+      style: 'shelter',
+      x: 295,
+      y: 205,
+      hw: 82,
+      hd: 58,
+      h: 50,
+      doorX: 295,
+      doorHalfW: 24,
+      wallThickness: 8,
+      roofAlpha: 1,
+      wallColor: [92, 106, 114],
+      roofColor: [84, 96, 106],
+      seed: 707,
+    },
+  ];
+  const obstacles: WorldObstacle[] = [...buildings];
+
+  // Physical workstation & range crates (offset cleanly from station centers)
+  const crateSpecs: Array<{ x: number; y: number; rot: number }> = [
+    { x: 235, y: 460, rot: 0.15 }, // Stash crate backup
+    { x: 682, y: 392, rot: -0.2 }, // Arsenal ammo rack
+    { x: 665, y: 272, rot: 0.05 }, // Range barrier left
+    { x: 760, y: 278, rot: -0.1 }, // Range barrier right
+  ];
+  crateSpecs.forEach((cs, idx) => {
+    obstacles.push({
+      type: 'crate',
+      x: cs.x,
+      y: cs.y,
+      hw: 16,
+      hd: 16,
+      h: 24,
+      color: [132, 98, 60],
+      useGlb: false,
+      seed: 410 + idx * 17,
+      rot: cs.rot,
+      isLootCrate: false,
+      noJumpOver: true,
+    });
+  });
+
+  // Perimeter trees framing the safe compound
+  const baseTrees: Array<[number, number, number]> = [
+    [88, 92, 1.05],
+    [140, 145, 0.94],
+    [830, 95, 1.12],
+    [845, 225, 0.98],
+    [95, 635, 1.06],
+    [135, 835, 1.0],
+    [825, 650, 1.08],
+    [810, 835, 0.95],
+    [515, 105, 1.04],
+    [95, 385, 0.92],
+  ];
+  baseTrees.forEach(([tx, ty, sc], idx) => {
+    obstacles.push({
+      type: 'tree',
+      x: tx,
+      y: ty,
+      r: 14,
+      scale: sc,
+      greenTone: 0.92 + (idx % 3) * 0.06,
+      seed: 600 + idx * 29,
+    });
+  });
+
+  // Tactical wooden fences flanking range and south departure gate
+  const fenceSpecs: Array<{ x: number; y: number; panels: number; rot: number }> = [
+    { x: 590, y: 235, panels: 2, rot: Math.PI / 2 },
+    { x: 300, y: 718, panels: 3, rot: 0 },
+    { x: 620, y: 718, panels: 3, rot: 0 },
+  ];
+  for (const fs of fenceSpecs) {
+    obstacles.push({
+      type: 'fence',
+      x: fs.x,
+      y: fs.y,
+      hw: fs.panels * 52 * 0.5,
+      hd: 4,
+      h: 23,
+      panels: fs.panels,
+      rot: fs.rot,
+    });
+  }
+
+  // Safe practice barrels (non-explosive blue steel drums at NE range)
+  const barrels: BarrelObstacle[] = [
+    [695, 212],
+    [735, 206],
+    [775, 214],
+  ].map(([bx, by], idx) => {
+    const b: BarrelObstacle = {
+      type: 'barrel',
+      id: idx + 1,
+      x: bx,
+      y: by,
+      r: 10,
+      h: 24,
+      hp: 999,
+      maxHp: 999,
+      explosive: false,
+      destroyed: false,
+    };
+    obstacles.push(b);
+    return b;
+  });
+
+  // Compound dirt paths connecting Spawn -> Campfire -> 4 Stations
+  const tiles: GroundTile[] = [];
+  for (let i = 0; i < gridCount * gridCount; i++) {
+    const x = (i % gridCount) * tileSize + tileSize * 0.5;
+    const y = Math.floor(i / gridCount) * tileSize + tileSize * 0.5;
+    let dirtWeight = 0.08;
+    const dCenter = Math.hypot(x - 460, y - 470);
+    if (dCenter < 170) dirtWeight = Math.max(dirtWeight, 0.72 * (1 - dCenter / 210));
+    if (Math.abs(y - roadY) < roadHalfW + 18) dirtWeight = Math.max(dirtWeight, 0.82);
+    for (const st of stations) {
+      const dPath = distToSegment(x, y, 460, 470, st.x, st.y);
+      if (dPath < 62) dirtWeight = Math.max(dirtWeight, 0.78 * (1 - dPath / 72));
+    }
+    if (Math.abs(x - 295) < 110 && Math.abs(y - 205) < 95) {
+      dirtWeight = Math.max(dirtWeight, 0.68);
+    }
+    tiles.push({
+      dirtWeight: Math.min(1, dirtWeight),
+      shade: 0.9 + R() * 0.14,
+      hasPebbles: dirtWeight > 0.45 && R() > 0.5,
+      tuftCount: dirtWeight < 0.35 ? Math.floor(R() * 2) : 0,
+      seed: R() * 1000,
+    });
+  }
+
+  const fires: FireSource[] = [{ x: 460, y: 445, z: 4, radius: 15, seed: 21 }];
+  const clutter: ClutterProp[] = [
+    { kind: 'tires', x: 545, y: 740, r: 22, rot: 0.4, seed: 11 },
+    { kind: 'rubble', x: 185, y: 265, r: 24, rot: 1.1, seed: 29 },
+  ];
+  const dust: DustMote[] = [];
+  for (let i = 0; i < 28; i++) {
+    dust.push({
+      x: R() * ww,
+      y: R() * ww,
+      z: 20 + R() * 75,
+      vx: -6 + R() * 12,
+      vy: -6 + R() * 12,
+      phase: R() * Math.PI * 2,
+      alpha: 0.14 + R() * 0.16,
+    });
+  }
+
+  const worldData: WorldData = {
+    config,
+    weather,
+    hasRelief: false,
+    roadY,
+    roadHalfW,
+    railX: -9999,
+    railHalfW: 0,
+    streamY: -9999,
+    streamHalfW: 0,
+    bridges: [],
+    gridCount,
+    tiles,
+    puddles: [],
+    clutter,
+    fires,
+    obstacles,
+    buildings,
+    vehicles: [],
+    barrels,
+    pickups: [],
+    enemies: [],
+    fauna: [],
+    objectives: [],
+    baseStations: stations,
+    dust,
+    weatherDrops: [],
+  };
+  bakeTerrainHeightGrid(worldData, 101);
+  return worldData;
+}
+
 export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): WorldData {
   const layout = config.layoutType ?? 'perimeter';
   const weather = weatherOverride ?? config.weather ?? pickRandomWeather();
   if (config.isTutorial || layout === 'tutorial') {
     return buildTutorialWorld(config, weather);
+  }
+  if (config.isBaseHub || layout === 'base_outpost') {
+    return buildBaseOutpostWorld(config, weather);
   }
   const R = createRng(config.seed);
   const range = (min: number, max: number) => min + R() * (max - min);
@@ -612,6 +809,7 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
         k === 0
           ? b.y + (idx % 2 === 0 ? -b.hd * 0.35 : b.hd * 0.35)
           : b.y + range(-b.hd * 0.7, b.hd * 0.7);
+      const isSearchableRaidCrate = Boolean(config.isExtractionRaid) && k === 1;
       obstacles.push({
         type: 'crate',
         x: b.x + side * (b.hw + dist),
@@ -619,10 +817,12 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
         hw: 14,
         hd: 14,
         h: 26,
-        color: [148, 110, 66],
-        useGlb: k === 0 ? false : (idx + k) % 2 === 1,
+        color: isSearchableRaidCrate ? [168, 128, 62] : [148, 110, 66],
+        useGlb: isSearchableRaidCrate ? false : k === 0 ? false : (idx + k) % 2 === 1,
         seed: idx * 7 + k,
         rot: k === 0 ? 0 : ((idx + k) % 4) * 0.4,
+        isLootCrate: isSearchableRaidCrate,
+        noJumpOver: isSearchableRaidCrate,
       });
     }
     const stageSupplies =
@@ -793,6 +993,38 @@ export function buildWorld(config: LevelConfig, weatherOverride?: WeatherKind): 
       seed: R() * 1000,
     });
   });
+
+  if (config.isExtractionRaid) {
+    let spawnedExtraLoot = 0;
+    for (let n = 0; n < 180 && spawnedExtraLoot < 4; n++) {
+      const lx = range(260, ww - 260);
+      const ly = range(260, ww - 260);
+      if (
+        farFromEndpoints(lx, ly, 260) &&
+        !onCorridor(lx, ly, 45) &&
+        !onBridgeApproach(lx, ly, 45) &&
+        !onLandmark(lx, ly, 60) &&
+        buildings.every((b) => Math.abs(lx - b.x) > b.hw + 45 || Math.abs(ly - b.y) > b.hd + 45) &&
+        obstacles.every((o) => Math.hypot(lx - o.x, ly - o.y) > 55)
+      ) {
+        obstacles.push({
+          type: 'crate',
+          x: lx,
+          y: ly,
+          hw: 16,
+          hd: 16,
+          h: 24,
+          color: [176, 134, 62],
+          useGlb: false,
+          seed: 900 + spawnedExtraLoot * 23,
+          rot: (spawnedExtraLoot % 3) * 0.35,
+          isLootCrate: true,
+          noJumpOver: true,
+        });
+        spawnedExtraLoot++;
+      }
+    }
+  }
 
   // Biome-specific Silos / Turbine Towers
   const siloSpots: Array<[number, number, number]> =

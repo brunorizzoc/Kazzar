@@ -1,5 +1,6 @@
 import menuBackdropImg from '../assets/images/menu_backdrop_forest_1796849464180.jpg';
 import menuCardArsenalImg from '../assets/images/menu_card_arsenal_1796849463868.jpg';
+import menuCardBaseImg from '../assets/images/menu_card_base_1796918709904.jpg';
 import menuCardCampaignImg from '../assets/images/menu_card_campaign_1796849462904.jpg';
 import menuCardContinueImg from '../assets/images/menu_card_continue_1796849462250.jpg';
 import menuCardSettingsImg from '../assets/images/menu_card_settings_1796849463279.jpg';
@@ -17,12 +18,14 @@ import {
   setupFullscreenShortcuts,
   toggleAppFullscreen,
 } from '../engine/fullscreen';
+import { RAID_ZONES, getRaidZoneById } from '../data/baseConfig';
 import type { CampaignProgressSnapshot, HudSnapshot } from '../types/game';
 import type { EquipmentSlot } from '../types/inventory';
+import type { RaidZoneId } from '../types/baseMode';
 import type { FpsCap, GameSettings, GraphicsQuality, ResolutionScale } from '../types/settings';
 import type { WeaponId } from '../types/weapons';
 
-type MenuView = 'main' | 'arsenal' | 'campaign' | 'settings';
+type MenuView = 'main' | 'base' | 'arsenal' | 'campaign' | 'settings';
 
 export interface UiHandlers {
   onSkipIntro: () => void;
@@ -45,6 +48,17 @@ export interface UiHandlers {
   onUseBackpackItem: (index: number) => void;
   onDiscardBackpackItem: (index: number, discardAll: boolean) => void;
   onUnequipSlot: (slot: EquipmentSlot) => void;
+  onEnterBaseMode: () => void;
+  onOpenBaseModal: (modal: 'stash' | 'deploy') => void;
+  onCloseBaseModal: () => void;
+  onTransferStashToBackpack: (stashIndex: number) => void;
+  onTransferBackpackToStash: (bagIndex: number, fullStack?: boolean) => void;
+  onUnloadAllToStash: () => void;
+  onEquipFromStash: (stashIndex: number) => void;
+  onStoreEquippedToStash: (slot: EquipmentSlot) => void;
+  onSelectBaseWeapon: (weaponId: WeaponId) => void;
+  onLaunchBaseRaid: (zoneId: RaidZoneId) => void;
+  onHealAtBase: () => void;
 }
 
 export class GameUiController {
@@ -58,9 +72,14 @@ export class GameUiController {
   private fpsEl: HTMLElement;
 
   private menuMainView: HTMLElement;
+  private menuBaseView: HTMLElement;
   private menuArsenalView: HTMLElement;
   private menuCampaignView: HTMLElement;
   private menuSettingsView: HTMLElement;
+
+  private baseReadinessScrapEl: HTMLElement;
+  private baseReadinessSectorsEl: HTMLElement;
+  private baseReadinessArsenalEl: HTMLElement;
 
   private arsenalListEl: HTMLElement;
   private arsenalModeMetaEl: HTMLElement;
@@ -193,6 +212,12 @@ export class GameUiController {
   private onDiscardBackpackItem: (index: number, discardAll: boolean) => void;
   private onUnequipSlot: (slot: EquipmentSlot) => void;
 
+  private backpackMobileTab: 'items' | 'operator' = 'items';
+  private tabBpItemsBtn: HTMLButtonElement | null = null;
+  private tabBpOperatorBtn: HTMLButtonElement | null = null;
+  private lastBackpackToggleTs = 0;
+  private wasBackpackOpen = false;
+
   // Boss Health Bar Elements
   private bossBarWrapEl: HTMLElement;
   private bossNameEl: HTMLElement;
@@ -230,6 +255,74 @@ export class GameUiController {
   private toastEl: HTMLElement;
   private toastTimer = 0;
 
+  // Base Mode HUD Bar, Stash/Loadout & Deploy Modals, Raid Debrief
+  private baseHudBarEl: HTMLElement;
+  private baseHudModeBadgeEl: HTMLElement;
+  private baseHudCreditsEl: HTMLElement;
+  private baseHudStashCapEl: HTMLElement;
+  private baseHudActionsEl: HTMLElement;
+  private baseStashOverlayEl: HTMLElement;
+  private baseStashCreditsEl: HTMLElement;
+  private baseStashCapacityEl: HTMLElement;
+  private baseStashEmptyEl: HTMLElement;
+  private baseStashGridEl: HTMLElement;
+  private baseWeaponPillsEl: HTMLElement;
+  private baseDerivedSummaryEl: HTMLElement;
+  private baseEquipSlotButtons = new Map<EquipmentSlot, HTMLButtonElement>();
+  private baseBagCapacityEl: HTMLElement;
+  private baseUnloadAllBtn: HTMLButtonElement;
+  private baseBagGridEl: HTMLElement;
+  private baseInspectorEmptyEl: HTMLElement;
+  private baseInspectorDetailEl: HTMLElement;
+  private baseDetailImgEl: HTMLImageElement;
+  private baseDetailCatEl: HTMLElement;
+  private baseDetailQtyEl: HTMLElement;
+  private baseDetailNameEl: HTMLElement;
+  private baseDetailEffectEl: HTMLElement;
+  private baseDetailDescEl: HTMLElement;
+  private baseInspectorPrimaryBtn: HTMLButtonElement;
+  private baseInspectorSecondaryBtn: HTMLButtonElement;
+  private tabBaseStashBtn: HTMLButtonElement | null = null;
+  private tabBaseLoadoutBtn: HTMLButtonElement | null = null;
+  private baseStashMobileTab: 'stash' | 'loadout' = 'stash';
+  private baseSelection:
+    | { type: 'stash'; index: number }
+    | { type: 'bag'; index: number }
+    | { type: 'equip'; slot: EquipmentSlot } = { type: 'stash', index: 0 };
+  private lastBaseStashSig = '';
+  private lastBaseLoadoutSig = '';
+  private lastBaseSnap: HudSnapshot | null = null;
+
+  private baseDeployOverlayEl: HTMLElement;
+  private baseDeployCreditsEl: HTMLElement;
+  private baseDeployZonesEl: HTMLElement;
+  private baseDeployZoneCodeEl: HTMLElement;
+  private baseDeployZoneNameEl: HTMLElement;
+  private baseDeployZoneDescEl: HTMLElement;
+  private baseDeployThreatEl: HTMLElement;
+  private baseDeployWeaponEl: HTMLElement;
+  private baseDeployGearEl: HTMLElement;
+  private baseDeployBagEl: HTMLElement;
+  private baseDeployLootTagsEl: HTMLElement;
+  private baseDeployLaunchBtn: HTMLButtonElement;
+  private selectedRaidZoneId: RaidZoneId = 'perimetro_rural';
+  private lastBaseDeploySig = '';
+
+  private endRaidSummaryEl: HTMLElement;
+  private endRaidCreditsEl: HTMLElement;
+  private endRaidLootEl: HTMLElement;
+  private endRaidScrapEl: HTMLElement;
+  private endRaidSafetyEl: HTMLElement;
+
+  private onSelectBaseWeapon: (weaponId: WeaponId) => void;
+  private onTransferStashToBackpack: (stashIndex: number) => void;
+  private onTransferBackpackToStash: (bagIndex: number, fullStack?: boolean) => void;
+  private onUnloadAllToStash: () => void;
+  private onEquipFromStash: (stashIndex: number) => void;
+  private onStoreEquippedToStash: (slot: EquipmentSlot) => void;
+  private onEnterBaseMode: () => void;
+  private onRestartRun: () => void;
+
   private settingButtons: HTMLButtonElement[];
   private wasMenuOpen = false;
 
@@ -244,9 +337,14 @@ export class GameUiController {
     this.fpsEl = this.requireEl('fps-readout');
 
     this.menuMainView = this.requireEl('menu-view-main');
+    this.menuBaseView = this.requireEl('menu-view-base');
     this.menuArsenalView = this.requireEl('menu-view-arsenal');
     this.menuCampaignView = this.requireEl('menu-view-campaign');
     this.menuSettingsView = this.requireEl('menu-view-settings');
+
+    this.baseReadinessScrapEl = this.requireEl('base-readiness-scrap');
+    this.baseReadinessSectorsEl = this.requireEl('base-readiness-sectors');
+    this.baseReadinessArsenalEl = this.requireEl('base-readiness-arsenal');
 
     this.arsenalListEl = this.requireEl('arsenal-list');
     this.arsenalModeMetaEl = this.requireEl('arsenal-mode-meta');
@@ -301,6 +399,8 @@ export class GameUiController {
 
     (this.requireEl('intro-backdrop-img') as HTMLImageElement).src = menuBackdropImg;
     (this.requireEl('menu-backdrop-img') as HTMLImageElement).src = menuBackdropImg;
+    (this.requireEl('menu-card-img-base') as HTMLImageElement).src = menuCardBaseImg;
+    (this.requireEl('base-preview-img') as HTMLImageElement).src = menuCardBaseImg;
     (this.requireEl('menu-card-img-primary') as HTMLImageElement).src = menuCardContinueImg;
     (this.requireEl('menu-card-img-tutorial') as HTMLImageElement).src = menuCardTutorialImg;
     (this.requireEl('menu-card-img-campaign') as HTMLImageElement).src = menuCardCampaignImg;
@@ -409,19 +509,31 @@ export class GameUiController {
     this.onDiscardBackpackItem = handlers.onDiscardBackpackItem;
     this.onUnequipSlot = handlers.onUnequipSlot;
 
-    this.hudBackpackBtn.addEventListener('click', (e) => {
+    const toggleBp = (e: Event) => {
       e.preventDefault();
+      e.stopPropagation();
+      const now = performance.now();
+      if (now - this.lastBackpackToggleTs < 240) return;
+      this.lastBackpackToggleTs = now;
       handlers.onToggleBackpack();
-    });
-    this.backpackCloseBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      handlers.onToggleBackpack();
-    });
+    };
+    this.hudBackpackBtn.addEventListener('click', toggleBp);
+    this.touchBackpackBtn.addEventListener('click', toggleBp);
+    this.backpackCloseBtn.addEventListener('click', toggleBp);
+
     this.backpackOverlayEl.addEventListener('click', (e) => {
-      if (e.target === this.backpackOverlayEl) {
+      if (e.target === this.backpackOverlayEl && performance.now() - this.lastBackpackToggleTs > 320) {
+        this.lastBackpackToggleTs = performance.now();
         handlers.onToggleBackpack();
       }
     });
+
+    this.tabBpItemsBtn = document.getElementById('tab-bp-items') as HTMLButtonElement | null;
+    this.tabBpOperatorBtn = document.getElementById('tab-bp-operator') as HTMLButtonElement | null;
+    if (this.tabBpItemsBtn && this.tabBpOperatorBtn) {
+      this.tabBpItemsBtn.addEventListener('click', () => this.setBackpackMobileTab('items'));
+      this.tabBpOperatorBtn.addEventListener('click', () => this.setBackpackMobileTab('operator'));
+    }
     this.backpackUseBtn.addEventListener('click', () => {
       if (this.backpackSelection.type === 'equip') {
         this.onUnequipSlot(this.backpackSelection.slot);
@@ -469,6 +581,116 @@ export class GameUiController {
 
     // Toast feedback
     this.toastEl = this.requireEl('toast-feedback');
+
+    // Base Mode UI Elements & Handlers
+    this.onSelectBaseWeapon = handlers.onSelectBaseWeapon;
+    this.onTransferStashToBackpack = handlers.onTransferStashToBackpack;
+    this.onTransferBackpackToStash = handlers.onTransferBackpackToStash;
+    this.onUnloadAllToStash = handlers.onUnloadAllToStash;
+    this.onEquipFromStash = handlers.onEquipFromStash;
+    this.onStoreEquippedToStash = handlers.onStoreEquippedToStash;
+    this.onEnterBaseMode = handlers.onEnterBaseMode;
+    this.onRestartRun = handlers.onRestartRun;
+
+    this.baseHudBarEl = this.requireEl('base-hud-bar');
+    this.baseHudModeBadgeEl = this.requireEl('base-hud-mode-badge');
+    this.baseHudCreditsEl = this.requireEl('base-hud-credits');
+    this.baseHudStashCapEl = this.requireEl('base-hud-stash-cap');
+    this.baseHudActionsEl = this.requireEl('base-hud-actions');
+    this.requireEl('btn-base-hud-stash').addEventListener('click', () => handlers.onOpenBaseModal('stash'));
+    this.requireEl('btn-base-hud-deploy').addEventListener('click', () => handlers.onOpenBaseModal('deploy'));
+    this.requireEl('btn-base-hud-heal').addEventListener('click', () => handlers.onHealAtBase());
+
+    this.baseStashOverlayEl = this.requireEl('base-stash-overlay');
+    this.baseStashCreditsEl = this.requireEl('base-stash-credits');
+    this.baseStashCapacityEl = this.requireEl('base-stash-capacity');
+    this.baseStashEmptyEl = this.requireEl('base-stash-empty');
+    this.baseStashGridEl = this.requireEl('base-stash-grid');
+    this.baseWeaponPillsEl = this.requireEl('base-weapon-pills');
+    this.baseDerivedSummaryEl = this.requireEl('base-derived-summary');
+    for (const slot of ['helmet', 'vest', 'gloves', 'boots'] as EquipmentSlot[]) {
+      const btn = document.querySelector<HTMLButtonElement>(`[data-base-equip-slot="${slot}"]`);
+      if (btn) {
+        this.baseEquipSlotButtons.set(slot, btn);
+        btn.addEventListener('click', () => {
+          this.baseSelection = { type: 'equip', slot };
+          if (this.lastBaseSnap) {
+            this.syncBaseStashModal(this.lastBaseSnap);
+          }
+        });
+      }
+    }
+    this.baseBagCapacityEl = this.requireEl('base-bag-capacity');
+    this.baseUnloadAllBtn = this.requireEl('btn-base-unload-all') as HTMLButtonElement;
+    this.baseUnloadAllBtn.addEventListener('click', () => this.onUnloadAllToStash());
+    this.baseBagGridEl = this.requireEl('base-bag-grid');
+    this.baseInspectorEmptyEl = this.requireEl('base-inspector-empty');
+    this.baseInspectorDetailEl = this.requireEl('base-inspector-detail');
+    this.baseDetailImgEl = this.requireEl('base-detail-img') as HTMLImageElement;
+    this.baseDetailCatEl = this.requireEl('base-detail-cat');
+    this.baseDetailQtyEl = this.requireEl('base-detail-qty');
+    this.baseDetailNameEl = this.requireEl('base-detail-name');
+    this.baseDetailEffectEl = this.requireEl('base-detail-effect');
+    this.baseDetailDescEl = this.requireEl('base-detail-desc');
+    this.baseInspectorPrimaryBtn = this.requireEl('btn-base-inspector-primary') as HTMLButtonElement;
+    this.baseInspectorSecondaryBtn = this.requireEl('btn-base-inspector-secondary') as HTMLButtonElement;
+
+    this.requireEl('btn-base-stash-close').addEventListener('click', () => handlers.onCloseBaseModal());
+    this.baseStashOverlayEl.addEventListener('click', (e) => {
+      if (e.target === this.baseStashOverlayEl) {
+        handlers.onCloseBaseModal();
+      }
+    });
+    this.tabBaseStashBtn = document.getElementById('tab-base-stash') as HTMLButtonElement | null;
+    this.tabBaseLoadoutBtn = document.getElementById('tab-base-loadout') as HTMLButtonElement | null;
+    this.tabBaseStashBtn?.addEventListener('click', () => this.setBaseStashMobileTab('stash'));
+    this.tabBaseLoadoutBtn?.addEventListener('click', () => this.setBaseStashMobileTab('loadout'));
+
+    this.baseInspectorPrimaryBtn.addEventListener('click', () => {
+      if (this.baseSelection.type === 'stash') {
+        this.onTransferStashToBackpack(this.baseSelection.index);
+      } else if (this.baseSelection.type === 'bag') {
+        this.onTransferBackpackToStash(this.baseSelection.index);
+      } else {
+        this.onStoreEquippedToStash(this.baseSelection.slot);
+      }
+    });
+    this.baseInspectorSecondaryBtn.addEventListener('click', () => {
+      if (this.baseSelection.type === 'stash') {
+        this.onEquipFromStash(this.baseSelection.index);
+      } else if (this.baseSelection.type === 'bag') {
+        this.onTransferBackpackToStash(this.baseSelection.index, true);
+      }
+    });
+
+    this.baseDeployOverlayEl = this.requireEl('base-deploy-overlay');
+    this.baseDeployCreditsEl = this.requireEl('base-deploy-credits');
+    this.baseDeployZonesEl = this.requireEl('base-deploy-zones');
+    this.baseDeployZoneCodeEl = this.requireEl('base-deploy-zone-code');
+    this.baseDeployZoneNameEl = this.requireEl('base-deploy-zone-name');
+    this.baseDeployZoneDescEl = this.requireEl('base-deploy-zone-desc');
+    this.baseDeployThreatEl = this.requireEl('base-deploy-threat');
+    this.baseDeployWeaponEl = this.requireEl('base-deploy-weapon');
+    this.baseDeployGearEl = this.requireEl('base-deploy-gear');
+    this.baseDeployBagEl = this.requireEl('base-deploy-bag');
+    this.baseDeployLootTagsEl = this.requireEl('base-deploy-loot-tags');
+    this.baseDeployLaunchBtn = this.requireEl('btn-base-deploy-launch') as HTMLButtonElement;
+    this.requireEl('btn-base-deploy-close').addEventListener('click', () => handlers.onCloseBaseModal());
+    this.baseDeployOverlayEl.addEventListener('click', (e) => {
+      if (e.target === this.baseDeployOverlayEl) {
+        handlers.onCloseBaseModal();
+      }
+    });
+    this.requireEl('btn-base-deploy-stash').addEventListener('click', () => handlers.onOpenBaseModal('stash'));
+    this.baseDeployLaunchBtn.addEventListener('click', () => {
+      handlers.onLaunchBaseRaid(this.selectedRaidZoneId);
+    });
+
+    this.endRaidSummaryEl = this.requireEl('end-raid-summary');
+    this.endRaidCreditsEl = this.requireEl('end-raid-credits');
+    this.endRaidLootEl = this.requireEl('end-raid-loot');
+    this.endRaidScrapEl = this.requireEl('end-raid-scrap');
+    this.endRaidSafetyEl = this.requireEl('end-raid-safety');
 
     const skipBtn = this.requireEl('btn-skip-intro');
     skipBtn.addEventListener('click', (e) => {
@@ -519,10 +741,15 @@ export class GameUiController {
     this.menuTutorialBtn.addEventListener('click', () => handlers.onStartTutorial());
     this.menuNewCampaignBtn.addEventListener('click', () => handlers.onStartNewCampaign());
     this.menuRestartBtn.addEventListener('click', () => handlers.onRestartRun());
+    this.requireEl('btn-menu-base').addEventListener('click', () => this.setMenuView('base'));
     this.requireEl('btn-menu-campaign').addEventListener('click', () => this.setMenuView('campaign'));
     this.requireEl('btn-menu-arsenal').addEventListener('click', () => this.setMenuView('arsenal'));
     this.requireEl('btn-menu-settings').addEventListener('click', () => this.setMenuView('settings'));
     this.menuHeaderBackBtn.addEventListener('click', () => this.setMenuView('main'));
+    this.requireEl('btn-base-back').addEventListener('click', () => this.setMenuView('main'));
+    this.requireEl('btn-base-enter').addEventListener('click', () => handlers.onEnterBaseMode());
+    this.requireEl('btn-base-campaign').addEventListener('click', () => handlers.onPrimaryMenuAction());
+    this.requireEl('btn-base-arsenal').addEventListener('click', () => this.setMenuView('arsenal'));
     this.requireEl('btn-campaign-back').addEventListener('click', () => this.setMenuView('main'));
     this.requireEl('btn-arsenal-back').addEventListener('click', () => this.setMenuView('main'));
     this.requireEl('btn-settings-back').addEventListener('click', () => this.setMenuView('main'));
@@ -580,13 +807,6 @@ export class GameUiController {
       handlers.onResetProgress();
     });
 
-    // Disabled "Novo Modo (em breve)" button feedback
-    const newModeBtn = document.getElementById('btn-menu-newmode');
-    newModeBtn?.addEventListener('click', (e) => {
-      e.preventDefault();
-      this.showToast('Modo em desenvolvimento — Disponível em futuras atualizações!');
-    });
-
     this.hudMenuBtn.addEventListener('click', () => handlers.onTogglePauseMenu());
     this.hudMuteBtn.addEventListener('click', () => handlers.onToggleMute());
     this.hudPerspectiveBtn.addEventListener('click', (e) => {
@@ -594,7 +814,13 @@ export class GameUiController {
       handlers.onTogglePerspective();
     });
 
-    this.endReplayBtn.addEventListener('click', () => handlers.onRestartRun());
+    this.endReplayBtn.addEventListener('click', () => {
+      if (this.lastBaseSnap?.gameMode === 'base_raid') {
+        this.onEnterBaseMode();
+      } else {
+        this.onRestartRun();
+      }
+    });
     this.endMenuBtn.addEventListener('click', () => handlers.onReturnToMenu());
 
     // Lore / Credits Button Handlers
@@ -1155,6 +1381,7 @@ export class GameUiController {
 
   private setMenuView(view: MenuView): void {
     this.menuMainView.hidden = view !== 'main';
+    this.menuBaseView.hidden = view !== 'base';
     this.menuArsenalView.hidden = view !== 'arsenal';
     this.menuCampaignView.hidden = view !== 'campaign';
     this.menuSettingsView.hidden = view !== 'settings';
@@ -1163,6 +1390,18 @@ export class GameUiController {
     this.leftMenuEl.classList.toggle('is-settings-open', view === 'settings');
     this.leftMenuEl.classList.toggle('is-arsenal-open', view === 'arsenal');
     this.syncPreviewVisibility();
+  }
+
+  public setBackpackMobileTab(tab: 'items' | 'operator'): void {
+    this.backpackMobileTab = tab;
+    this.tabBpItemsBtn?.classList.toggle('is-active', tab === 'items');
+    this.tabBpOperatorBtn?.classList.toggle('is-active', tab === 'operator');
+    this.backpackOverlayEl.classList.toggle('tab-operator-active', tab === 'operator');
+    this.backpackOverlayEl.classList.toggle('tab-items-active', tab === 'items');
+    if (this.operatorPreview && tab === 'operator') {
+      this.operatorPreview.setVisible(true);
+      this.operatorPreview.resize();
+    }
   }
 
   private syncSettingsButtons(settings: GameSettings): void {
@@ -1192,20 +1431,64 @@ export class GameUiController {
     this.endEl.hidden = !isEnd;
     this.syncPreviewVisibility();
 
-    const isBackpackOpen = isPlaying && Boolean(snap.backpackOpen);
+    const activeBaseModal = isPlaying ? (snap.baseMode?.activeModal ?? 'none') : 'none';
+    const isBaseStashOpen = activeBaseModal === 'stash';
+    const isBaseDeployOpen = activeBaseModal === 'deploy';
+    const isBaseModalOpen = isBaseStashOpen || isBaseDeployOpen;
+    const isBackpackOpen = isPlaying && Boolean(snap.backpackOpen) && !isBaseModalOpen;
+    const isUiBlockingModal = isBackpackOpen || isBaseModalOpen;
+    const isTouch = document.body.classList.contains('is-touch');
+
     document.body.classList.toggle('is-backpack-open', isBackpackOpen);
+    document.body.classList.toggle('is-base-modal-open', isBaseModalOpen);
+    document.body.classList.toggle(
+      'is-base-mode',
+      isPlaying && (snap.gameMode === 'base' || snap.gameMode === 'base_raid'),
+    );
+
     this.backpackOverlayEl.hidden = !isBackpackOpen;
+    this.baseStashOverlayEl.hidden = !isBaseStashOpen;
+    this.baseDeployOverlayEl.hidden = !isBaseDeployOpen;
+
+    if (isBackpackOpen && !this.wasBackpackOpen) {
+      this.lastBackpackToggleTs = performance.now();
+      this.setBackpackMobileTab(this.backpackMobileTab);
+    }
+    this.wasBackpackOpen = isBackpackOpen;
     if (this.operatorPreview) {
       this.operatorPreview.setVisible(isBackpackOpen);
     }
 
+    const showBaseBar =
+      isPlaying &&
+      (snap.gameMode === 'base' || snap.gameMode === 'base_raid') &&
+      !isUiBlockingModal;
+    this.baseHudBarEl.hidden = !showBaseBar;
+    if (showBaseBar && snap.baseMode) {
+      const inBase = snap.gameMode === 'base';
+      this.baseHudModeBadgeEl.textContent = inBase ? 'ABRIGO SEGURO' : 'INCURSÃO DE SAQUE';
+      this.baseHudModeBadgeEl.classList.toggle('is-raid', !inBase);
+      this.baseHudCreditsEl.textContent = `K$ ${snap.baseMode.credits}`;
+      this.baseHudStashCapEl.textContent = `Cofre ${snap.baseMode.stashItems.length}/${snap.baseMode.stashMaxSlots}`;
+      this.baseHudActionsEl.hidden = !inBase;
+    }
+
+    if (isBaseStashOpen) {
+      this.setBaseStashMobileTab(this.baseStashMobileTab);
+      this.syncBaseStashModal(snap);
+    } else if (isBaseDeployOpen) {
+      this.syncBaseDeployModal(snap);
+    }
+
     this.hudEl.hidden = !isPlaying;
-    this.objEl.hidden = !isPlaying || isBackpackOpen;
-    this.helpEl.hidden = !isPlaying || isBackpackOpen;
+    this.objEl.hidden = !isPlaying || isUiBlockingModal;
+    this.helpEl.hidden = !isPlaying || isUiBlockingModal;
     this.hudMenuBtn.hidden = !isPlaying;
+    this.hudMenuBtn.textContent = isTouch ? 'Menu' : 'Menu (ESC)';
     this.hudMuteBtn.hidden = !isPlaying;
     this.hudPerspectiveBtn.hidden = !isPlaying;
-    const isSniperActive = isPlaying && !isBackpackOpen && snap.weaponId === 'sniper_tatica';
+    this.backpackCloseBtn.textContent = isTouch ? 'Fechar ✕' : 'Fechar [Tab]';
+    const isSniperActive = isPlaying && !isUiBlockingModal && snap.weaponId === 'sniper_tatica';
     const isScoped = isSniperActive && Boolean(snap.sniperScoped);
     document.body.classList.toggle('is-sniper-scoped', isScoped);
     this.sniperScopeEl.hidden = !isScoped;
@@ -1215,13 +1498,13 @@ export class GameUiController {
     if (isPlaying) {
       this.hudPerspectiveBtn.textContent = snap.firstPerson ? 'Câm: 1ª Pessoa [0]' : 'Câm: 3ª Pessoa [0]';
       this.hudPerspectiveBtn.classList.toggle('is-active', Boolean(snap.firstPerson));
-      this.fpsCrosshairEl.hidden = !snap.firstPerson || isScoped || isBackpackOpen;
+      this.fpsCrosshairEl.hidden = !snap.firstPerson || isScoped || isUiBlockingModal;
       if (isScoped) {
         this.sniperScopeEl.classList.toggle('is-first-person', Boolean(snap.firstPerson));
         this.sniperScopeEl.classList.toggle('is-third-person', !snap.firstPerson);
         this.sniperScopeMagEl.textContent = snap.firstPerson ? '3.0× · SR-7' : '1.5× · SR-7';
         this.isSniperThirdPersonDesktop =
-          !snap.firstPerson && !document.body.classList.contains('is-touch');
+          !snap.firstPerson && !isTouch;
         if (this.isSniperThirdPersonDesktop) {
           this.sniperScopeEl.style.setProperty('--scope-x', `${this.scopePos.x}px`);
           this.sniperScopeEl.style.setProperty('--scope-y', `${this.scopePos.y}px`);
@@ -1236,10 +1519,12 @@ export class GameUiController {
       this.fpsCrosshairEl.hidden = true;
       this.isSniperThirdPersonDesktop = false;
     }
-    this.mobileControlsEl.hidden = !isPlaying || isBackpackOpen;
+    this.mobileControlsEl.hidden = !isPlaying || isUiBlockingModal;
 
     // Dedicated Boss Health Bar Update
-    if (isPlaying && snap.boss) {
+    const hasBoss = Boolean(isPlaying && snap.boss);
+    document.body.classList.toggle('has-boss', hasBoss);
+    if (hasBoss && snap.boss) {
       this.bossBarWrapEl.hidden = false;
       this.bossNameEl.textContent = snap.boss.name;
       const pct = Math.max(0, Math.min(100, (snap.boss.hp / snap.boss.maxHp) * 100));
@@ -1260,6 +1545,9 @@ export class GameUiController {
       this.syncSettingsButtons(snap.settings);
       this.syncArsenalCards(snap.selectedLoadoutWeapon);
       this.syncCampaignStagesList(snap.campaign);
+      this.baseReadinessScrapEl.textContent = `K$ ${snap.campaign.baseCredits ?? 150}`;
+      this.baseReadinessSectorsEl.textContent = String(snap.campaign.baseRunsExtracted ?? 0);
+      this.baseReadinessArsenalEl.textContent = WEAPONS[snap.selectedLoadoutWeapon]?.name ?? 'Pistola K-9';
 
       const isPausedRun = snap.state === 'PAUSED' && snap.hasActiveRun;
       this.leftMenuEl.classList.toggle('is-paused-overlay', isPausedRun);
@@ -1269,13 +1557,29 @@ export class GameUiController {
       this.menuTutorialBadgeEl.textContent = tutorialDone ? 'CONCLUÍDO · TREINO' : 'RECOMENDADO';
 
       if (isPausedRun) {
-        if (snap.isTutorial) {
+        if (snap.gameMode === 'base') {
+          this.menuStatusSubtitleEl.textContent = 'BASE SEGURA PAUSADA';
+          this.menuDesc.textContent =
+            'Você está no abrigo seguro. Clique em Continuar para voltar à Base ou acesse outras áreas.';
+          this.menuPrimaryLabelEl.textContent = 'CONTINUAR';
+          this.menuPrimarySubEl.textContent = 'ABRIGO SEGURO';
+          this.menuRestartBtn.hidden = true;
+        } else if (snap.gameMode === 'base_raid') {
+          this.menuStatusSubtitleEl.textContent = 'INCURSÃO EM ANDAMENTO';
+          this.menuDesc.textContent =
+            'Incursão pausada. Volte ao combate para saquear e extrair vivo até a zona verde.';
+          this.menuPrimaryLabelEl.textContent = 'CONTINUAR';
+          this.menuPrimarySubEl.textContent = snap.levelName.toUpperCase();
+          this.menuRestartBtn.textContent = 'Abortar p/ Base';
+          this.menuRestartBtn.hidden = false;
+        } else if (snap.isTutorial) {
           this.menuStatusSubtitleEl.textContent = 'TUTORIAL PAUSADO';
           this.menuDesc.textContent =
             'Tutorial pausado. Pressione ESC ou clique em Continuar para retornar ao treino.';
           this.menuPrimaryLabelEl.textContent = 'CONTINUAR';
           this.menuPrimarySubEl.textContent = 'TUTORIAL ATIVO';
           this.menuRestartBtn.textContent = 'Reiniciar Tutorial';
+          this.menuRestartBtn.hidden = false;
         } else {
           this.menuStatusSubtitleEl.textContent = `PAUSADO · ${snap.sectorCode.toUpperCase()}`;
           this.menuDesc.textContent =
@@ -1283,9 +1587,9 @@ export class GameUiController {
           this.menuPrimaryLabelEl.textContent = 'CONTINUAR';
           this.menuPrimarySubEl.textContent = snap.sectorCode.toUpperCase();
           this.menuRestartBtn.textContent = 'Reiniciar setor';
+          this.menuRestartBtn.hidden = false;
         }
         this.menuNewCampaignBtn.hidden = true;
-        this.menuRestartBtn.hidden = false;
         this.campaignStartBtn.textContent = 'Continuar';
         this.arsenalModeMetaEl.textContent = 'Trocar em Combate';
         this.arsenalLeadEl.textContent =
@@ -1363,9 +1667,16 @@ export class GameUiController {
       this.grenadesText.textContent = `Granadas: ${snap.grenades}`;
       this.stanceText.textContent = snap.crouching ? 'Agachado' : 'Em pé';
       this.stanceText.classList.toggle('is-crouching', snap.crouching);
-      this.hudBackpackBtn.textContent = `Mochila [Tab]: ${snap.backpackItems.length}/${snap.backpackMaxSlots}`;
+      this.hudBackpackBtn.textContent = isTouch
+        ? `Mochila: ${snap.backpackItems.length}/${snap.backpackMaxSlots}`
+        : `Mochila [Tab]: ${snap.backpackItems.length}/${snap.backpackMaxSlots}`;
       this.hudBackpackBtn.classList.toggle('is-active', Boolean(snap.backpackOpen));
-      this.touchBackpackBtn.textContent = `Moch. ${snap.backpackItems.length}/${snap.backpackMaxSlots}`;
+      const bpLabelEl = document.getElementById('btn-touch-backpack-label');
+      if (bpLabelEl) {
+        bpLabelEl.textContent = `Mochila ${snap.backpackItems.length}/${snap.backpackMaxSlots}`;
+      } else {
+        this.touchBackpackBtn.textContent = `Moch. ${snap.backpackItems.length}/${snap.backpackMaxSlots}`;
+      }
       this.touchBackpackBtn.classList.toggle('is-active', Boolean(snap.backpackOpen));
       this.touchCrouchBtn.classList.toggle('is-active', snap.crouching);
       this.touchGrenadeBtn.textContent = `Gran. ${snap.grenades}`;
@@ -1376,13 +1687,18 @@ export class GameUiController {
         this.syncBackpackOverlay(snap);
       }
 
-      const baseInfo = snap.isTutorial
-        ? snap.tutorialStep === 4
-          ? 'Etapa 4/4 · Zona de extração'
-          : `Etapa ${Math.min(4, snap.tutorialStep ?? 1)}/4 · Alvos: ${snap.enemiesRemaining} / ${snap.enemiesTotal}`
-        : snap.boss
-          ? `${snap.boss.name.toUpperCase()} ATIVO`
-          : `Infectados: ${snap.enemiesRemaining} / ${snap.enemiesTotal}`;
+      const baseInfo =
+        snap.gameMode === 'base'
+          ? 'Abrigo Seguro · Livre de infectados'
+          : snap.gameMode === 'base_raid'
+            ? `Incursão · Infectados na área: ${snap.enemiesRemaining}`
+            : snap.isTutorial
+              ? snap.tutorialStep === 4
+                ? 'Etapa 4/4 · Zona de extração'
+                : `Etapa ${Math.min(4, snap.tutorialStep ?? 1)}/4 · Alvos: ${snap.enemiesRemaining} / ${snap.enemiesTotal}`
+              : snap.boss
+                ? `${snap.boss.name.toUpperCase()} ATIVO`
+                : `Infectados: ${snap.enemiesRemaining} / ${snap.enemiesTotal}`;
       const statusTags: string[] = [];
       if (snap.stealthed) statusTags.push('Furtivo');
       if (snap.staminaBoost) statusTags.push('Vigor+');
@@ -1393,7 +1709,7 @@ export class GameUiController {
       this.infoText.textContent =
         statusTags.length > 0 ? `${baseInfo} · ${statusTags.join(' · ')}` : baseInfo;
 
-      if (snap.interactionPrompt) {
+      if (snap.interactionPrompt && !isUiBlockingModal) {
         this.promptEl.textContent = snap.interactionPrompt;
         this.promptEl.hidden = false;
       } else {
@@ -1404,7 +1720,15 @@ export class GameUiController {
       const objDone = snap.objectivesCompleted ?? 0;
       const isHoldout = snap.holdoutRemaining !== undefined;
       this.objEl.classList.toggle('is-holdout', isHoldout);
-      if (snap.isTutorial) {
+      if (snap.gameMode === 'base') {
+        this.objEl.textContent =
+          'Base Segura · Use [F] no Cofre, Bancada, Enfermaria e Portão Norte';
+      } else if (snap.gameMode === 'base_raid') {
+        this.objEl.textContent =
+          snap.extractionProgress > 0
+            ? 'Extraindo espólio para a Base… aguarde na zona verde'
+            : 'Incursão · Saqueie caixas douradas e extraia na Zona Verde (SE)';
+      } else if (snap.isTutorial) {
         if (snap.tutorialStep === 1) {
           this.objEl.textContent = 'Tutorial (1/4): Pule a cerca com [Espaço]';
         } else if (snap.tutorialStep === 2) {
@@ -1446,6 +1770,7 @@ export class GameUiController {
     }
 
     if (isEnd) {
+      this.lastBaseSnap = snap;
       const won = snap.state === 'VICTORY';
       const st = snap.stats;
       const mins = Math.floor(snap.elapsedSeconds / 60);
@@ -1489,28 +1814,55 @@ export class GameUiController {
         }
       }
 
-      if (snap.isTutorial && won) {
-        this.endTitle.textContent = 'Tutorial Concluído!';
-        this.endTitle.dataset.outcome = 'win';
-        this.endCallout.textContent = 'TREINO BÁSICO COMPLETO';
+      if (snap.gameMode === 'base_raid' && snap.raidDebrief) {
+        const rd = snap.raidDebrief;
+        this.endRaidSummaryEl.hidden = false;
+        this.endRaidSummaryEl.classList.toggle('is-kia', !rd.extracted);
+        this.endRaidCreditsEl.textContent = rd.extracted ? `+K$ ${rd.creditsEarned}` : '+K$ 0';
+        this.endRaidLootEl.textContent = rd.extracted
+          ? `${rd.itemsSecuredCount} ${rd.itemsSecuredCount === 1 ? 'item na mochila' : 'itens na mochila'}`
+          : `${rd.itemsLostCount} ${rd.itemsLostCount === 1 ? 'perdido' : 'perdidos'}`;
+        this.endRaidScrapEl.textContent = rd.extracted ? `+${rd.scrapGained}` : '0';
+        this.endRaidSafetyEl.textContent = rd.extracted
+          ? 'Descarregue no Cofre'
+          : 'Cofre 100% Protegido';
+
+        this.endTitle.textContent = rd.extracted
+          ? 'Extração Concluída — Retorno à Base!'
+          : 'Baixa em Incursão (KIA)';
+        this.endTitle.dataset.outcome = rd.extracted ? 'win' : 'lose';
+        this.endCallout.textContent = rd.extracted ? 'EXTRAÇÃO CONFIRMADA' : 'LOADOUT PERDIDO EM CAMPO';
         this.endRank.textContent = rank;
         this.endRank.dataset.rank = rank;
-        this.endReplayBtn.textContent = 'Repetir Tutorial';
-        this.endDesc.textContent = `Você pulou a cerca, usou granada [G] e eliminou o alvo atirando em ${timeStr}.`;
+        this.endReplayBtn.textContent = 'Voltar para a Base Segura';
+        this.endDesc.textContent = rd.extracted
+          ? `Você extraiu de ${rd.zoneName} em ${timeStr} com ${rd.kills} abates. Volte à Base e descarregue os itens da mochila no Cofre.`
+          : `Você caiu em ${rd.zoneName} após ${timeStr}. A mochila e o equipamento levados foram perdidos, mas seu Cofre e K$ seguem protegidos.`;
       } else {
-        this.endTitle.textContent = won ? 'Campanha Concluída — Porto Liberado!' : 'Você caiu em combate';
-        this.endTitle.dataset.outcome = won ? 'win' : 'lose';
-        this.endCallout.textContent = callout;
-        this.endRank.textContent = rank;
-        this.endRank.dataset.rank = rank;
-        this.endReplayBtn.textContent = snap.isTutorial
-          ? 'Repetir Tutorial'
-          : won
-            ? 'Nova Campanha (Setor 01)'
-            : `Tentar novamente (${snap.sectorCode})`;
-        this.endDesc.textContent = won
-          ? `Setores concluídos com ${Math.ceil(snap.hp)} HP restantes em ${timeStr}.`
-          : `${snap.kills} de ${snap.enemiesTotal} infectados abatidos no ${snap.sectorCode} (${timeStr}).`;
+        this.endRaidSummaryEl.hidden = true;
+        if (snap.isTutorial && won) {
+          this.endTitle.textContent = 'Tutorial Concluído!';
+          this.endTitle.dataset.outcome = 'win';
+          this.endCallout.textContent = 'TREINO BÁSICO COMPLETO';
+          this.endRank.textContent = rank;
+          this.endRank.dataset.rank = rank;
+          this.endReplayBtn.textContent = 'Repetir Tutorial';
+          this.endDesc.textContent = `Você pulou a cerca, usou granada [G] e eliminou o alvo atirando em ${timeStr}.`;
+        } else {
+          this.endTitle.textContent = won ? 'Campanha Concluída — Porto Liberado!' : 'Você caiu em combate';
+          this.endTitle.dataset.outcome = won ? 'win' : 'lose';
+          this.endCallout.textContent = callout;
+          this.endRank.textContent = rank;
+          this.endRank.dataset.rank = rank;
+          this.endReplayBtn.textContent = snap.isTutorial
+            ? 'Repetir Tutorial'
+            : won
+              ? 'Nova Campanha (Setor 01)'
+              : `Tentar novamente (${snap.sectorCode})`;
+          this.endDesc.textContent = won
+            ? `Setores concluídos com ${Math.ceil(snap.hp)} HP restantes em ${timeStr}.`
+            : `${snap.kills} de ${snap.enemiesTotal} infectados abatidos no ${snap.sectorCode} (${timeStr}).`;
+        }
       }
 
       const bossKills =
@@ -1788,5 +2140,360 @@ export class GameUiController {
 
     this.backpackDiscardRowEl.hidden = false;
     this.backpackDiscardAllBtn.hidden = selected.quantity <= 1;
+  }
+
+  private setBaseStashMobileTab(tab: 'stash' | 'loadout'): void {
+    this.baseStashMobileTab = tab;
+    this.tabBaseStashBtn?.classList.toggle('is-active', tab === 'stash');
+    this.tabBaseLoadoutBtn?.classList.toggle('is-active', tab === 'loadout');
+    this.baseStashOverlayEl.classList.toggle('tab-base-loadout', tab === 'loadout');
+    this.baseStashOverlayEl.classList.toggle('tab-base-stash', tab === 'stash');
+  }
+
+  private syncBaseStashModal(snap: HudSnapshot): void {
+    this.lastBaseSnap = snap;
+    const base = snap.baseMode;
+    if (!base) return;
+
+    this.baseStashCreditsEl.textContent = `K$ ${base.credits}`;
+    this.baseStashCapacityEl.textContent = `${base.stashItems.length} / ${base.stashMaxSlots} SLOTS`;
+    this.baseBagCapacityEl.textContent = `${snap.backpackItems.length} / ${snap.backpackMaxSlots} SLOTS`;
+    this.baseUnloadAllBtn.disabled = snap.backpackItems.length === 0;
+    this.baseDerivedSummaryEl.textContent = `HP ${snap.derivedStats.maxHp} · Res ${snap.derivedStats.damageReductionPct}% · Vel ${snap.derivedStats.moveSpeedPct}%`;
+
+    // Clamp active selection bounds
+    if (this.baseSelection.type === 'stash') {
+      if (base.stashItems.length === 0) {
+        if (snap.backpackItems.length > 0) {
+          this.baseSelection = { type: 'bag', index: 0 };
+        }
+      } else if (this.baseSelection.index >= base.stashItems.length) {
+        this.baseSelection = { type: 'stash', index: base.stashItems.length - 1 };
+      }
+    } else if (this.baseSelection.type === 'bag') {
+      if (snap.backpackItems.length > 0 && this.baseSelection.index >= snap.backpackItems.length) {
+        this.baseSelection = { type: 'bag', index: snap.backpackItems.length - 1 };
+      } else if (snap.backpackItems.length === 0 && base.stashItems.length > 0) {
+        this.baseSelection = { type: 'stash', index: 0 };
+      }
+    }
+
+    // Weapon pills
+    const weaponSig = `${snap.weaponId}|${snap.weapons.map((w) => `${w.id}:${w.ammoInMag}`).join(',')}`;
+    const stashSelIdx = this.baseSelection.type === 'stash' ? this.baseSelection.index : -1;
+    const bagSelIdx = this.baseSelection.type === 'bag' ? this.baseSelection.index : -1;
+    const eqSelSlot = this.baseSelection.type === 'equip' ? this.baseSelection.slot : '';
+
+    const stashSig = `${stashSelIdx}|${base.stashMaxSlots}|${base.stashItems
+      .map((it) => `${it.id}:${it.quantity}`)
+      .join(',')}`;
+
+    if (stashSig !== this.lastBaseStashSig) {
+      this.lastBaseStashSig = stashSig;
+      this.baseStashEmptyEl.hidden = base.stashItems.length > 0;
+      this.baseStashGridEl.innerHTML = '';
+
+      for (const item of base.stashItems) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('role', 'listitem');
+        const isSel = stashSelIdx === item.index;
+        btn.className = `backpack-slot is-filled${isSel ? ' is-selected' : ''}`;
+        btn.style.setProperty('--item-accent', item.accentColor);
+
+        const media = document.createElement('div');
+        media.className = 'backpack-slot__media';
+        const img = document.createElement('img');
+        img.className = 'backpack-slot__img';
+        img.src = getItemImageUrl(item.id);
+        img.alt = item.name;
+        img.referrerPolicy = 'no-referrer';
+        const qtyEl = document.createElement('span');
+        qtyEl.className = 'backpack-slot__qty tabular';
+        qtyEl.textContent = `${item.quantity}/${item.maxStack}`;
+        media.append(img, qtyEl);
+
+        const textWrap = document.createElement('div');
+        textWrap.className = 'backpack-slot__text';
+        const nameEl = document.createElement('span');
+        nameEl.className = 'backpack-slot__name';
+        nameEl.textContent = item.name;
+        const subEl = document.createElement('span');
+        subEl.className = 'backpack-slot__sub';
+        subEl.textContent = item.equipSlot
+          ? item.bonusLabel || item.categoryLabel
+          : item.categoryLabel;
+        textWrap.append(nameEl, subEl);
+
+        btn.append(media, textWrap);
+        btn.addEventListener('click', () => {
+          this.baseSelection = { type: 'stash', index: item.index };
+          this.syncBaseStashModal(snap);
+        });
+        this.baseStashGridEl.appendChild(btn);
+      }
+    }
+
+    const loadoutSig = `${weaponSig}|${bagSelIdx}|${eqSelSlot}|${snap.equippedGear
+      .map((g) => `${g.slot}:${g.id ?? ''}`)
+      .join(',')}|${snap.backpackItems.map((it) => `${it.id}:${it.quantity}`).join(',')}`;
+
+    if (loadoutSig !== this.lastBaseLoadoutSig) {
+      this.lastBaseLoadoutSig = loadoutSig;
+
+      // Weapon pills
+      this.baseWeaponPillsEl.innerHTML = '';
+      WEAPON_ORDER.forEach((id, idx) => {
+        const w = WEAPONS[id];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `base-weapon-pill${snap.weaponId === id ? ' is-active' : ''}`;
+        btn.setAttribute('aria-checked', String(snap.weaponId === id));
+        btn.innerHTML = `<span class="weapon-slot-key">[${idx + 1}]</span><span>${w.shortName}</span>`;
+        btn.addEventListener('click', () => this.onSelectBaseWeapon(id));
+        this.baseWeaponPillsEl.appendChild(btn);
+      });
+
+      // Equipped gear slots
+      for (const eq of snap.equippedGear) {
+        const btn = this.baseEquipSlotButtons.get(eq.slot);
+        if (!btn) continue;
+        const isSelected = eqSelSlot === eq.slot;
+        btn.classList.toggle('is-equipped', Boolean(eq.id));
+        btn.classList.toggle('is-selected', isSelected);
+        if (eq.accentColor) {
+          btn.style.setProperty('--equip-accent', eq.accentColor);
+        } else {
+          btn.style.removeProperty('--equip-accent');
+        }
+        btn.innerHTML = '';
+        if (eq.id) {
+          const thumbWrap = document.createElement('span');
+          thumbWrap.className = 'equip-slot__thumb-wrap';
+          const img = document.createElement('img');
+          img.className = 'equip-slot__img';
+          img.src = getItemImageUrl(eq.id);
+          img.alt = eq.name;
+          img.referrerPolicy = 'no-referrer';
+          thumbWrap.appendChild(img);
+
+          const textWrap = document.createElement('span');
+          textWrap.className = 'equip-slot__info';
+          const slotEl = document.createElement('span');
+          slotEl.className = 'equip-slot__label';
+          slotEl.textContent = eq.slotLabel;
+          const nameEl = document.createElement('strong');
+          nameEl.className = 'equip-slot__name';
+          nameEl.textContent = eq.name;
+          const bonusEl = document.createElement('span');
+          bonusEl.className = 'equip-slot__bonus';
+          bonusEl.textContent = eq.bonusLabel;
+          textWrap.append(slotEl, nameEl, bonusEl);
+          btn.append(thumbWrap, textWrap);
+        } else {
+          const slotEl = document.createElement('span');
+          slotEl.className = 'equip-slot__label';
+          slotEl.textContent = eq.slotLabel;
+          const emptyEl = document.createElement('span');
+          emptyEl.className = 'equip-slot__empty';
+          emptyEl.textContent = eq.bonusLabel;
+          btn.append(slotEl, emptyEl);
+        }
+      }
+
+      // Run backpack grid
+      this.baseBagGridEl.innerHTML = '';
+      for (let i = 0; i < snap.backpackMaxSlots; i++) {
+        const item = snap.backpackItems[i];
+        const slotEl = document.createElement('button');
+        slotEl.type = 'button';
+        slotEl.setAttribute('role', 'listitem');
+        if (item) {
+          const isSel = bagSelIdx === i;
+          slotEl.className = `backpack-slot is-filled${isSel ? ' is-selected' : ''}`;
+          slotEl.style.setProperty('--item-accent', item.accentColor);
+
+          const media = document.createElement('div');
+          media.className = 'backpack-slot__media';
+          const img = document.createElement('img');
+          img.className = 'backpack-slot__img';
+          img.src = getItemImageUrl(item.id);
+          img.alt = item.name;
+          img.referrerPolicy = 'no-referrer';
+          const qtyEl = document.createElement('span');
+          qtyEl.className = 'backpack-slot__qty tabular';
+          qtyEl.textContent = `${item.quantity}/${item.maxStack}`;
+          media.append(img, qtyEl);
+
+          const textWrap = document.createElement('div');
+          textWrap.className = 'backpack-slot__text';
+          const nameEl = document.createElement('span');
+          nameEl.className = 'backpack-slot__name';
+          nameEl.textContent = item.name;
+          const subEl = document.createElement('span');
+          subEl.className = 'backpack-slot__sub';
+          subEl.textContent = item.equipSlot ? item.bonusLabel || item.categoryLabel : item.categoryLabel;
+          textWrap.append(nameEl, subEl);
+          slotEl.append(media, textWrap);
+          slotEl.addEventListener('click', () => {
+            this.baseSelection = { type: 'bag', index: i };
+            this.syncBaseStashModal(snap);
+          });
+        } else {
+          slotEl.className = 'backpack-slot is-empty';
+          slotEl.disabled = true;
+          slotEl.innerHTML = `<span class="backpack-slot__empty-slot">0${i + 1}</span><span class="backpack-slot__empty-label">Vazio</span>`;
+        }
+        this.baseBagGridEl.appendChild(slotEl);
+      }
+    }
+
+    // Inspector panel
+    if (this.baseSelection.type === 'equip') {
+      const targetSlot = this.baseSelection.slot;
+      const eq = snap.equippedGear.find((g) => g.slot === targetSlot);
+      if (!eq || !eq.id) {
+        this.baseInspectorEmptyEl.hidden = false;
+        this.baseInspectorEmptyEl.textContent = `Slot ${eq?.slotLabel ?? ''} vazio. Selecione um equipamento no Cofre para vestir antes de sair.`;
+        this.baseInspectorDetailEl.hidden = true;
+        return;
+      }
+      const def = getItemDef(eq.id);
+      this.baseInspectorEmptyEl.hidden = true;
+      this.baseInspectorDetailEl.hidden = false;
+      this.baseDetailImgEl.src = getItemImageUrl(def.id);
+      this.baseDetailImgEl.alt = def.name;
+      this.baseDetailCatEl.textContent = def.categoryLabel;
+      this.baseDetailCatEl.style.color = def.accentColor;
+      this.baseDetailQtyEl.textContent = 'Equipado';
+      this.baseDetailNameEl.textContent = def.name;
+      this.baseDetailEffectEl.textContent = formatEquipmentBonusLabel(def);
+      this.baseDetailEffectEl.hidden = false;
+      this.baseDetailDescEl.textContent = def.description;
+      this.baseInspectorPrimaryBtn.hidden = false;
+      this.baseInspectorPrimaryBtn.disabled = false;
+      this.baseInspectorPrimaryBtn.textContent = 'Guardar no Cofre';
+      this.baseInspectorSecondaryBtn.hidden = true;
+      return;
+    }
+
+    if (this.baseSelection.type === 'bag') {
+      const item = snap.backpackItems[this.baseSelection.index];
+      if (!item) {
+        this.baseInspectorEmptyEl.hidden = false;
+        this.baseInspectorEmptyEl.textContent =
+          'Clique em um item do Cofre para mover para a Mochila ou equipar direto, ou selecione um item do seu Loadout para guardar no Cofre.';
+        this.baseInspectorDetailEl.hidden = true;
+        return;
+      }
+      this.baseInspectorEmptyEl.hidden = true;
+      this.baseInspectorDetailEl.hidden = false;
+      this.baseDetailImgEl.src = getItemImageUrl(item.id);
+      this.baseDetailImgEl.alt = item.name;
+      this.baseDetailCatEl.textContent = item.categoryLabel;
+      this.baseDetailCatEl.style.color = item.accentColor;
+      this.baseDetailQtyEl.textContent = `${item.quantity} / ${item.maxStack}`;
+      this.baseDetailNameEl.textContent = item.name;
+      this.baseDetailEffectEl.textContent = item.effectLabel ?? '';
+      this.baseDetailEffectEl.hidden = !item.effectLabel;
+      this.baseDetailDescEl.textContent = item.description;
+      this.baseInspectorPrimaryBtn.hidden = false;
+      this.baseInspectorPrimaryBtn.disabled = false;
+      if (item.quantity > 1) {
+        this.baseInspectorPrimaryBtn.textContent = 'Guardar 1 no Cofre';
+        this.baseInspectorSecondaryBtn.hidden = false;
+        this.baseInspectorSecondaryBtn.disabled = false;
+        this.baseInspectorSecondaryBtn.textContent = `Guardar Pilha (${item.quantity})`;
+      } else {
+        this.baseInspectorPrimaryBtn.textContent = 'Guardar no Cofre';
+        this.baseInspectorSecondaryBtn.hidden = true;
+      }
+      return;
+    }
+
+    const stashItem = base.stashItems[this.baseSelection.index];
+    if (!stashItem) {
+      this.baseInspectorEmptyEl.hidden = false;
+      this.baseInspectorEmptyEl.textContent =
+        'Cofre vazio. Selecione um item da sua Mochila de Saída ou saqueie novas incursões.';
+      this.baseInspectorDetailEl.hidden = true;
+      return;
+    }
+
+    this.baseInspectorEmptyEl.hidden = true;
+    this.baseInspectorDetailEl.hidden = false;
+    this.baseDetailImgEl.src = getItemImageUrl(stashItem.id);
+    this.baseDetailImgEl.alt = stashItem.name;
+    this.baseDetailCatEl.textContent = stashItem.categoryLabel;
+    this.baseDetailCatEl.style.color = stashItem.accentColor;
+    this.baseDetailQtyEl.textContent = `${stashItem.quantity} / ${stashItem.maxStack}`;
+    this.baseDetailNameEl.textContent = stashItem.name;
+    this.baseDetailEffectEl.textContent = stashItem.effectLabel ?? stashItem.bonusLabel ?? '';
+    this.baseDetailEffectEl.hidden = !(stashItem.effectLabel || stashItem.bonusLabel);
+    this.baseDetailDescEl.textContent = stashItem.description;
+    this.baseInspectorPrimaryBtn.hidden = false;
+    this.baseInspectorPrimaryBtn.disabled = false;
+    this.baseInspectorPrimaryBtn.textContent = 'Mover para Mochila';
+    if (stashItem.equipSlot) {
+      this.baseInspectorSecondaryBtn.hidden = false;
+      this.baseInspectorSecondaryBtn.disabled = false;
+      this.baseInspectorSecondaryBtn.textContent = 'Equipar no Operador';
+    } else {
+      this.baseInspectorSecondaryBtn.hidden = true;
+    }
+  }
+
+  private syncBaseDeployModal(snap: HudSnapshot): void {
+    this.lastBaseSnap = snap;
+    const base = snap.baseMode;
+    if (!base) return;
+
+    this.baseDeployCreditsEl.textContent = `K$ ${base.credits}`;
+    const equippedCount = snap.equippedGear.filter((g) => Boolean(g.id)).length;
+    this.baseDeployWeaponEl.textContent = snap.weaponName;
+    this.baseDeployGearEl.textContent = `${equippedCount} / 4 peças`;
+    this.baseDeployBagEl.textContent = `${snap.backpackItems.length} / ${snap.backpackMaxSlots} slots`;
+
+    const sig = `${this.selectedRaidZoneId}|${base.credits}|${snap.weaponId}`;
+    if (sig === this.lastBaseDeploySig) return;
+    this.lastBaseDeploySig = sig;
+
+    this.baseDeployZonesEl.innerHTML = '';
+    for (const zone of RAID_ZONES) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const isSelected = zone.id === this.selectedRaidZoneId;
+      btn.className = `base-zone-card is-risk-${zone.risk}${isSelected ? ' is-selected' : ''}${
+        zone.unlocked ? '' : ' is-locked'
+      }`;
+      btn.setAttribute('aria-checked', String(isSelected));
+      btn.innerHTML = `
+        <div class="base-zone-card__head">
+          <span class="base-zone-card__code">${zone.code}</span>
+          <span class="base-zone-card__badge">${zone.riskLabel}</span>
+        </div>
+        <strong class="base-zone-card__name">${zone.name}</strong>
+        <p class="base-zone-card__threat">${zone.unlocked ? zone.threatSummary : zone.unlockHint ?? 'Bloqueado'}</p>
+      `;
+      btn.addEventListener('click', () => {
+        this.selectedRaidZoneId = zone.id;
+        this.lastBaseDeploySig = '';
+        this.syncBaseDeployModal(snap);
+      });
+      this.baseDeployZonesEl.appendChild(btn);
+    }
+
+    const activeZone = getRaidZoneById(this.selectedRaidZoneId);
+    this.baseDeployZoneCodeEl.textContent = activeZone.code;
+    this.baseDeployZoneNameEl.textContent = activeZone.name;
+    this.baseDeployZoneDescEl.textContent = activeZone.description;
+    this.baseDeployThreatEl.textContent = activeZone.threatSummary;
+    this.baseDeployLootTagsEl.innerHTML = activeZone.lootHighlights
+      .map((tag) => `<span class="base-deploy-loot-tag">${tag}</span>`)
+      .join('');
+    this.baseDeployLaunchBtn.disabled = !activeZone.unlocked;
+    this.baseDeployLaunchBtn.textContent = activeZone.unlocked
+      ? 'Iniciar Incursão ›'
+      : 'Disponível na Camada 4';
   }
 }

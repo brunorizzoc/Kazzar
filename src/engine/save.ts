@@ -1,7 +1,13 @@
 import { BALANCE_CONFIG } from '../data/balance';
+import {
+  BASE_MODE_BALANCE,
+  BASE_MODE_SAVE_VERSION,
+  createDefaultBaseModeSave,
+} from '../data/baseConfig';
 import { getItemDef, isValidBackpackItemId } from '../data/items';
 import { LEVELS } from '../data/levels';
 import { WEAPON_ORDER, WEAPONS } from '../data/weapons';
+import type { BaseModeSaveData } from '../types/baseMode';
 import type { EquipmentSlot } from '../types/inventory';
 import {
   CAMPAIGN_SAVE_VERSION,
@@ -151,6 +157,142 @@ function sanitizeCarryover(raw: unknown, validLevelIds: Set<string>): SavedCarry
   };
 }
 
+function sanitizeBaseWeapons(raw: unknown): WeaponInstance[] {
+  const rawWeapons = Array.isArray(raw) ? raw : [];
+  const parsedByDef = new Map<WeaponId, WeaponInstance>();
+  for (const w of rawWeapons) {
+    if (!w || typeof w !== 'object') continue;
+    const wObj = w as Record<string, unknown>;
+    if (!isValidWeaponId(wObj.defId)) continue;
+    const def = WEAPONS[wObj.defId];
+    const ammoInMag =
+      typeof wObj.ammoInMag === 'number' && Number.isFinite(wObj.ammoInMag)
+        ? Math.max(0, Math.min(def.magSize, Math.floor(wObj.ammoInMag)))
+        : def.magSize;
+    const maxReserve = Math.max(def.defaultReserve * 4, 300);
+    const reserveAmmo =
+      typeof wObj.reserveAmmo === 'number' && Number.isFinite(wObj.reserveAmmo)
+        ? Math.max(0, Math.min(maxReserve, Math.floor(wObj.reserveAmmo)))
+        : def.defaultReserve;
+    parsedByDef.set(def.id, {
+      defId: def.id,
+      ammoInMag,
+      reserveAmmo,
+    });
+  }
+  return WEAPON_ORDER.map((id) => {
+    const existing = parsedByDef.get(id);
+    if (existing) return existing;
+    const def = WEAPONS[id];
+    return {
+      defId: def.id,
+      ammoInMag: def.magSize,
+      reserveAmmo: def.defaultReserve,
+    };
+  });
+}
+
+function sanitizeBaseModeSave(
+  raw: unknown,
+  legacyStash: SavedBackpackItem[],
+): BaseModeSaveData {
+  const defaults = createDefaultBaseModeSave();
+  if (!raw || typeof raw !== 'object') {
+    if (legacyStash.length > 0) {
+      const merged = [...defaults.stash];
+      for (const item of legacyStash) {
+        if (merged.length >= defaults.stashMaxSlots) break;
+        const existing = merged.find((m) => m.id === item.id && getItemDef(m.id).maxStack > 1);
+        if (existing) {
+          existing.quantity = Math.min(getItemDef(existing.id).maxStack, existing.quantity + item.quantity);
+        } else {
+          merged.push({ ...item });
+        }
+      }
+      defaults.stash = merged;
+    }
+    return defaults;
+  }
+
+  const obj = raw as Record<string, unknown>;
+  const stashMaxSlots =
+    typeof obj.stashMaxSlots === 'number' && Number.isFinite(obj.stashMaxSlots)
+      ? Math.max(
+          BASE_MODE_BALANCE.stashDefaultSlots,
+          Math.min(BASE_MODE_BALANCE.stashMaxSlots, Math.floor(obj.stashMaxSlots)),
+        )
+      : BASE_MODE_BALANCE.stashDefaultSlots;
+
+  const credits =
+    typeof obj.credits === 'number' && Number.isFinite(obj.credits)
+      ? Math.max(0, Math.min(9999999, Math.floor(obj.credits)))
+      : defaults.credits;
+
+  const stash = Array.isArray(obj.stash)
+    ? sanitizeBackpackItems(obj.stash, stashMaxSlots)
+    : defaults.stash;
+
+  const rawLoadout =
+    obj.loadout && typeof obj.loadout === 'object'
+      ? (obj.loadout as Record<string, unknown>)
+      : {};
+
+  const selectedWeapon: WeaponId = isValidWeaponId(rawLoadout.selectedWeapon)
+    ? rawLoadout.selectedWeapon
+    : defaults.loadout.selectedWeapon;
+
+  const grenades =
+    typeof rawLoadout.grenades === 'number' && Number.isFinite(rawLoadout.grenades)
+      ? Math.max(0, Math.min(9, Math.floor(rawLoadout.grenades)))
+      : defaults.loadout.grenades;
+
+  const hp =
+    typeof rawLoadout.hp === 'number' && Number.isFinite(rawLoadout.hp)
+      ? Math.max(1, Math.min(200, Math.round(rawLoadout.hp)))
+      : 100;
+
+  const backpackItems = Array.isArray(rawLoadout.backpackItems)
+    ? sanitizeBackpackItems(rawLoadout.backpackItems, BASE_MODE_BALANCE.raidBackpackSlots)
+    : defaults.loadout.backpackItems;
+
+  const rawMetrics =
+    obj.metrics && typeof obj.metrics === 'object'
+      ? (obj.metrics as Record<string, unknown>)
+      : {};
+
+  const nonNegInt = (v: unknown, fallback = 0) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : fallback;
+
+  const updatedAt =
+    typeof obj.updatedAt === 'string' && !Number.isNaN(Date.parse(obj.updatedAt))
+      ? obj.updatedAt
+      : new Date().toISOString();
+
+  return {
+    version: BASE_MODE_SAVE_VERSION,
+    updatedAt,
+    credits,
+    stashMaxSlots,
+    stash,
+    loadout: {
+      selectedWeapon,
+      weapons: sanitizeBaseWeapons(rawLoadout.weapons),
+      equipment: sanitizeEquipment(rawLoadout.equipment),
+      backpackItems,
+      grenades,
+      hp,
+    },
+    metrics: {
+      runsStarted: nonNegInt(rawMetrics.runsStarted),
+      runsExtracted: nonNegInt(rawMetrics.runsExtracted),
+      runsFailed: nonNegInt(rawMetrics.runsFailed),
+      totalScrapExtracted: nonNegInt(rawMetrics.totalScrapExtracted),
+      totalItemsExtracted: nonNegInt(rawMetrics.totalItemsExtracted),
+      totalKillsInRaids: nonNegInt(rawMetrics.totalKillsInRaids),
+    },
+  };
+}
+
 export function createDefaultCampaignSave(): CampaignSaveData {
   const firstId = getFirstLevelId();
   return {
@@ -162,6 +304,7 @@ export function createDefaultCampaignSave(): CampaignSaveData {
     tutorialCompleted: false,
     carryover: null,
     stash: [],
+    baseMode: createDefaultBaseModeSave(),
     settings: loadSettings(),
   };
 }
@@ -235,6 +378,7 @@ export function sanitizeCampaignSave(raw: unknown): CampaignSaveData {
     tutorialCompleted: Boolean(obj.tutorialCompleted),
     carryover: sanitizeCarryover(obj.carryover, validLevelIds),
     stash,
+    baseMode: sanitizeBaseModeSave(obj.baseMode, stash),
     settings: obj.settings !== undefined ? sanitizeSettings(obj.settings) : loadSettings(),
   };
 }
@@ -283,7 +427,8 @@ export function importCampaignSaveJson(jsonText: string): CampaignSaveData {
   if (
     typeof obj.currentLevelId !== 'string' &&
     !Array.isArray(obj.unlockedLevelIds) &&
-    !Array.isArray(obj.completedLevelIds)
+    !Array.isArray(obj.completedLevelIds) &&
+    !obj.baseMode
   ) {
     throw new Error('JSON não contém dados válidos de campanha do Kazzar.');
   }
