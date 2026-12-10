@@ -92,7 +92,7 @@ import {
 import { loadSettings, saveSettings } from './settings';
 import { getGroundWorldZ, getTerrainHeight, getWalkableSupportOffsetZ } from './terrain';
 import { buildWorld } from './world';
-import { requestAppFullscreen } from './fullscreen';
+import { exitAppFullscreen, requestAppFullscreen } from './fullscreen';
 
 export class KazzarGame {
   private renderer: IsometricRenderer;
@@ -298,9 +298,13 @@ export class KazzarGame {
     this.renderer.destroy();
   }
 
-  public skipIntro(): void {
+  public skipIntro(fullscreen = false): void {
     if (this.state !== 'INTRO') return;
-    requestAppFullscreen();
+    if (fullscreen) {
+      requestAppFullscreen();
+    } else {
+      exitAppFullscreen();
+    }
     this.audio.unlock();
     this.audio.play('ui');
     this.enterMenu();
@@ -643,6 +647,7 @@ export class KazzarGame {
     this.sniperScoped = false;
     this.baseModal = 'upgrade';
     this.activeUpgradeStation = {
+      id: station.id,
       label: station.label,
       moduleIds: [...station.upgradeModules],
       serviceModal: station.serviceModal,
@@ -1653,6 +1658,15 @@ export class KazzarGame {
     this.updateSettings({ muted });
   }
 
+  public toggleMenuMusic(): boolean {
+    this.audio.unlock();
+    return this.audio.toggleMenuMusic();
+  }
+
+  public isMenuMusicEnabled(): boolean {
+    return this.audio.isMenuMusicEnabled();
+  }
+
   public updateSettings(partial: Partial<GameSettings>): void {
     let next: GameSettings = { ...this.settings, ...partial };
     if (partial.quality !== undefined && partial.quality !== this.settings.quality) {
@@ -2545,12 +2559,14 @@ export class KazzarGame {
     });
     if (collected) return;
 
-    // 1a. Base Segura interactive workstations (Cofre, Arsenal, Enfermaria, Portão de Incursão)
+    // 1a. Base stations open their own service; the terminal opens the upgrade overview.
     if (this.level.isBaseHub && this.world.baseStations?.length) {
       for (const st of this.world.baseStations) {
         if (Math.hypot(p.x - st.x, p.y - st.y) < st.r) {
-          if (st.kind === 'stash') {
+          if (st.kind === 'upgrade_terminal') {
             this.openBaseUpgradeStation(st);
+          } else if (st.kind === 'stash') {
+            this.openBaseModal('stash');
           } else if (st.kind === 'arsenal') {
             for (const w of this.player.inventory.weapons) {
               const d = WEAPONS[w.defId];
@@ -2562,12 +2578,11 @@ export class KazzarGame {
             this.syncLiveLoadoutToBaseMode();
             this.audio.play('pick');
             this.onNotify?.('Bancada: munição reabastecida.');
-            this.openBaseUpgradeStation(st);
+            this.openBaseModal('workshop');
           } else if (st.kind === 'infirmary') {
             this.healAtBaseInfirmary();
-            this.openBaseUpgradeStation(st);
           } else if (st.kind === 'raid_gate') {
-            this.openBaseUpgradeStation(st);
+            this.openBaseModal('deploy');
           }
           return;
         }
@@ -2731,9 +2746,6 @@ export class KazzarGame {
       this.cameraY = 520 + ease * 740 + Math.cos(timeSec * 0.34) * 32;
       this.targetCameraAngle = -0.52 + ease * 0.52;
       this.targetZoom = 0.8 + ease * 0.25;
-      if (this.introElapsed >= 6.2) {
-        this.enterMenu();
-      }
     } else if (this.state === 'MENU') {
       this.cameraX = this.level.spawn.x + 160 + Math.sin(timeSec * 0.12) * 150 + shiftOffX;
       this.cameraY = this.level.spawn.y + 130 + Math.cos(timeSec * 0.1) * 120 + shiftOffY;
@@ -2784,7 +2796,11 @@ export class KazzarGame {
     this.audio.updateAmbience({
       weather: this.world.weather,
       paused: uiPaused,
-      silent: this.state === 'TRANSITION' || (this.state === 'VICTORY' && this.suppressEndScreen),
+      silent:
+        this.state === 'INTRO' ||
+        this.state === 'MENU' ||
+        this.state === 'TRANSITION' ||
+        (this.state === 'VICTORY' && this.suppressEndScreen),
       nearFireMeters,
       unseenEnemyMeters,
     });
@@ -5334,6 +5350,9 @@ export class KazzarGame {
   }
 
   private emitSnapshot(): void {
+    this.audio.setMenuMusic(
+      this.state === 'INTRO' ? 'intro' : this.state === 'MENU' ? 'menu' : null,
+    );
     const { instance: weaponInst, def: weaponDef } = this.getActiveWeapon();
     const medkits =
       this.player.inventory.items.find((it) => it.kind === 'medkit')?.quantity ?? 0;

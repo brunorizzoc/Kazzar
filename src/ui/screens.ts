@@ -6,9 +6,11 @@ import menuCardContinueImg from '../assets/images/menu_card_continue_17968494622
 import menuCardSettingsImg from '../assets/images/menu_card_settings_1796849463279.jpg';
 import menuCardTutorialImg from '../assets/images/menu_card_tutorial_1796849463526.jpg';
 import type { CampaignLoreScreen } from '../data/campaignLore';
+import { getCampaignStageImageUrl } from '../data/campaignVisuals';
 import { formatEquipmentBonusLabel, getItemDef } from '../data/items';
 import { getItemImageUrl, SURVIVOR_PAPERDOLL_IMAGE } from '../data/itemVisuals';
 import { LEVELS } from '../data/levels';
+import { getWeaponImageUrl } from '../data/weaponVisuals';
 import { WEAPON_ORDER, WEAPONS } from '../data/weapons';
 import { WeaponShowcaseRenderer } from '../engine/weaponPreview';
 import { OperatorShowcaseRenderer } from '../engine/characterPreview';
@@ -19,6 +21,9 @@ import {
   toggleAppFullscreen,
 } from '../engine/fullscreen';
 import {
+  BASE_STATIONS,
+  RAID_MAP_POSITIONS,
+  RAID_ROUTE_LINKS,
   getWorkshopDiscountRatio,
 } from '../data/baseConfig';
 import type { CampaignProgressSnapshot, HudSnapshot } from '../types/game';
@@ -30,7 +35,8 @@ import type { WeaponId } from '../types/weapons';
 type MenuView = 'main' | 'base' | 'arsenal' | 'campaign' | 'settings';
 
 export interface UiHandlers {
-  onSkipIntro: () => void;
+  onSkipIntro: (fullscreen: boolean) => void;
+  onToggleMenuMusic: () => boolean;
   onPrimaryMenuAction: () => void;
   onStartTutorial: () => void;
   onStartNewCampaign: () => void;
@@ -310,6 +316,7 @@ export class GameUiController {
   private lastBaseStashSig = '';
   private lastBaseLoadoutSig = '';
   private lastBaseSnap: HudSnapshot | null = null;
+  private menuMusicToggleBtns: HTMLButtonElement[] = [];
 
   private baseWorkshopOverlayEl: HTMLElement;
   private baseWorkshopCreditsEl: HTMLElement;
@@ -325,9 +332,12 @@ export class GameUiController {
   private baseUpgradeTitleEl: HTMLElement;
   private baseUpgradeCreditsEl: HTMLElement;
   private baseUpgradeScrapEl: HTMLElement;
+  private baseUpgradeStationsListEl: HTMLElement;
   private baseUpgradeModulesListEl: HTMLElement;
   private baseUpgradeServiceBtn: HTMLButtonElement;
   private lastBaseUpgradeStationSig = '';
+  private selectedBaseUpgradeStationId: string | null = null;
+  private baseUpgradeOriginStationId: string | null = null;
 
   private baseDeployOverlayEl: HTMLElement;
   private baseDeployCreditsEl: HTMLElement;
@@ -335,6 +345,7 @@ export class GameUiController {
   private baseDeployZoneCodeEl: HTMLElement;
   private baseDeployZoneNameEl: HTMLElement;
   private baseDeployZoneDescEl: HTMLElement;
+  private baseDeployUnlockEl: HTMLElement;
   private baseDeployThreatEl: HTMLElement;
   private baseDeployWeaponEl: HTMLElement;
   private baseDeployGearEl: HTMLElement;
@@ -783,15 +794,25 @@ export class GameUiController {
     this.baseUpgradeTitleEl = this.requireEl('base-upgrade-title');
     this.baseUpgradeCreditsEl = this.requireEl('base-upgrade-credits');
     this.baseUpgradeScrapEl = this.requireEl('base-upgrade-scrap');
+    this.baseUpgradeStationsListEl = this.requireEl('base-upgrade-stations-list');
     this.baseUpgradeModulesListEl = this.requireEl('base-upgrade-modules-list');
     this.baseUpgradeServiceBtn = this.requireEl('btn-base-upgrade-service') as HTMLButtonElement;
     this.requireEl('btn-base-upgrade-close').addEventListener('click', () => handlers.onCloseBaseModal());
+    this.baseUpgradeStationsListEl.addEventListener('click', (event) => {
+      if (!(event.target instanceof Element)) return;
+      const button = event.target.closest<HTMLButtonElement>('[data-base-station-id]');
+      const stationId = button?.dataset.baseStationId;
+      if (!stationId) return;
+      this.selectedBaseUpgradeStationId = stationId;
+      this.lastBaseUpgradeStationSig = '';
+      if (this.lastBaseSnap) this.syncBaseUpgradeStationModal(this.lastBaseSnap);
+    });
     this.baseUpgradeOverlayEl.addEventListener('click', (e) => {
       if (e.target === this.baseUpgradeOverlayEl) handlers.onCloseBaseModal();
     });
     this.baseUpgradeServiceBtn.addEventListener('click', () => {
-      const serviceModal = this.lastBaseSnap?.baseMode?.upgradeStation?.serviceModal;
-      if (serviceModal) this.onOpenBaseModal(serviceModal);
+      const station = BASE_STATIONS.find((item) => item.id === this.selectedBaseUpgradeStationId);
+      if (station?.serviceModal) this.onOpenBaseModal(station.serviceModal);
     });
 
     this.baseDeployOverlayEl = this.requireEl('base-deploy-overlay');
@@ -800,6 +821,7 @@ export class GameUiController {
     this.baseDeployZoneCodeEl = this.requireEl('base-deploy-zone-code');
     this.baseDeployZoneNameEl = this.requireEl('base-deploy-zone-name');
     this.baseDeployZoneDescEl = this.requireEl('base-deploy-zone-desc');
+    this.baseDeployUnlockEl = this.requireEl('base-deploy-unlock');
     this.baseDeployThreatEl = this.requireEl('base-deploy-threat');
     this.baseDeployWeaponEl = this.requireEl('base-deploy-weapon');
     this.baseDeployGearEl = this.requireEl('base-deploy-gear');
@@ -823,16 +845,26 @@ export class GameUiController {
     this.endRaidScrapEl = this.requireEl('end-raid-scrap');
     this.endRaidSafetyEl = this.requireEl('end-raid-safety');
 
-    const skipBtn = this.requireEl('btn-skip-intro');
-    skipBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      requestAppFullscreen();
-      handlers.onSkipIntro();
-    });
-    this.introEl.addEventListener('click', () => {
-      requestAppFullscreen();
-      handlers.onSkipIntro();
-    });
+    const bindIntroChoice = (buttonId: string, fullscreen: boolean) => {
+      const button = this.requireEl(buttonId) as HTMLButtonElement;
+      button.addEventListener('keydown', (event) => {
+        if (event.key === ' ' || event.key === 'Enter') {
+          event.stopPropagation();
+        }
+      });
+      button.addEventListener('click', () => handlers.onSkipIntro(fullscreen));
+    };
+    bindIntroChoice('btn-intro-window', false);
+    bindIntroChoice('btn-intro-fullscreen', true);
+    this.menuMusicToggleBtns = [
+      this.requireEl('btn-intro-music-toggle') as HTMLButtonElement,
+      this.requireEl('btn-menu-music-toggle') as HTMLButtonElement,
+    ];
+    for (const button of this.menuMusicToggleBtns) {
+      button.addEventListener('click', () => {
+        this.setMenuMusicEnabled(handlers.onToggleMenuMusic());
+      });
+    }
 
     const fsBtn = this.requireEl('btn-fullscreen-toggle');
     fsBtn.addEventListener('click', () => {
@@ -859,14 +891,6 @@ export class GameUiController {
       }
     };
     setupFullscreenShortcuts(updateFsUi);
-
-    // If player didn't click during intro and intro ended naturally on timer,
-    // the first interaction on the menu after the intro immediately requests fullscreen
-    const onMenuInitialClick = () => {
-      requestAppFullscreen();
-      this.leftMenuEl.removeEventListener('click', onMenuInitialClick);
-    };
-    this.leftMenuEl.addEventListener('click', onMenuInitialClick);
 
     this.menuPrimaryBtn.addEventListener('click', () => handlers.onPrimaryMenuAction());
     this.menuTutorialBtn.addEventListener('click', () => handlers.onStartTutorial());
@@ -1034,11 +1058,17 @@ export class GameUiController {
     if (this.toastTimer) {
       window.clearTimeout(this.toastTimer);
     }
+    this.toastEl.classList.remove('is-leaving');
     this.toastEl.textContent = msg;
     this.toastEl.hidden = false;
     this.toastTimer = window.setTimeout(() => {
-      this.toastEl.hidden = true;
-    }, 2800);
+      this.toastEl.classList.add('is-leaving');
+      this.toastTimer = window.setTimeout(() => {
+        this.toastEl.hidden = true;
+        this.toastEl.classList.remove('is-leaving');
+        this.toastTimer = 0;
+      }, 180);
+    }, 2620);
   }
 
   public showLore(
@@ -1318,6 +1348,15 @@ export class GameUiController {
         .filter(Boolean)
         .join(' ');
 
+      const artwork = document.createElement('img');
+      artwork.className = 'campaign-stage-art';
+      artwork.src = getCampaignStageImageUrl(lvl.stageIndex);
+      artwork.alt = `Ilustração de ambientação: ${lvl.name}`;
+      artwork.loading = 'lazy';
+
+      const content = document.createElement('div');
+      content.className = 'campaign-stage-content';
+
       const head = document.createElement('div');
       head.className = 'campaign-stage-head';
 
@@ -1367,7 +1406,8 @@ export class GameUiController {
         cta.textContent = 'Ir direto para esta fase →';
       }
 
-      card.append(head, title, desc, cta);
+      content.append(head, title, desc, cta);
+      card.append(artwork, content);
       if (isUnlocked) {
         card.addEventListener('click', () => this.onSelectStage(lvl.id));
       }
@@ -1553,6 +1593,16 @@ export class GameUiController {
     }
   }
 
+  public setMenuMusicEnabled(enabled: boolean): void {
+    const action = enabled ? 'Desligar música' : 'Ligar música';
+    for (const button of this.menuMusicToggleBtns) {
+      button.textContent = action;
+      button.title = action;
+      button.setAttribute('aria-label', action);
+      button.setAttribute('aria-pressed', String(enabled));
+    }
+  }
+
   public update(snap: HudSnapshot): void {
     const isIntro = snap.state === 'INTRO';
     const isMenuOrPaused = snap.state === 'MENU' || snap.state === 'PAUSED';
@@ -1612,6 +1662,10 @@ export class GameUiController {
       this.syncBaseDeployModal(snap);
     } else if (isBaseUpgradeOpen) {
       this.syncBaseUpgradeStationModal(snap);
+    } else {
+      this.baseUpgradeOriginStationId = null;
+      this.selectedBaseUpgradeStationId = null;
+      this.lastBaseUpgradeStationSig = '';
     }
 
     this.hudEl.hidden = !isPlaying;
@@ -1770,8 +1824,11 @@ export class GameUiController {
     if (isPlaying) {
       const hpPct = Math.max(0, Math.min(100, (snap.hp / snap.maxHp) * 100));
       const staPct = Math.max(0, Math.min(100, (snap.stamina / snap.maxStamina) * 100));
+      const criticalHealth = snap.hp > 0 && snap.hp <= 25;
       this.hpBar.style.width = `${hpPct}%`;
+      this.hpBar.classList.toggle('is-critical', criticalHealth);
       this.hpText.textContent = `${Math.ceil(snap.hp)} / ${snap.maxHp}`;
+      this.hpText.classList.toggle('is-critical', criticalHealth);
       this.staBar.style.width = `${staPct}%`;
       this.weaponText.textContent = snap.weaponName;
       this.ammoText.textContent = snap.swapping
@@ -2409,6 +2466,11 @@ export class GameUiController {
         const card = document.createElement('div');
         card.className = 'base-weapon-stash-card';
         card.setAttribute('role', 'listitem');
+        const image = document.createElement('img');
+        image.className = 'base-weapon-card__image';
+        image.src = getWeaponImageUrl(weapon.defId);
+        image.alt = `Imagem da ${weapon.name}`;
+        image.loading = 'lazy';
         const head = document.createElement('div');
         head.className = 'base-weapon-card__head';
         const name = document.createElement('strong');
@@ -2470,7 +2532,7 @@ export class GameUiController {
           protectedLabel.textContent = 'K-9 assegurada';
           economyActions.appendChild(protectedLabel);
         }
-        card.append(head, actions, economyActions);
+        card.append(image, head, actions, economyActions);
         this.baseWeaponStashGridEl.appendChild(card);
       });
     }
@@ -2490,6 +2552,14 @@ export class GameUiController {
         const card = document.createElement('div');
         card.className = `base-loadout-weapon-card${snap.weapons[index]?.active ? ' is-active' : ''}`;
         card.setAttribute('role', 'listitem');
+        if (weapon) {
+          const image = document.createElement('img');
+          image.className = 'base-weapon-card__image';
+          image.src = getWeaponImageUrl(weapon.defId);
+          image.alt = `Imagem da ${weapon.name}`;
+          image.loading = 'lazy';
+          card.appendChild(image);
+        }
         const head = document.createElement('div');
         head.className = 'base-weapon-card__head';
         const name = document.createElement('strong');
@@ -2895,24 +2965,84 @@ export class GameUiController {
   private syncBaseUpgradeStationModal(snap: HudSnapshot): void {
     this.lastBaseSnap = snap;
     const base = snap.baseMode;
-    const station = base?.upgradeStation;
-    if (!base || !station) return;
+    const sourceStation = base?.upgradeStation;
+    if (!base || !sourceStation) return;
 
+    if (this.baseUpgradeOriginStationId !== sourceStation.id) {
+      this.baseUpgradeOriginStationId = sourceStation.id;
+      this.selectedBaseUpgradeStationId = sourceStation.id;
+      this.lastBaseUpgradeStationSig = '';
+    }
+
+    const station =
+      BASE_STATIONS.find((item) => item.id === this.selectedBaseUpgradeStationId) ??
+      BASE_STATIONS.find((item) => item.id === sourceStation.id);
+    if (!station) return;
     this.baseUpgradeTitleEl.textContent = station.label;
     this.baseUpgradeCreditsEl.textContent = `K$ ${base.credits}`;
     this.baseUpgradeScrapEl.textContent = `Sucata ${base.scrapTotal}`;
     this.baseUpgradeServiceBtn.hidden = !station.serviceModal;
     this.baseUpgradeServiceBtn.textContent = station.serviceLabel ?? '';
 
-    const stationModules = base.modules.filter((mod) => station.moduleIds.includes(mod.id));
-    const sig = `${station.label}|${station.moduleIds.join(',')}|${base.credits}|${base.scrapTotal}|${stationModules
+    const stationModules = station.kind === 'upgrade_terminal'
+      ? base.modules
+      : base.modules.filter((mod) => station.upgradeModules.includes(mod.id));
+    const sig = `${station.id}|${base.credits}|${base.scrapTotal}|${base.modules
       .map((mod) => `${mod.id}:${mod.level}:${mod.canAfford ? 1 : 0}`)
       .join(',')}`;
     if (sig === this.lastBaseUpgradeStationSig) return;
     this.lastBaseUpgradeStationSig = sig;
+    this.renderBaseUpgradeStations(base, station.id);
     this.baseUpgradeModulesListEl.replaceChildren(
       ...stationModules.map((mod) => this.createBaseModuleUpgradeCard(mod)),
     );
+  }
+
+  private renderBaseUpgradeStations(base: NonNullable<HudSnapshot['baseMode']>, selectedId: string): void {
+    const buttons = BASE_STATIONS.map((station) => {
+      const modules = station.kind === 'upgrade_terminal'
+        ? base.modules
+        : station.upgradeModules
+          .map((moduleId) => base.modules.find((module) => module.id === moduleId))
+          .filter((module): module is BaseModuleUiView => Boolean(module));
+      const levels = modules.map((module) => module.level);
+      const maxLevel = Math.max(1, ...modules.map((module) => module.maxLevel));
+      const highestLevel = Math.max(1, ...levels);
+      const lowestLevel = levels.length > 0 ? Math.min(...levels) : 1;
+      const levelLabel = station.kind === 'upgrade_terminal'
+        ? `${modules.length} módulos · Nv. ${lowestLevel}–${highestLevel}`
+        : levels.length > 1
+          ? `Níveis ${levels.join(' · ')}/${maxLevel}`
+          : `Nível ${highestLevel}/${maxLevel}`;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'base-upgrade-station-btn';
+      button.dataset.baseStationId = station.id;
+      button.setAttribute('aria-pressed', String(station.id === selectedId));
+      button.setAttribute('aria-label', `${station.label}, ${levelLabel}`);
+
+      const name = document.createElement('span');
+      name.className = 'base-upgrade-station-btn__name';
+      name.textContent = station.label;
+
+      const level = document.createElement('span');
+      level.className = 'base-upgrade-station-btn__levels';
+      level.textContent = levelLabel;
+
+      const pips = document.createElement('span');
+      pips.className = 'base-upgrade-station-btn__pips';
+      pips.setAttribute('aria-hidden', 'true');
+      for (let i = 0; i < maxLevel; i++) {
+        const pip = document.createElement('span');
+        const filledLevel = station.kind === 'upgrade_terminal' ? lowestLevel : highestLevel;
+        pip.className = `base-upgrade-station-btn__pip${i < filledLevel ? ' is-filled' : ''}`;
+        pips.appendChild(pip);
+      }
+
+      button.append(name, level, pips);
+      return button;
+    });
+    this.baseUpgradeStationsListEl.replaceChildren(...buttons);
   }
 
   private syncBaseDeployModal(snap: HudSnapshot): void {
@@ -2936,37 +3066,7 @@ export class GameUiController {
     if (sig === this.lastBaseDeploySig) return;
     this.lastBaseDeploySig = sig;
 
-    this.baseDeployZonesEl.innerHTML = '';
-    base.raidZones.forEach((zone, index) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.dataset.node = String(index + 1).padStart(2, '0');
-      btn.setAttribute('role', 'radio');
-      const isSelected = zone.id === this.selectedRaidZoneId;
-      btn.className = `base-zone-card is-risk-${zone.risk}${isSelected ? ' is-selected' : ''}${
-        zone.unlocked ? '' : ' is-locked'
-      }`;
-      btn.setAttribute('aria-checked', String(isSelected));
-      btn.innerHTML = `
-        <div class="base-zone-card__head">
-          <span class="base-zone-card__code">${zone.code}</span>
-          <span class="base-zone-card__badge">${zone.riskLabel}</span>
-        </div>
-        <strong class="base-zone-card__name">${zone.name}</strong>
-        <p class="base-zone-card__threat">${zone.threatSummary}</p>
-        ${
-          zone.unlocked
-            ? ''
-            : `<p class="base-zone-card__unlock">${zone.unlockHint ?? 'Zona bloqueada'}</p>`
-        }
-      `;
-      btn.addEventListener('click', () => {
-        this.selectedRaidZoneId = zone.id;
-        this.lastBaseDeploySig = '';
-        this.syncBaseDeployModal(snap);
-      });
-      this.baseDeployZonesEl.appendChild(btn);
-    });
+    this.renderBaseDeployMap(base.raidZones);
 
     const activeZone =
       base.raidZones.find((zone) => zone.id === this.selectedRaidZoneId) ??
@@ -2974,6 +3074,8 @@ export class GameUiController {
     this.baseDeployZoneCodeEl.textContent = activeZone.code;
     this.baseDeployZoneNameEl.textContent = activeZone.name;
     this.baseDeployZoneDescEl.textContent = activeZone.description;
+    this.baseDeployUnlockEl.hidden = activeZone.unlocked;
+    this.baseDeployUnlockEl.textContent = activeZone.unlockHint ?? '';
     this.baseDeployThreatEl.textContent = activeZone.threatSummary;
     this.baseDeployLootTagsEl.innerHTML = activeZone.lootHighlights
       .map((tag) => `<span class="base-deploy-loot-tag">${tag}</span>`)
@@ -2984,5 +3086,82 @@ export class GameUiController {
       : base.loadoutWeapons.length === 0
         ? 'Equipe uma arma no Cofre'
         : 'Iniciar Incursão ›';
+  }
+
+  private renderBaseDeployMap(zones: NonNullable<HudSnapshot['baseMode']>['raidZones']): void {
+    const svgNamespace = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNamespace, 'svg');
+    svg.setAttribute('viewBox', '0 0 100 100');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('class', 'base-deploy-map__routes');
+    svg.setAttribute('aria-hidden', 'true');
+
+    const zoneById = new Map(zones.map((zone) => [zone.id, zone]));
+    for (const route of RAID_ROUTE_LINKS) {
+      const from = RAID_MAP_POSITIONS[route.from];
+      const to = RAID_MAP_POSITIONS[route.to];
+      const fromZone = zoneById.get(route.from);
+      const toZone = zoneById.get(route.to);
+      if (!fromZone || !toZone) continue;
+
+      const midX = (from.x + to.x) / 2;
+      const midY = (from.y + to.y) / 2 + route.bend;
+      const path = document.createElementNS(svgNamespace, 'path');
+      const routeState = !fromZone.unlocked
+        ? 'is-locked'
+        : toZone.unlocked
+          ? 'is-open'
+          : 'is-next';
+      path.setAttribute('d', `M ${from.x} ${from.y} Q ${midX} ${midY} ${to.x} ${to.y}`);
+      path.setAttribute(
+        'class',
+        `base-deploy-map__route ${routeState}${
+          route.from === this.selectedRaidZoneId || route.to === this.selectedRaidZoneId
+            ? ' is-selected'
+            : ''
+        }`,
+      );
+      svg.appendChild(path);
+    }
+
+    const nodes = zones.map((zone) => {
+      const position = RAID_MAP_POSITIONS[zone.id];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.raidZoneId = zone.id;
+      const isSelected = zone.id === this.selectedRaidZoneId;
+      btn.className = `base-deploy-map__node is-risk-${zone.risk}${
+        isSelected ? ' is-selected' : ''
+      }${zone.unlocked ? ' is-unlocked' : ' is-locked'}`;
+      btn.style.left = `${position.x}%`;
+      btn.style.top = `${position.y}%`;
+      btn.setAttribute('aria-pressed', String(isSelected));
+      btn.setAttribute(
+        'aria-label',
+        `${zone.name}, ${zone.riskLabel}, ${zone.unlocked ? 'acesso liberado' : zone.unlockHint ?? 'bloqueada'}`,
+      );
+
+      const sector = document.createElement('span');
+      sector.className = 'base-deploy-map__sector';
+      sector.textContent = zone.code;
+
+      const name = document.createElement('strong');
+      name.className = 'base-deploy-map__name';
+      name.textContent = zone.name;
+
+      const status = document.createElement('span');
+      status.className = 'base-deploy-map__status';
+      status.textContent = zone.unlocked ? zone.riskLabel : 'BLOQUEADA';
+
+      btn.append(sector, name, status);
+      btn.addEventListener('click', () => {
+        this.selectedRaidZoneId = zone.id;
+        this.lastBaseDeploySig = '';
+        if (this.lastBaseSnap) this.syncBaseDeployModal(this.lastBaseSnap);
+      });
+      return btn;
+    });
+
+    this.baseDeployZonesEl.replaceChildren(svg, ...nodes);
   }
 }

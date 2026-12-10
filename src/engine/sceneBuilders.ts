@@ -141,6 +141,7 @@ export interface BaseStationRig {
   ringMat: THREE.MeshStandardMaterial;
   beaconMat: THREE.MeshStandardMaterial;
   upgradePips: THREE.Mesh[];
+  upgradeTierProps: THREE.Group[];
   spinMesh?: THREE.Object3D;
 }
 
@@ -3481,7 +3482,9 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
           ? 0xf57c2c
           : st.kind === 'infirmary'
             ? 0x38d86b
-            : 0x52e09b;
+            : st.kind === 'upgrade_terminal'
+              ? 0xe0bb4e
+              : 0x52e09b;
     const ringGeo = track(new THREE.RingGeometry(Math.max(0.85, st.r * S * 0.72), st.r * S, 32));
     ringGeo.rotateX(-Math.PI / 2);
     const ringMat = track(
@@ -3551,6 +3554,40 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       crossGroup.add(crossH, crossV);
       sg.add(crossGroup);
       spinMesh = crossGroup;
+    } else if (st.kind === 'upgrade_terminal') {
+      const consoleBody = new THREE.Mesh(
+        track(new THREE.BoxGeometry(1.35, 0.82, 0.9)),
+        objDarkSteelMat,
+      );
+      consoleBody.position.y = 0.42;
+      consoleBody.castShadow = true;
+      consoleBody.receiveShadow = true;
+      sg.add(consoleBody);
+
+      const consoleTop = new THREE.Mesh(
+        track(new THREE.BoxGeometry(1.48, 0.1, 1.02)),
+        objCabinetMat,
+      );
+      consoleTop.position.y = 0.86;
+      consoleTop.castShadow = true;
+      sg.add(consoleTop);
+
+      const displayFrame = new THREE.Mesh(
+        track(new THREE.BoxGeometry(0.9, 0.62, 0.14)),
+        objDarkSteelMat,
+      );
+      displayFrame.position.set(0, 1.22, -0.12);
+      displayFrame.rotation.x = -0.12;
+      displayFrame.castShadow = true;
+      sg.add(displayFrame);
+
+      const display = new THREE.Mesh(
+        track(new THREE.BoxGeometry(0.7, 0.42, 0.035)),
+        beaconMat,
+      );
+      display.position.set(0, 1.22, -0.035);
+      display.rotation.x = -0.12;
+      sg.add(display);
     } else {
       // 'raid_gate'
       const pylonGeo = track(new THREE.BoxGeometry(0.45, 2.9, 0.45));
@@ -3569,9 +3606,68 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       spinMesh = beacon;
     }
 
+    const addBox = (
+      parent: THREE.Object3D,
+      width: number,
+      height: number,
+      depth: number,
+      material: THREE.Material,
+      x: number,
+      y: number,
+      z: number,
+    ) => {
+      const mesh = new THREE.Mesh(track(new THREE.BoxGeometry(width, height, depth)), material);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      parent.add(mesh);
+      return mesh;
+    };
+    const upgradeTierProps: THREE.Group[] = [];
+    for (let tier = 2; tier <= 5; tier++) {
+      if (st.kind === 'upgrade_terminal') continue;
+      const tierGroup = new THREE.Group();
+      const slot = tier - 2;
+      if (st.kind === 'stash') {
+        const x = slot % 2 === 0 ? -1.1 : 1.1;
+        const z = slot < 2 ? 0.62 : -0.62;
+        addBox(tierGroup, 0.42, 0.55, 0.42, objDarkSteelMat, x, 0.28, z);
+        addBox(tierGroup, 0.3, 0.07, 0.05, beaconMat, x, 0.34, z + 0.24);
+      } else if (st.kind === 'arsenal') {
+        const x = slot % 2 === 0 ? -1.18 : 1.18;
+        const z = slot < 2 ? 0.55 : -0.55;
+        addBox(tierGroup, 0.42, 0.38, 0.34, objCabinetMat, x, 0.2, z);
+        addBox(tierGroup, 0.3, 0.06, 0.04, beaconMat, x, 0.24, z + 0.19);
+      } else if (st.kind === 'infirmary') {
+        const x = slot % 2 === 0 ? -1.0 : 1.0;
+        const z = slot < 2 ? 0.55 : -0.55;
+        addBox(tierGroup, 0.38, 0.48, 0.3, objCabinetMat, x, 0.24, z);
+        addBox(tierGroup, 0.08, 0.24, 0.05, beaconMat, x, 0.3, z + 0.18);
+        addBox(tierGroup, 0.2, 0.08, 0.05, beaconMat, x, 0.3, z + 0.18);
+      } else {
+        const side = slot % 2 === 0 ? -1 : 1;
+        const row = Math.floor(slot / 2);
+        const x = side * 2.45;
+        const y = 0.52 + row * 0.58;
+        addBox(tierGroup, 0.34, 0.38, 0.4, objDarkSteelMat, x, y, 0);
+        addBox(tierGroup, 0.22, 0.08, 0.05, beaconMat, x, y, 0.23);
+      }
+      tierGroup.visible = false;
+      sg.add(tierGroup);
+      upgradeTierProps.push(tierGroup);
+    }
+
     const pipGeo = track(new THREE.BoxGeometry(0.1, 0.1, 0.1));
     const pipsY =
-      st.kind === 'raid_gate' ? 3.28 : st.kind === 'infirmary' ? 1.82 : st.kind === 'stash' ? 1.98 : 2.2;
+      st.kind === 'raid_gate'
+        ? 3.28
+        : st.kind === 'upgrade_terminal'
+          ? 1.75
+          : st.kind === 'infirmary'
+            ? 1.82
+            : st.kind === 'stash'
+              ? 1.98
+              : 2.2;
     const upgradePips: THREE.Mesh[] = [];
     for (let i = 0; i < 5; i++) {
       const pip = new THREE.Mesh(pipGeo, beaconMat);
@@ -3588,6 +3684,7 @@ normal = normalize(normal + vWaterTangentX * totalSlope.x + vWaterTangentZ * tot
       ringMat,
       beaconMat,
       upgradePips,
+      upgradeTierProps,
       spinMesh,
     });
   }
@@ -3633,11 +3730,17 @@ export function syncBaseStationRigs(
     const dist = Math.hypot(playerX - st.x, playerY - st.y);
     const inRange = dist < st.r + 12;
     const pulse = 0.5 + 0.5 * Math.sin(timeSec * (inRange ? 6.5 : 3.2));
-    rig.ringMat.emissiveIntensity = inRange ? 1.55 + pulse * 0.9 : 0.7 + pulse * 0.45;
-    rig.beaconMat.emissiveIntensity = inRange ? 2.2 + pulse * 1.1 : 1.15 + pulse * 0.6;
     const upgradeLevel = Math.max(1, Math.min(5, st.upgradeLevel ?? 1));
+    const levelGlow = (upgradeLevel - 1) * 0.12;
+    rig.ringMat.emissiveIntensity =
+      (inRange ? 1.55 + pulse * 0.9 : 0.7 + pulse * 0.45) + levelGlow;
+    rig.beaconMat.emissiveIntensity =
+      (inRange ? 2.2 + pulse * 1.1 : 1.15 + pulse * 0.6) + levelGlow * 1.5;
     for (let i = 0; i < rig.upgradePips.length; i++) {
       rig.upgradePips[i].visible = i < upgradeLevel;
+    }
+    for (let i = 0; i < rig.upgradeTierProps.length; i++) {
+      rig.upgradeTierProps[i].visible = i < upgradeLevel - 1;
     }
     if (rig.spinMesh) {
       if (st.kind === 'stash' || st.kind === 'infirmary') {

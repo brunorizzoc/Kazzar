@@ -71,6 +71,16 @@ export interface AudioDiagnostics {
 }
 
 const UNITS_PER_METER = 20;
+const MENU_MUSIC_STORAGE_KEY = 'kazzar.menu-music-enabled';
+
+function loadMenuMusicEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    return window.localStorage.getItem(MENU_MUSIC_STORAGE_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
 
 const FAMILY_DISTANCE: Record<SpatialFamily, { refM: number; rolloff: number; maxM: number; minGain: number }> = {
   boss: { refM: 30, rolloff: 0.45, maxM: 120, minGain: 0.28 },
@@ -101,6 +111,19 @@ export class AudioEngine {
   private ambienceGainRain: GainNode | null = null;
   private ambienceGainFire: GainNode | null = null;
   private ambienceSources: AudioBufferSourceNode[] = [];
+
+  private menuMusicScene: 'intro' | 'menu' | null = null;
+  private activeMenuMusicScene: 'intro' | 'menu' | null = null;
+  private menuMusicEnabled = loadMenuMusicEnabled();
+  private menuMusicGain: GainNode | null = null;
+  private menuMusicFilter: BiquadFilterNode | null = null;
+  private menuMusicLead: OscillatorNode | null = null;
+  private menuMusicLeadGain: GainNode | null = null;
+  private menuMusicNodes: AudioNode[] = [];
+  private menuMusicOscillators: OscillatorNode[] = [];
+  private menuMusicSequenceTimer: number | null = null;
+  private menuMusicStopTimer: number | null = null;
+  private menuMusicStep = 0;
 
   // Ranked hit/kill confirmation channel
   private lastConfirmRank = 0;
@@ -170,6 +193,7 @@ export class AudioEngine {
     this.unlocked = true;
 
     this.startAmbienceBeds(ac, chain, bank);
+    this.syncMenuMusic();
 
     if (ac.state === 'suspended') {
       void ac.resume().catch(() => {
@@ -229,6 +253,162 @@ export class AudioEngine {
     startLoop(bank.ambience.rainA, rainGain, 0);
     startLoop(bank.ambience.rainB, rainGain, 2.9);
     startLoop(bank.ambience.fire, fireGain, 0.5);
+  }
+
+  public setMenuMusic(scene: 'intro' | 'menu' | null): void {
+    if (this.menuMusicScene === scene) return;
+    this.menuMusicScene = scene;
+    this.syncMenuMusic();
+  }
+
+  public isMenuMusicEnabled(): boolean {
+    return this.menuMusicEnabled;
+  }
+
+  public toggleMenuMusic(): boolean {
+    this.menuMusicEnabled = !this.menuMusicEnabled;
+    try {
+      window.localStorage.setItem(MENU_MUSIC_STORAGE_KEY, String(this.menuMusicEnabled));
+    } catch {
+      // Keep the choice for this session when storage is unavailable.
+    }
+    this.syncMenuMusic();
+    return this.menuMusicEnabled;
+  }
+
+  private syncMenuMusic(): void {
+    if (!this.ctx || !this.chain) return;
+
+    if (this.menuMusicStopTimer !== null) {
+      window.clearTimeout(this.menuMusicStopTimer);
+      this.menuMusicStopTimer = null;
+    }
+
+    if (!this.menuMusicScene || !this.menuMusicEnabled) {
+      if (!this.menuMusicGain) return;
+      if (this.menuMusicSequenceTimer !== null) {
+        window.clearTimeout(this.menuMusicSequenceTimer);
+        this.menuMusicSequenceTimer = null;
+      }
+      this.activeMenuMusicScene = null;
+      const now = this.ctx.currentTime;
+      this.menuMusicGain.gain.cancelScheduledValues(now);
+      this.menuMusicGain.gain.setTargetAtTime(0, now, 0.28);
+      this.menuMusicStopTimer = window.setTimeout(() => {
+        this.menuMusicStopTimer = null;
+        if (!this.menuMusicScene) this.stopMenuMusicNodes();
+      }, 1400);
+      return;
+    }
+
+    if (!this.menuMusicGain) this.createMenuMusicNodes();
+    if (!this.menuMusicGain) return;
+
+    const sceneChanged = this.activeMenuMusicScene !== this.menuMusicScene;
+    this.activeMenuMusicScene = this.menuMusicScene;
+    const now = this.ctx.currentTime;
+    this.menuMusicGain.gain.cancelScheduledValues(now);
+    this.menuMusicGain.gain.setTargetAtTime(0.28, now, 0.8);
+    this.menuMusicFilter?.frequency.setTargetAtTime(
+      this.menuMusicScene === 'intro' ? 650 : 820,
+      now,
+      1.2,
+    );
+
+    if (sceneChanged) {
+      if (this.menuMusicSequenceTimer !== null) {
+        window.clearTimeout(this.menuMusicSequenceTimer);
+      }
+      this.scheduleMenuMusicNote();
+    }
+  }
+
+  private createMenuMusicNodes(): void {
+    const ctx = this.ctx;
+    const chain = this.chain;
+    if (!ctx || !chain) return;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 650;
+    filter.Q.value = 0.55;
+
+    const output = ctx.createGain();
+    output.gain.value = 0;
+    filter.connect(output);
+    output.connect(chain.input('ambience'));
+    this.menuMusicFilter = filter;
+    this.menuMusicGain = output;
+    this.menuMusicNodes.push(filter, output);
+
+    const addTone = (frequency: number, level: number) => {
+      const oscillator = ctx.createOscillator();
+      const gain = ctx.createGain();
+      oscillator.type = 'sine';
+      oscillator.frequency.value = frequency;
+      gain.gain.value = level;
+      oscillator.connect(gain);
+      gain.connect(filter);
+      oscillator.start();
+      this.menuMusicOscillators.push(oscillator);
+      this.menuMusicNodes.push(oscillator, gain);
+      return { oscillator, gain };
+    };
+
+    addTone(55, 0.1);
+    addTone(110, 0.18);
+    addTone(130.81, 0.12);
+    addTone(164.81, 0.09);
+    const lead = addTone(220, 0.0001);
+    this.menuMusicLead = lead.oscillator;
+    this.menuMusicLeadGain = lead.gain;
+  }
+
+  private scheduleMenuMusicNote(): void {
+    if (!this.ctx || !this.menuMusicLead || !this.menuMusicLeadGain || !this.menuMusicScene) return;
+
+    const notes = [220, 196, 174.61, 164.81, 196, 220];
+    const now = this.ctx.currentTime;
+    this.menuMusicLead.frequency.cancelScheduledValues(now);
+    this.menuMusicLead.frequency.setValueAtTime(notes[this.menuMusicStep % notes.length], now);
+    this.menuMusicLeadGain.gain.cancelScheduledValues(now);
+    this.menuMusicLeadGain.gain.setValueAtTime(0.0001, now);
+    this.menuMusicLeadGain.gain.linearRampToValueAtTime(0.13, now + 0.12);
+    this.menuMusicLeadGain.gain.setTargetAtTime(0.0001, now + 0.85, 0.35);
+    this.menuMusicStep++;
+
+    this.menuMusicSequenceTimer = window.setTimeout(
+      () => this.scheduleMenuMusicNote(),
+      this.menuMusicScene === 'intro' ? 2200 : 1600,
+    );
+  }
+
+  private stopMenuMusicNodes(): void {
+    if (this.menuMusicSequenceTimer !== null) {
+      window.clearTimeout(this.menuMusicSequenceTimer);
+      this.menuMusicSequenceTimer = null;
+    }
+    if (this.menuMusicStopTimer !== null) {
+      window.clearTimeout(this.menuMusicStopTimer);
+      this.menuMusicStopTimer = null;
+    }
+    for (const oscillator of this.menuMusicOscillators) {
+      try {
+        oscillator.stop();
+      } catch {
+        // Oscillators may already have stopped.
+      }
+    }
+    for (const node of this.menuMusicNodes) {
+      node.disconnect();
+    }
+    this.menuMusicOscillators = [];
+    this.menuMusicNodes = [];
+    this.menuMusicGain = null;
+    this.menuMusicFilter = null;
+    this.menuMusicLead = null;
+    this.menuMusicLeadGain = null;
+    this.activeMenuMusicScene = null;
   }
 
   public isMuted(): boolean {
@@ -643,6 +823,8 @@ export class AudioEngine {
 
   public destroy(): void {
     this.cancelReload();
+    this.menuMusicScene = null;
+    this.stopMenuMusicNodes();
     this.pool?.stopAll();
     for (const src of this.ambienceSources) {
       try {
